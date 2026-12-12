@@ -230,11 +230,9 @@ final class StatusItemController: NSObject {
             _ = tuning.whiteRim
             _ = tuning.rimWidth
             _ = tuning.rimGap
-            _ = tuning.waterTopLight
-            _ = tuning.waterBottomLight
-            _ = tuning.waterTopDark
-            _ = tuning.waterBottomDark
-            _ = tuning.waterOpacity
+            _ = tuning.colorPreset
+            _ = tuning.customTop
+            _ = tuning.customBottom
             _ = tuning.surfaceShine
             _ = tuning.textShadow
         } onChange: { [weak self] in

@@ -120,10 +120,11 @@ enum StatusIcon {
         let text = attributed(running.text, fontSize: style.fontSize)
         let strength = Tuning.shared.textShadow
         let shadow = NSShadow()
-        shadow.shadowOffset = .zero
-        shadow.shadowBlurRadius = 1.6
+        // ぼかしは小さく、輪郭のはっきりした影にする
+        shadow.shadowBlurRadius = 0.6
+        shadow.shadowOffset = NSSize(width: 0, height: -0.5)
         let shadowBase = style.dark ? NSColor.black : (colors.bottom.blended(withFraction: 0.45, of: .black) ?? colors.bottom)
-        shadow.shadowColor = shadowBase.withAlphaComponent(min(1, (style.dark ? 0.45 : 0.85) * strength))
+        shadow.shadowColor = shadowBase.withAlphaComponent(min(1, (style.dark ? 0.6 : 0.75) * strength))
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current?.cgContext.setAlpha(textAlpha)
         if strength > 0 { shadow.set() }
@@ -297,7 +298,7 @@ enum StatusIcon {
         guard !path.isEmpty, alpha > 0.01, let gradient = NSGradient(starting: colors.top, ending: colors.bottom) else { return }
         NSGraphicsContext.saveGraphicsState()
         path.addClip()
-        NSGraphicsContext.current?.cgContext.setAlpha(alpha * Water.opacity)
+        NSGraphicsContext.current?.cgContext.setAlpha(alpha)
         gradient.draw(from: CGPoint(x: rect.midX, y: rect.maxY), to: CGPoint(x: rect.midX, y: rect.minY), options: [])
         NSGraphicsContext.restoreGraphicsState()
     }

@@ -26,13 +26,11 @@ final class Tuning {
     var rimWidth: CGFloat = 0.8
     /// 縁と水のすき間
     var rimGap: CGFloat = 0.3
-    /// 水の色(上・下)。明るいメニューバー用と暗いメニューバー用
-    var waterTopLight = Color(nsColor: NSColor(hex: 0xC4E8FF))
-    var waterBottomLight = Color(nsColor: NSColor(hex: 0x86CBF5))
-    var waterTopDark = Color(nsColor: NSColor(hex: 0xB0E1FF))
-    var waterBottomDark = Color(nsColor: NSColor(hex: 0x6CB9EE))
-    /// 水の不透明度(1 で透けない)
-    var waterOpacity: CGFloat = 0.9
+    /// 水の色。Water.presets の番号。最後(presets.count)はカスタム
+    var colorPreset = 0
+    /// カスタムの水の色(上・下)
+    var customTop = Color(nsColor: NSColor(hex: Water.presets[0].top))
+    var customBottom = Color(nsColor: NSColor(hex: Water.presets[0].bottom))
     /// 水面のきらめき(白い細い線)の濃さ。0 でなし
     var surfaceShine: CGFloat = 0.7
     /// 白い数字の下に敷く影の濃さ。淡い水の上で数字を読めるようにする
@@ -71,11 +69,9 @@ final class Tuning {
         tipRatio: \(String(format: "%.2f", tipRatio))
         neckWidth: \(String(format: "%.1f", neckWidth))
         fillet: \(String(format: "%.1f", fillet))
-        waterTopLight: \(Self.hex(waterTopLight))
-        waterBottomLight: \(Self.hex(waterBottomLight))
-        waterTopDark: \(Self.hex(waterTopDark))
-        waterBottomDark: \(Self.hex(waterBottomDark))
-        waterOpacity: \(String(format: "%.2f", waterOpacity))
+        colorPreset: \(colorPreset)
+        customTop: \(Self.hex(customTop))
+        customBottom: \(Self.hex(customBottom))
         surfaceShine: \(String(format: "%.2f", surfaceShine))
         textShadow: \(String(format: "%.2f", textShadow))
         waveStrength: \(String(format: "%.2f", waveStrength))
@@ -129,11 +125,9 @@ struct TuningPanelView: View {
                 Button("25分") { addTimer(1500) }
                 Button("2時間") { addTimer(7200) }
             }
-            colorRow("水の色 上(明るいメニューバー)", \.waterTopLight)
-            colorRow("水の色 下(明るいメニューバー)", \.waterBottomLight)
-            colorRow("水の色 上(暗いメニューバー)", \.waterTopDark)
-            colorRow("水の色 下(暗いメニューバー)", \.waterBottomDark)
-            row("水の不透明度", \.waterOpacity, range: 0.3...1, format: "%.2f")
+            presetPicker
+            colorRow("カスタム 上", \.customTop)
+            colorRow("カスタム 下", \.customBottom)
             row("水面のきらめき", \.surfaceShine, range: 0...1, format: "%.2f")
             row("数字の影", \.textShadow, range: 0...2, format: "%.2f")
             row("縁の太さ", \.rimWidth, range: 0...2.5, format: "%.2f")
@@ -175,6 +169,32 @@ struct TuningPanelView: View {
         )
     }
 
+    /// 水の色のプリセット。丸い見本を並べ、選んだものは名前を濃く出す。最後はカスタム
+    private var presetPicker: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                ForEach(0...Water.presets.count, id: \.self) { index in
+                    let colors = Water.colors(preset: index, custom: (tuning.customTop, tuning.customBottom))
+                    Button {
+                        tuning.colorPreset = index
+                    } label: {
+                        Circle()
+                            .fill(LinearGradient(
+                                colors: [Color(nsColor: colors.top), Color(nsColor: colors.bottom)],
+                                startPoint: .top, endPoint: .bottom
+                            ))
+                            .frame(width: 26, height: 26)
+                            .overlay(Circle().stroke(Color.primary.opacity(tuning.colorPreset == index ? 0.8 : 0), lineWidth: 1.5).padding(-3))
+                    }
+                    .buttonStyle(.plain)
+                    .help(Water.name(preset: index))
+                }
+            }
+            Text(Water.name(preset: tuning.colorPreset))
+                .foregroundStyle(.secondary)
+        }
+    }
+
     /// 色の項目。今の色と初期値の色番号を並べる。
     private func colorRow(_ title: String, _ keyPath: ReferenceWritableKeyPath<Tuning, Color>) -> some View {
         HStack(alignment: .firstTextBaseline) {
@@ -189,7 +209,11 @@ struct TuningPanelView: View {
                 .foregroundStyle(.secondary)
             ColorPicker("", selection: Binding(
                 get: { tuning[keyPath: keyPath] },
-                set: { tuning[keyPath: keyPath] = $0 }
+                set: {
+                    tuning[keyPath: keyPath] = $0
+                    // カスタムの色を変えたら、カスタムを選んだことにする
+                    tuning.colorPreset = Water.presets.count
+                }
             ), supportsOpacity: false)
             .labelsHidden()
         }

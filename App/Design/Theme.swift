@@ -19,17 +19,32 @@ enum Water {
         let bottom: NSColor
     }
 
-    /// 淡いパステルの水色。上が明るく、下がわずかに深い。
-    /// 試作中は調整パネルで変えられるよう、値は Tuning に置く。
-    static func colors(dark: Bool) -> Colors {
-        let tuning = Tuning.shared
-        return dark
-            ? Colors(top: NSColor(tuning.waterTopDark), bottom: NSColor(tuning.waterBottomDark))
-            : Colors(top: NSColor(tuning.waterTopLight), bottom: NSColor(tuning.waterBottomLight))
+    /// 水の色のプリセット(上 → 下のグラデーション)。最初が標準
+    static let presets: [(name: String, top: UInt32, bottom: UInt32)] = [
+        ("水", 0xD4F6FF, 0x62C8F4),
+        ("ソーダ", 0xDDFFF5, 0x4FD8C8),
+        ("ラムネ", 0xD6E6FF, 0x86A3FF),
+        ("ラベンダー", 0xF0E6FF, 0xB79BFF),
+        ("ピーチ", 0xFFE6EE, 0xFF9DBE),
+        ("オーロラ", 0xFF93F9, 0x00FFF8),
+    ]
+
+    static func name(preset index: Int) -> String {
+        index < presets.count ? presets[index].name : "カスタム"
     }
 
-    /// 水の不透明度。1 より小さいと、うしろがわずかに透けて透明感が出る
-    static var opacity: CGFloat { Tuning.shared.waterOpacity }
+    static func colors(preset index: Int, custom: (top: Color, bottom: Color)) -> Colors {
+        if index < presets.count, index >= 0 {
+            return Colors(top: NSColor(hex: presets[index].top), bottom: NSColor(hex: presets[index].bottom))
+        }
+        return Colors(top: NSColor(custom.top), bottom: NSColor(custom.bottom))
+    }
+
+    /// 今の水の色。明るい・暗いメニューバーのどちらでも同じ色を使う
+    static func colors(dark: Bool) -> Colors {
+        let tuning = Tuning.shared
+        return colors(preset: tuning.colorPreset, custom: (tuning.customTop, tuning.customBottom))
+    }
 
     /// 数字はいつも白
     static let text = NSColor.white

@@ -20,6 +20,10 @@ final class Tuning {
     var fillet: CGFloat = 10
     /// 明るいメニューバーでも縁を白にするか(オフなら水の色の縁。暗いメニューバーではいつも白)
     var whiteRim = false
+    /// メニューバーの器の縁の太さ(0 で縁なし)
+    var rimWidth: CGFloat = 1
+    /// 縁と水のすき間
+    var rimGap: CGFloat = 0.75
     /// 水面の揺れの大きさ(1 が標準)
     var waveStrength: CGFloat = 1
     /// 始めたとき・残り 1 分で水面を揺らすか(システムの「視差効果を減らす」がオンなら揺らさない)
@@ -47,6 +51,8 @@ final class Tuning {
         fillet: \(String(format: "%.1f", fillet))
         waveStrength: \(String(format: "%.2f", waveStrength))
         whiteRim: \(whiteRim)
+        rimWidth: \(String(format: "%.2f", rimWidth))
+        rimGap: \(String(format: "%.2f", rimGap))
         waterMotion: \(waterMotion)
         stiffness: \(Int(stiffness))
         dampingRatio: \(String(format: "%.2f", dampingRatio))
@@ -78,6 +84,8 @@ struct TuningPanelView: View {
                 Button("25分") { addTimer(1500) }
                 Button("2時間") { addTimer(7200) }
             }
+            row("縁の太さ", value: $tuning.rimWidth, range: 0...2.5, format: "%.2f")
+            row("縁と水のすき間", value: $tuning.rimGap, range: 0...2.5, format: "%.2f")
             Toggle("明るいメニューバーでも縁を白にする", isOn: $tuning.whiteRim)
             Toggle("水面を揺らす", isOn: $tuning.waterMotion)
             row("揺れの大きさ", value: $tuning.waveStrength, range: 0.3...2.5, format: "%.2f")

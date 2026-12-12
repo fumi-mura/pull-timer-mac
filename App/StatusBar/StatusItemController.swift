@@ -109,7 +109,9 @@ final class StatusItemController: NSObject {
             diameter: tuning.iconDiameter,
             fontSize: tuning.menuBarFontSize,
             dark: isDarkMenuBar,
-            whiteRim: tuning.whiteRim
+            whiteRim: tuning.whiteRim,
+            rimWidth: tuning.rimWidth,
+            rimGap: tuning.rimGap
         )
     }
 
@@ -225,6 +227,8 @@ final class StatusItemController: NSObject {
             _ = tuning.secondsUnderHour
             _ = tuning.waterMotion
             _ = tuning.whiteRim
+            _ = tuning.rimWidth
+            _ = tuning.rimGap
         } onChange: { [weak self] in
             DispatchQueue.main.async {
                 guard let self else { return }

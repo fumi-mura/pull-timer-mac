@@ -38,10 +38,11 @@ enum StatusIcon {
         /// 明るいメニューバーでも縁を白にするか(オフなら水の色の縁)
         var whiteRim: Bool
 
-        static let rimWidth: CGFloat = 1
+        /// 縁の太さ(0 なら縁なし)
+        var rimWidth: CGFloat = 1
         /// 縁と水のすき間
-        static let rimGap: CGFloat = 0.75
-        var waterInset: CGFloat { Self.rimWidth + Self.rimGap }
+        var rimGap: CGFloat = 0.75
+        var waterInset: CGFloat { rimWidth > 0 ? rimWidth + rimGap : 0 }
 
         var rimColor: NSColor {
             if dark || whiteRim { return NSColor.white.withAlphaComponent(dark ? 0.7 : 0.95) }
@@ -65,7 +66,7 @@ enum StatusIcon {
         let outer = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
         let inner = outer.insetBy(dx: min(style.waterInset, radius * 0.4), dy: min(style.waterInset, radius * 0.4))
         fill(NSBezierPath(ovalIn: inner), with: Water.colors(0, dark: style.dark), in: inner, alpha: alpha)
-        stroke(NSBezierPath(ovalIn: outer.insetBy(dx: Style.rimWidth / 2, dy: Style.rimWidth / 2)), style: style, alpha: alpha)
+        stroke(NSBezierPath(ovalIn: outer.insetBy(dx: style.rimWidth / 2, dy: style.rimWidth / 2)), style: style, alpha: alpha)
     }
 
     // MARK: - 動いている間
@@ -105,7 +106,7 @@ enum StatusIcon {
         fill(waterPath(top: frontTop, in: inner, wave: wave, phaseOffset: 0), with: colors, in: inner, alpha: 1)
         NSGraphicsContext.restoreGraphicsState()
 
-        stroke(capsulePath(rect.insetBy(dx: Style.rimWidth / 2, dy: Style.rimWidth / 2)), style: style)
+        stroke(capsulePath(rect.insetBy(dx: style.rimWidth / 2, dy: style.rimWidth / 2)), style: style)
 
         // 数字はいつも白。水が減って透明な所でも読めるよう、明るいメニューバーでは水の色のにじみを敷く
         guard textAlpha > 0.01 else { return }
@@ -192,7 +193,7 @@ enum StatusIcon {
     private static func drawEllipseBall(_ rect: CGRect, style: Style) {
         let inner = rect.insetBy(dx: style.waterInset, dy: style.waterInset)
         fill(NSBezierPath(ovalIn: inner), with: Water.colors(0, dark: style.dark), in: inner, alpha: 1)
-        stroke(NSBezierPath(ovalIn: rect.insetBy(dx: Style.rimWidth / 2, dy: Style.rimWidth / 2)), style: style)
+        stroke(NSBezierPath(ovalIn: rect.insetBy(dx: style.rimWidth / 2, dy: style.rimWidth / 2)), style: style)
     }
 
     /// 中心から外へ散るしずく。進むほど遠く、小さく、薄くなる。
@@ -224,8 +225,9 @@ enum StatusIcon {
     }
 
     private static func stroke(_ path: NSBezierPath, style: Style, alpha: CGFloat = 1) {
+        guard style.rimWidth > 0 else { return }
         style.rimColor.withAlphaComponent(style.rimColor.alphaComponent * alpha).setStroke()
-        path.lineWidth = Style.rimWidth
+        path.lineWidth = style.rimWidth
         path.stroke()
     }
 

@@ -17,6 +17,7 @@ final class StatusItemController: NSObject {
     private var isDragging = false
     private var trackingTimer: Timer?
     private var loggedFirstTick = false
+    private var isIconHidden = false
 
     init(store: TimerStore) {
         self.store = store
@@ -37,7 +38,7 @@ final class StatusItemController: NSObject {
     }
 
     private func refresh() {
-        guard let button = statusItem.button else { return }
+        guard let button = statusItem.button, !isIconHidden else { return }
         let diameter = tuning.iconDiameter
         let sorted = store.timers.sorted { $0.endDate < $1.endDate }
         guard let first = sorted.first else {
@@ -122,12 +123,25 @@ final class StatusItemController: NSObject {
         return color
     }
 
+    /// 押している間は本物のアイコンを隠す。macOS 27 では alphaValue を戻しても見えないままになることがあるので、
+    /// 透明度は使わず、同じ大きさの空の画像に差し替える。
     private func hideButton() {
-        statusItem.button?.alphaValue = 0
+        guard let button = statusItem.button else { return }
+        let size = button.image?.size ?? NSSize(width: tuning.iconDiameter, height: tuning.iconDiameter)
+        let empty = NSImage(size: size)
+        empty.isTemplate = true
+        button.image = empty
+        isIconHidden = true
+        Log.drag.debug("icon hidden")
     }
 
     private func showButton() {
+        guard isIconHidden else { return }
+        isIconHidden = false
         statusItem.button?.alphaValue = 1
+        statusItem.button?.image = nil
+        refresh()
+        Log.drag.debug("icon shown")
     }
 
     @objc private func showTuningPanel() {

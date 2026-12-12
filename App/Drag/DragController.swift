@@ -134,13 +134,13 @@ final class DragController {
     }
 
     func end() {
+        // 根元に戻ってぷるんと収まったら、本物のアイコンに入れ替える。タイマーはそこから数え始める
+        let settle = settleTime(from: model.distance)
         if !model.isInCancelZone {
-            store.start(seconds: model.seconds)
+            store.start(seconds: model.seconds, after: settle)
         }
         model.release = (Date(), model.distance, model.angle)
         model.isDragging = false
-        // 根元に戻ってぷるんと収まったら、本物のアイコンに入れ替える
-        let settle = settleTime(from: model.distance)
         schedule(after: settle) { [weak self] in
             guard let self else { return }
             self.model.isVisible = false

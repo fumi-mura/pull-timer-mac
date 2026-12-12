@@ -71,15 +71,18 @@ final class TimerStore {
 
     var soonest: RunningTimer? { timers.min { $0.endDate < $1.endDate } }
 
+    /// 残りの秒(切り上げ)。数え始める前(start の delay の間)も、設定した長さより多くは見せない
     func remaining(_ timer: RunningTimer) -> Int {
-        max(0, Int(timer.endDate.timeIntervalSince(now).rounded(.up)))
+        min(timer.duration, max(0, Int(timer.endDate.timeIntervalSince(now).rounded(.up))))
     }
 
-    func start(seconds: Int, name: String? = nil) {
+    /// - Parameter delay: 数え始めるまでの秒。引っ張って離したときは、水が根元に戻って
+    ///   メニューバーに出るまで待ち、設定した長さ(10 秒なら 0:10)から見えるようにする
+    func start(seconds: Int, name: String? = nil, after delay: TimeInterval = 0) {
         let timer = RunningTimer(
             number: nextNumber(),
             duration: seconds,
-            endDate: Date().addingTimeInterval(TimeInterval(seconds)),
+            endDate: Date().addingTimeInterval(delay + TimeInterval(seconds)),
             customName: name
         )
         add(timer)

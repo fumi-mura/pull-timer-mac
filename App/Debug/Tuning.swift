@@ -26,6 +26,17 @@ final class Tuning {
     var rimWidth: CGFloat = 0.8
     /// 縁と水のすき間
     var rimGap: CGFloat = 0.3
+    /// 水の色(上・下)。明るいメニューバー用と暗いメニューバー用
+    var waterTopLight = Color(nsColor: NSColor(hex: 0xC4E8FF))
+    var waterBottomLight = Color(nsColor: NSColor(hex: 0x86CBF5))
+    var waterTopDark = Color(nsColor: NSColor(hex: 0xB0E1FF))
+    var waterBottomDark = Color(nsColor: NSColor(hex: 0x6CB9EE))
+    /// 水の不透明度(1 で透けない)
+    var waterOpacity: CGFloat = 0.9
+    /// 水面のきらめき(白い細い線)の濃さ。0 でなし
+    var surfaceShine: CGFloat = 0.7
+    /// 白い数字の下に敷く影の濃さ。淡い水の上で数字を読めるようにする
+    var textShadow: CGFloat = 1
     /// 水面の揺れの大きさ(1 が標準)
     var waveStrength: CGFloat = 1
     /// 始めたとき・残り 1 分で水面を揺らすか(システムの「視差効果を減らす」がオンなら揺らさない)
@@ -45,6 +56,11 @@ final class Tuning {
     /// 何 pt 引っ張るごとに振動させるか
     var hapticSpacing: CGFloat = 19
 
+    static func hex(_ color: Color) -> String {
+        guard let c = NSColor(color).usingColorSpace(.sRGB) else { return "?" }
+        return String(format: "#%02X%02X%02X", Int(c.redComponent * 255), Int(c.greenComponent * 255), Int(c.blueComponent * 255))
+    }
+
     var secondsStyle: MenuBarTime.SecondsStyle { secondsUnderHour ? .underHour : .underMinute }
 
     var summary: String {
@@ -55,6 +71,13 @@ final class Tuning {
         tipRatio: \(String(format: "%.2f", tipRatio))
         neckWidth: \(String(format: "%.1f", neckWidth))
         fillet: \(String(format: "%.1f", fillet))
+        waterTopLight: \(Self.hex(waterTopLight))
+        waterBottomLight: \(Self.hex(waterBottomLight))
+        waterTopDark: \(Self.hex(waterTopDark))
+        waterBottomDark: \(Self.hex(waterBottomDark))
+        waterOpacity: \(String(format: "%.2f", waterOpacity))
+        surfaceShine: \(String(format: "%.2f", surfaceShine))
+        textShadow: \(String(format: "%.2f", textShadow))
         waveStrength: \(String(format: "%.2f", waveStrength))
         whiteRim: \(whiteRim)
         rimWidth: \(String(format: "%.2f", rimWidth))
@@ -101,6 +124,13 @@ struct TuningPanelView: View {
                 Button("25分") { addTimer(1500) }
                 Button("2時間") { addTimer(7200) }
             }
+            colorRow("水の色 上(明るいメニューバー)", \.waterTopLight)
+            colorRow("水の色 下(明るいメニューバー)", \.waterBottomLight)
+            colorRow("水の色 上(暗いメニューバー)", \.waterTopDark)
+            colorRow("水の色 下(暗いメニューバー)", \.waterBottomDark)
+            row("水の不透明度", \.waterOpacity, range: 0.3...1, format: "%.2f")
+            row("水面のきらめき", \.surfaceShine, range: 0...1, format: "%.2f")
+            row("数字の影", \.textShadow, range: 0...2, format: "%.2f")
             row("縁の太さ", \.rimWidth, range: 0...2.5, format: "%.2f")
             row("縁と水のすき間", \.rimGap, range: 0...2.5, format: "%.2f")
             Toggle("明るいメニューバーでも縁を白にする", isOn: $tuning.whiteRim)
@@ -138,6 +168,26 @@ struct TuningPanelView: View {
             range: range,
             format: format
         )
+    }
+
+    /// 色の項目。今の色と初期値の色番号を並べる。
+    private func colorRow(_ title: String, _ keyPath: ReferenceWritableKeyPath<Tuning, Color>) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title).foregroundStyle(.primary)
+            Spacer()
+            Text(Tuning.hex(tuning[keyPath: keyPath]))
+                .monospacedDigit()
+                .foregroundStyle(.primary)
+            Text("標準 " + Tuning.hex(Tuning.defaults[keyPath: keyPath]))
+                .monospacedDigit()
+                .font(.system(size: 11, design: .rounded))
+                .foregroundStyle(.secondary)
+            ColorPicker("", selection: Binding(
+                get: { tuning[keyPath: keyPath] },
+                set: { tuning[keyPath: keyPath] = $0 }
+            ), supportsOpacity: false)
+            .labelsHidden()
+        }
     }
 
     /// 項目名、今の値、初期値、スライダー。

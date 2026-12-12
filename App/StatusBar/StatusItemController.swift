@@ -230,6 +230,13 @@ final class StatusItemController: NSObject {
             _ = tuning.whiteRim
             _ = tuning.rimWidth
             _ = tuning.rimGap
+            _ = tuning.waterTopLight
+            _ = tuning.waterBottomLight
+            _ = tuning.waterTopDark
+            _ = tuning.waterBottomDark
+            _ = tuning.waterOpacity
+            _ = tuning.surfaceShine
+            _ = tuning.textShadow
         } onChange: { [weak self] in
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -429,7 +436,7 @@ extension StatusItemController: MouseCatcherDelegate {
             drag.begin(
                 root: rootCenter(in: anchor.rect),
                 radius: tuning.iconDiameter / 2,
-                colors: Water.colors(0, dark: isDarkMenuBar),
+                colors: Water.colors(dark: isDarkMenuBar),
                 screen: anchor.screen
             )
             timerCountAtDragStart = store.timers.count

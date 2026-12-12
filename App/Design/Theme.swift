@@ -19,30 +19,17 @@ enum Water {
         let bottom: NSColor
     }
 
-    /// 0: ブランドの青。1〜3: 2 つ目以降のタイマーなどに使う予備(水色・薄紫・ミント)
-    /// 数字はいつも白で載せるので、白が読める深さにしてある。
-    static func colors(_ index: Int, dark: Bool) -> Colors {
-        let light: [(UInt32, UInt32)] = [
-            (0x7FA6EC, 0x5865BA),
-            (0x6CC0D6, 0x2F86A6),
-            (0xA593E6, 0x6C53B8),
-            (0x78C9AA, 0x2F9474),
-        ]
-        let darkSet: [(UInt32, UInt32)] = [
-            (0x86A6EA, 0x5866BE),
-            (0x74C2D8, 0x3A8CAA),
-            (0xAC9BEA, 0x7259BE),
-            (0x80CDB0, 0x379A7A),
-        ]
-        let pair = (dark ? darkSet : light)[index % light.count]
-        return Colors(top: NSColor(hex: pair.0), bottom: NSColor(hex: pair.1))
+    /// 淡いパステルの水色。上が明るく、下がわずかに深い。
+    /// 試作中は調整パネルで変えられるよう、値は Tuning に置く。
+    static func colors(dark: Bool) -> Colors {
+        let tuning = Tuning.shared
+        return dark
+            ? Colors(top: NSColor(tuning.waterTopDark), bottom: NSColor(tuning.waterBottomDark))
+            : Colors(top: NSColor(tuning.waterTopLight), bottom: NSColor(tuning.waterBottomLight))
     }
 
-    /// 水が抜けた所。白い数字が読めるよう、水の色を半分ほど残す
-    static func empty(_ index: Int, dark: Bool) -> NSColor {
-        dark ? colors(index, dark: dark).top.withAlphaComponent(0.34)
-            : colors(index, dark: dark).bottom.withAlphaComponent(0.48)
-    }
+    /// 水の不透明度。1 より小さいと、うしろがわずかに透けて透明感が出る
+    static var opacity: CGFloat { Tuning.shared.waterOpacity }
 
     /// 数字はいつも白
     static let text = NSColor.white

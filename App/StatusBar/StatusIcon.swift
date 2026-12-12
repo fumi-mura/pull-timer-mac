@@ -46,7 +46,7 @@ enum StatusIcon {
 
         var rimColor: NSColor {
             if dark || whiteRim { return NSColor.white.withAlphaComponent(dark ? 0.88 : 1) }
-            return Water.colors(0, dark: dark).bottom.withAlphaComponent(0.6)
+            return Water.colors(dark: dark).bottom.withAlphaComponent(0.85)
         }
     }
 
@@ -65,7 +65,7 @@ enum StatusIcon {
         guard radius > 0.2 else { return }
         let outer = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
         let inner = outer.insetBy(dx: min(style.waterInset, radius * 0.4), dy: min(style.waterInset, radius * 0.4))
-        fill(NSBezierPath(ovalIn: inner), with: Water.colors(0, dark: style.dark), in: inner, alpha: alpha)
+        fill(NSBezierPath(ovalIn: inner), with: Water.colors(dark: style.dark), in: inner, alpha: alpha)
         stroke(NSBezierPath(ovalIn: outer.insetBy(dx: style.rimWidth / 2, dy: style.rimWidth / 2)), style: style, alpha: alpha)
     }
 
@@ -87,7 +87,7 @@ enum StatusIcon {
 
     private static func drawCapsule(_ running: Running, wave: Wave, in rect: CGRect, style: Style, textAlpha: CGFloat = 1) {
         let inner = rect.insetBy(dx: style.waterInset, dy: style.waterInset)
-        let colors = Water.colors(0, dark: style.dark)
+        let colors = Water.colors(dark: style.dark)
 
         NSGraphicsContext.saveGraphicsState()
         NSBezierPath(roundedRect: inner, xRadius: inner.height / 2, yRadius: inner.height / 2).addClip()
@@ -104,29 +104,33 @@ enum StatusIcon {
             fill(waterPath(top: top, in: inner, wave: wave, phaseOffset: CGFloat(k) * 2.1), with: colors, in: inner, alpha: 0.42)
         }
         fill(waterPath(top: frontTop, in: inner, wave: wave, phaseOffset: 0), with: colors, in: inner, alpha: 1)
+        // 水面のきらめき: 水面に沿った細い白い線
+        if Tuning.shared.surfaceShine > 0, frontTop > 0.5, frontTop < inner.height - 0.5 {
+            let line = surfacePath(top: frontTop, in: inner, wave: wave, phaseOffset: 0)
+            line.lineWidth = 0.8
+            NSColor.white.withAlphaComponent(Tuning.shared.surfaceShine).setStroke()
+            line.stroke()
+        }
         NSGraphicsContext.restoreGraphicsState()
 
         stroke(capsulePath(rect.insetBy(dx: style.rimWidth / 2, dy: style.rimWidth / 2)), style: style)
 
-        // 数字はいつも白。水が減って透明な所でも読めるよう、明るいメニューバーでは水の色のにじみを敷く
+        // 数字はいつも白。淡い水や透明な所でも読めるよう、水の色を深くした影を敷く(濃さは調整できる)
         guard textAlpha > 0.01 else { return }
         let text = attributed(running.text, fontSize: style.fontSize)
+        let strength = Tuning.shared.textShadow
         let shadow = NSShadow()
         shadow.shadowOffset = .zero
-        if style.dark {
-            shadow.shadowColor = NSColor.black.withAlphaComponent(0.35)
-            shadow.shadowBlurRadius = 1.5
-        } else {
-            shadow.shadowColor = colors.bottom.withAlphaComponent(0.95)
-            shadow.shadowBlurRadius = 2
-        }
+        shadow.shadowBlurRadius = 1.6
+        let shadowBase = style.dark ? NSColor.black : (colors.bottom.blended(withFraction: 0.45, of: .black) ?? colors.bottom)
+        shadow.shadowColor = shadowBase.withAlphaComponent(min(1, (style.dark ? 0.45 : 0.85) * strength))
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current?.cgContext.setAlpha(textAlpha)
-        shadow.set()
+        if strength > 0 { shadow.set() }
         let origin = textOrigin(text, in: rect)
         text.draw(at: origin)
-        // にじみを濃くするため、もう一度重ねる
-        if !style.dark { text.draw(at: origin) }
+        // 強めにしたいときは、もう一度重ねて影を濃くする
+        if strength > 1 { text.draw(at: origin) }
         NSGraphicsContext.restoreGraphicsState()
     }
 
@@ -212,13 +216,13 @@ enum StatusIcon {
         let ry = start + (spread.height - start) * eased
         let ring = NSBezierPath(ovalIn: CGRect(x: center.x - rx, y: center.y - ry, width: rx * 2, height: ry * 2))
         ring.lineWidth = 1.2 * (1 - u) + 0.3
-        Water.colors(0, dark: style.dark).top.withAlphaComponent(1 - u).setStroke()
+        Water.colors(dark: style.dark).top.withAlphaComponent(1 - u).setStroke()
         ring.stroke()
     }
 
     private static func drawEllipseBall(_ rect: CGRect, style: Style) {
         let inner = rect.insetBy(dx: style.waterInset, dy: style.waterInset)
-        fill(NSBezierPath(ovalIn: inner), with: Water.colors(0, dark: style.dark), in: inner, alpha: 1)
+        fill(NSBezierPath(ovalIn: inner), with: Water.colors(dark: style.dark), in: inner, alpha: 1)
         stroke(NSBezierPath(ovalIn: rect.insetBy(dx: style.rimWidth / 2, dy: style.rimWidth / 2)), style: style)
     }
 
@@ -227,7 +231,7 @@ enum StatusIcon {
         let u = min(max(progress, 0), 1)
         guard u < 1 else { return }
         let reach = 1 - pow(1 - u, 4)
-        let colors = Water.colors(0, dark: style.dark)
+        let colors = Water.colors(dark: style.dark)
         let count = 12
         for i in 0..<count {
             let angle = CGFloat(i) / CGFloat(count) * 2 * .pi + 0.3 * sin(CGFloat(i) * 2.3)
@@ -274,12 +278,26 @@ enum StatusIcon {
         return path
     }
 
+    /// 水面の線だけ(きらめきに使う)。
+    private static func surfacePath(top: CGFloat, in rect: CGRect, wave: Wave, phaseOffset: CGFloat) -> NSBezierPath {
+        let path = NSBezierPath()
+        let steps = max(2, Int(rect.width / 1.2))
+        for s in 0...steps {
+            let x = rect.minX + rect.width * CGFloat(s) / CGFloat(steps)
+            let tilt = wave.tilt * (x - rect.midX) / max(rect.width / 2, 1)
+            let ripple = wave.amplitude * sin((x - rect.minX) / 3 + wave.phase + phaseOffset)
+            let point = CGPoint(x: x, y: min(max(rect.minY + top + tilt + ripple, rect.minY), rect.maxY))
+            if s == 0 { path.move(to: point) } else { path.line(to: point) }
+        }
+        return path
+    }
+
     /// 上から下へのグラデーションで塗る。
     private static func fill(_ path: NSBezierPath, with colors: Water.Colors, in rect: CGRect, alpha: CGFloat) {
         guard !path.isEmpty, alpha > 0.01, let gradient = NSGradient(starting: colors.top, ending: colors.bottom) else { return }
         NSGraphicsContext.saveGraphicsState()
         path.addClip()
-        NSGraphicsContext.current?.cgContext.setAlpha(alpha)
+        NSGraphicsContext.current?.cgContext.setAlpha(alpha * Water.opacity)
         gradient.draw(from: CGPoint(x: rect.midX, y: rect.maxY), to: CGPoint(x: rect.midX, y: rect.minY), options: [])
         NSGraphicsContext.restoreGraphicsState()
     }

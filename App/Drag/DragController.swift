@@ -222,6 +222,7 @@ struct DragOverlayView: View {
                     rootShift: shape.shift
                 )
                 .fill(gradient(distance: shape.distance, angle: shape.angle))
+                .opacity(Double(Water.opacity))
 
                 if model.isDragging, model.distance > 8 {
                     label

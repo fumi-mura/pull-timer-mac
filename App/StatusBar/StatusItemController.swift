@@ -135,8 +135,10 @@ extension StatusItemController: MouseCatcherDelegate {
         trackMouse()
     }
 
+    /// macOS 27 ではボタンを押したままでも mouseDown の直後に mouseUp が届くので、
+    /// これでは終わらせず、ボタンの実際の状態(startTracking の監視)で判断する。
     func catcherMouseUp(_ event: NSEvent) {
-        finishTracking()
+        Log.drag.debug("mouseUp event (pressed buttons: \(NSEvent.pressedMouseButtons, privacy: .public))")
     }
 
     func catcherRightMouseDown(_ event: NSEvent) {
@@ -165,7 +167,7 @@ extension StatusItemController: MouseCatcherDelegate {
         let location = NSEvent.mouseLocation
         if !loggedFirstTick {
             loggedFirstTick = true
-            Log.drag.debug("tracking: first tick at \(location.debugDescription, privacy: .public), down at \(self.mouseDownLocation.debugDescription, privacy: .public)")
+            Log.drag.debug("tracking: first tick at \(location.debugDescription, privacy: .public), down at \(self.mouseDownLocation.debugDescription, privacy: .public), pressed buttons: \(NSEvent.pressedMouseButtons, privacy: .public)")
         }
         if !isDragging,
            hypot(location.x - mouseDownLocation.x, location.y - mouseDownLocation.y) > 4,
@@ -177,7 +179,7 @@ extension StatusItemController: MouseCatcherDelegate {
         if isDragging { drag.update(mouse: location) }
     }
 
-    /// mouseUp とボタンの監視のどちらか早いほうで一度だけ呼ばれる。
+    /// ボタンが離されたのを監視で見つけたときに一度だけ呼ばれる。
     private func finishTracking() {
         guard trackingTimer != nil else { return }
         trackMouse()

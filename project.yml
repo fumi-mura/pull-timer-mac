@@ -33,6 +33,8 @@ targets:
       path: App/PullTimerMac.entitlements
       properties:
         com.apple.security.app-sandbox: true
+        # 集中モード中でも、終わった通知を届ける
+        com.apple.developer.usernotifications.time-sensitive: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.fumi.pulltimer.mac
@@ -49,6 +51,7 @@ targets:
       - path: App/Timer/TimeMapping.swift
       - path: App/Timer/MenuBarTime.swift
       - path: App/Drag/PullShape.swift
+      - path: App/Timer/FinishedCleanup.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.fumi.pulltimer.mac.tests

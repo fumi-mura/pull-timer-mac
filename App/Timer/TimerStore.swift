@@ -9,16 +9,21 @@ struct RunningTimer: Identifiable, Equatable, Codable {
     let endDate: Date
     /// タイマーが終わったあとに自動で始まった休憩か。休憩のあとには続けない
     var isBreak = false
+    /// あとから付けた名前。なければ「タイマー1」など
+    var customName: String?
 
-    var name: String {
+    var defaultName: String {
         isBreak ? String(localized: "Break") : String(localized: "Timer \(number)")
     }
 
-    init(number: Int, duration: Int, endDate: Date, isBreak: Bool = false) {
+    var name: String { customName ?? defaultName }
+
+    init(number: Int, duration: Int, endDate: Date, isBreak: Bool = false, customName: String? = nil) {
         self.number = number
         self.duration = duration
         self.endDate = endDate
         self.isBreak = isBreak
+        self.customName = customName
     }
 
     // isBreak を持たない古い保存データも読めるようにする
@@ -29,14 +34,18 @@ struct RunningTimer: Identifiable, Equatable, Codable {
         duration = try c.decode(Int.self, forKey: .duration)
         endDate = try c.decode(Date.self, forKey: .endDate)
         isBreak = try c.decodeIfPresent(Bool.self, forKey: .isBreak) ?? false
+        customName = try c.decodeIfPresent(String.self, forKey: .customName)
     }
 }
 
 /// 動いているタイマーの一覧。残り時間は終了時刻から計算する。
 /// アプリが落ちても戻せるよう、増えたり減ったりするたびに保存し、次に起動したときに読み込む。
+/// 終わったタイマーは、メニューからもう一度始められるよう午前 3 時まで残す(休憩は残さない)。
 @Observable
 final class TimerStore {
     private(set) var timers: [RunningTimer] = []
+    /// 終わったタイマー。endDate が終わった時刻
+    private(set) var finished: [RunningTimer] = []
     private(set) var now = Date()
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -60,13 +69,47 @@ final class TimerStore {
         max(0, Int(timer.endDate.timeIntervalSince(now).rounded(.up)))
     }
 
-    func start(seconds: Int) {
+    func start(seconds: Int, name: String? = nil) {
         let timer = RunningTimer(
             number: nextNumber(),
             duration: seconds,
-            endDate: Date().addingTimeInterval(TimeInterval(seconds))
+            endDate: Date().addingTimeInterval(TimeInterval(seconds)),
+            customName: name
         )
         add(timer)
+    }
+
+    /// 名前を変える。空なら「タイマー1」などに戻す。動いているタイマーは通知の題名も変える
+    func rename(_ id: UUID, to newName: String) {
+        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let value = trimmed.isEmpty ? nil : trimmed
+        if let index = timers.firstIndex(where: { $0.id == id }) {
+            timers[index].customName = value
+            NotificationScheduler.shared.schedule(timers[index])
+        } else if let index = finished.firstIndex(where: { $0.id == id }) {
+            finished[index].customName = value
+        } else {
+            return
+        }
+        save()
+        onChange?()
+    }
+
+    /// 終わったタイマーを、同じ長さと名前でもう一度始める
+    func restart(_ id: UUID) {
+        guard let timer = finished.first(where: { $0.id == id }) else { return }
+        finished.removeAll { $0.id == id }
+        start(seconds: timer.duration, name: timer.customName)
+    }
+
+    /// 午前 3 時を過ぎたら、終わったタイマーを消す
+    func removeOldFinished() {
+        let now = Date()
+        let kept = finished.filter { FinishedCleanup.shouldKeep(finishedAt: $0.endDate, now: now) }
+        if kept.count != finished.count {
+            finished = kept
+            save()
+        }
     }
 
     private func add(_ timer: RunningTimer) {
@@ -100,24 +143,42 @@ final class TimerStore {
 
     // MARK: - 保存と復元
 
+    private struct Saved: Codable {
+        var timers: [RunningTimer]
+        var finished: [RunningTimer]
+    }
+
     private func save() {
-        if timers.isEmpty {
+        if timers.isEmpty && finished.isEmpty {
             defaults.removeObject(forKey: Self.savedKey)
-        } else if let data = try? JSONEncoder().encode(timers) {
+        } else if let data = try? JSONEncoder().encode(Saved(timers: timers, finished: finished)) {
             defaults.set(data, forKey: Self.savedKey)
         }
     }
 
+    private func load() -> Saved? {
+        guard let data = defaults.data(forKey: Self.savedKey) else { return nil }
+        if let saved = try? JSONDecoder().decode(Saved.self, from: data) { return saved }
+        // 終わったタイマーを残す前の形(動いているタイマーだけの配列)
+        if let timers = try? JSONDecoder().decode([RunningTimer].self, from: data) {
+            return Saved(timers: timers, finished: [])
+        }
+        return nil
+    }
+
     /// 前回動いていたタイマーを戻す。止まっている間に終わったものは、OS が通知を出しているので捨てる。
     private func restore() {
-        guard let data = defaults.data(forKey: Self.savedKey),
-              let saved = try? JSONDecoder().decode([RunningTimer].self, from: data) else { return }
+        guard let stored = load() else { return }
+        let saved = stored.timers
         let now = Date()
         timers = saved.filter { $0.endDate > now }
+        let missed = saved.filter { $0.endDate <= now }
+        finished = stored.finished + missed.filter { !$0.isBreak }
         // 止まっている間に終わったタイマーの休憩が、まだ続いているはずなら始める
-        let missedBreaks = saved.filter { $0.endDate <= now }.compactMap { breakTimer(after: $0) }.filter { $0.endDate > now }
+        let missedBreaks = missed.compactMap { breakTimer(after: $0) }.filter { $0.endDate > now }
         Log.timer.debug("restored \(self.timers.count, privacy: .public) of \(saved.count, privacy: .public) timers")
         save()
+        removeOldFinished()
         defer { missedBreaks.forEach(add) }
         guard !timers.isEmpty else { return }
         // 予約した通知は落ちても残るが、念のため同じ ID で予約し直す(同じ ID なら置き換わる)
@@ -149,13 +210,14 @@ final class TimerStore {
 
     private func tick() {
         now = Date()
-        let finished = timers.filter { $0.endDate <= now }
-        if !finished.isEmpty {
+        let ended = timers.filter { $0.endDate <= now }
+        if !ended.isEmpty {
             timers.removeAll { $0.endDate <= now }
+            finished.append(contentsOf: ended.filter { !$0.isBreak })
             save()
             // 休憩を先に足しておくと、弾けたあとに休憩のカプセルが戻ってくる
-            finished.compactMap { breakTimer(after: $0) }.forEach(add)
-            finished.forEach { onFinish?($0) }
+            ended.compactMap { breakTimer(after: $0) }.forEach(add)
+            ended.forEach { onFinish?($0) }
             updateSleepPrevention()
         }
         if timers.isEmpty {

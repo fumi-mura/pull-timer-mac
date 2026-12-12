@@ -21,16 +21,19 @@ struct SettingsView: View {
                 Toggle("Show Seconds Under 1 Hour", isOn: $preferences.secondsUnderHour)
                 Toggle("Haptic Feedback", isOn: $preferences.hapticsEnabled)
                 Toggle("Keep Display On While a Timer Runs", isOn: $preferences.keepDisplayOn)
-                HStack {
-                    Toggle("Start a Break When a Timer Ends", isOn: $preferences.breakEnabled)
-                    Spacer()
+                // 名前が長い言語でも切れないよう、休憩の長さは次の行に置く
+                VStack(alignment: .leading, spacing: 6) {
+                    Toggle(isOn: $preferences.breakEnabled) {
+                        Text("Start a Break When a Timer Ends")
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     Picker("Break Length", selection: $preferences.breakMinutes) {
                         ForEach(Preferences.breakChoices, id: \.self) { minutes in
                             Text(verbatim: TimeFormat.spoken(minutes * 60)).tag(minutes)
                         }
                     }
-                    .labelsHidden()
                     .fixedSize()
+                    .padding(.leading, 20)
                     .disabled(!preferences.breakEnabled)
                 }
                 Toggle("Open at Login", isOn: Binding(

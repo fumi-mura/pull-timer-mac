@@ -351,19 +351,39 @@ final class StatusItemController: NSObject {
     /// 開いているメニュー。キャンセルしても閉じないので、開いている間はタイマーの行を今の状態に合わせる
     private var openMenu: NSMenu?
 
+    /// メニューを閉じたあとに名前を変えるタイマー
+    private var pendingRename: UUID?
+
     private func showMenu() {
         NotificationScheduler.shared.refreshStatus()
+        store.removeOldFinished()
         let menu = NSMenu()
+        let rename: (UUID) -> Void = { [weak self, weak menu] id in
+            // 名前の入力はメニューを閉じてから出す
+            self?.pendingRename = id
+            menu?.cancelTracking()
+        }
         for timer in sortedTimers {
             let item = NSMenuItem()
-            item.view = TimerMenuRow(timer: timer) { [weak self] id in
+            item.view = TimerMenuRow(timer: timer, kind: .running, onAction: { [weak self] id in
                 // 押されたボタンの処理が終わってから行を消す(メニューを開いている間も回るモードで)
                 RunLoop.main.perform(inModes: [.common]) { self?.store.cancel(id) }
-            }
+            }, onRename: rename)
+            menu.addItem(item)
+        }
+        // 終わったタイマーは新しい順に。もう一度始めたらメニューを閉じる
+        for timer in store.finished.sorted(by: { $0.endDate > $1.endDate }) {
+            let item = NSMenuItem()
+            item.view = TimerMenuRow(timer: timer, kind: .finished, onAction: { [weak self, weak menu] id in
+                RunLoop.main.perform(inModes: [.common]) {
+                    self?.store.restart(id)
+                    menu?.cancelTracking()
+                }
+            }, onRename: rename)
             menu.addItem(item)
         }
         let separator = NSMenuItem.separator()
-        separator.isHidden = store.timers.isEmpty
+        separator.isHidden = store.timers.isEmpty && store.finished.isEmpty
         menu.addItem(separator)
         let startItem = NSMenuItem(title: String(localized: "Start Timer"), action: nil, keyEquivalent: "")
         let startMenu = NSMenu()
@@ -404,6 +424,28 @@ final class StatusItemController: NSObject {
             button.highlight(false)
         }
         openMenu = nil
+        if let id = pendingRename {
+            pendingRename = nil
+            showRenameAlert(for: id)
+        }
+    }
+
+    /// タイマーの名前を変える小さなダイアログ。空にすると「タイマー1」などに戻る
+    private func showRenameAlert(for id: UUID) {
+        guard let timer = store.timers.first(where: { $0.id == id }) ?? store.finished.first(where: { $0.id == id }) else { return }
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Rename Timer")
+        alert.addButton(withTitle: String(localized: "Rename"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        field.stringValue = timer.customName ?? ""
+        field.placeholderString = timer.defaultName
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        NSApp.activate()
+        if alert.runModal() == .alertFirstButtonReturn {
+            store.rename(id, to: field.stringValue)
+        }
     }
 
     @objc private func openNotificationSettings() {
@@ -414,8 +456,13 @@ final class StatusItemController: NSObject {
     private func syncMenu() {
         guard let menu = openMenu else { return }
         let ids = Set(store.timers.map(\.id))
+        let finishedIDs = Set(store.finished.map(\.id))
         for item in menu.items {
             guard let row = item.view as? TimerMenuRow else { continue }
+            if row.kind == .finished {
+                if !finishedIDs.contains(row.timerID) { menu.removeItem(item) }
+                continue
+            }
             if ids.contains(row.timerID), let timer = store.timers.first(where: { $0.id == row.timerID }) {
                 row.update(remaining: store.remaining(timer))
             } else {

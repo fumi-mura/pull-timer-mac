@@ -387,7 +387,7 @@ final class StatusItemController: NSObject {
         openMenu = menu
         syncMenu()
         // アイコンの真下に、アイコンが中央に来るように出す。閉じるまでここで止まる
-        if let button = statusItem.button, let window = button.window {
+        if let button = statusItem.button, button.window != nil {
             button.highlight(true)
             let rectInWindow = button.convert(button.bounds, to: nil)
             // ボタンの下端からメニューバーの下端まで下げる(ボタンの座標は上が 0)
@@ -398,7 +398,6 @@ final class StatusItemController: NSObject {
                 x: button.bounds.midX - menu.size.width / 2,
                 y: barBottom + (button.isFlipped ? 1 : -1)
             )
-            _ = window
             menu.popUp(positioning: nil, at: location, in: button)
             button.highlight(false)
         }

@@ -45,7 +45,8 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
     func schedule(_ timer: RunningTimer) {
         let content = UNMutableNotificationContent()
         content.title = timer.name
-        content.body = "時間になりました"
+        // 何分のタイマーが終わったのかが分かるよう、設定した長さを出す
+        content.body = "\(TimeFormat.spoken(timer.duration))のタイマーが終わりました"
         content.sound = .default
         // 集中モード中でも届ける。正式には Time Sensitive の権限が必要(試作では未設定)。
         content.interruptionLevel = .timeSensitive

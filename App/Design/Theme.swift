@@ -67,6 +67,15 @@ enum TimeFormat {
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
     }
 
+    /// 文章の中で使う長さ: 25分 / 1時間30分 / 45秒(言語は端末の設定に従う)
+    static func spoken(_ seconds: Int) -> String {
+        let formatter = DateComponentsFormatter()
+        formatter.allowedUnits = [.hour, .minute, .second]
+        formatter.unitsStyle = .full
+        formatter.zeroFormattingBehavior = .dropAll
+        return formatter.string(from: TimeInterval(seconds)) ?? duration(seconds)
+    }
+
     /// 終了時刻。12/24 時間制は地域設定に従う。
     static func clock(_ date: Date) -> String {
         date.formatted(date: .omitted, time: .shortened)

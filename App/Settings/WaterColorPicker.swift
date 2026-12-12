@@ -20,8 +20,15 @@ struct WaterColorPicker: View {
                     swatch(index)
                 }
             }
-            Text(Water.name(preset: preferences.colorPreset))
-                .foregroundStyle(.secondary)
+            HStack {
+                Text(Water.name(preset: preferences.colorPreset))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                // 自分で足した色は、選んだときにここから消せる(見本の右クリックからも消せる)
+                if Water.isUserPreset(preferences.colorPreset) {
+                    Button("Delete") { preferences.removePreset(at: preferences.colorPreset) }
+                }
+            }
             if preferences.colorPreset == preferences.customIndex {
                 customEditor
             }

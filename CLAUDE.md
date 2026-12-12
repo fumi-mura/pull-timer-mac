@@ -17,6 +17,7 @@
 - `App/StatusBar/StatusIcon.swift`: メニューバーの水の丸と、動いている間の残り時間のカプセル(水位で残りを表す)。
 - `App/Debug/Tuning.swift`: 手触りの調整値と調整パネル(開発用)。初期値がそのまま製品の値になる。調整パネルは設定画面のデベロッパー項目から開く(Debug ビルドはいつも、配布版は option キーを押しながら設定を開いたときだけ出る)。
 - `App/Settings/`: 設定画面と、ユーザーが選ぶ値(`Preferences`、UserDefaults に保存)。水の色の選択は `WaterColorPicker` を設定画面と調整パネルで共有する。
+- `App/StatusBar/MenuPanel.swift`: アイコンを押すと出るメニュー。標準のメニュー(NSMenu)の中の入力欄はキー入力を受け取れないため、名前をその場で変えられるよう、メニューと同じ見た目のパネルで作っている。
 - `App/Localizable.xcstrings`: 文字列。
 
 ## 文字列と言語

@@ -3,7 +3,7 @@ import SwiftUI
 import os
 
 /// メニューバーの丸。
-/// 押したまま引っ張るとタイマーを設定、クリックか右クリックでメニュー(キャンセル・タイマーを始める・設定・終了)。
+/// 押したまま引っ張るとタイマーを設定、クリックか右クリックでメニュー(MenuPanel: タイマーの一覧・タイマーを始める・設定・終了)。
 /// VoiceOver やキーボードでは引っ張れないので、メニューから決まった長さで始められるようにする。
 final class StatusItemController: NSObject {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -320,15 +320,8 @@ final class StatusItemController: NSObject {
     }
 
     @objc private func buttonPressed() {
-        showMenu()
+        if menuPanel.isShown { menuPanel.close() } else { showMenu() }
     }
-
-    @objc private func startPresetTimer(_ sender: NSMenuItem) {
-        store.start(seconds: sender.tag)
-    }
-
-    /// メニューから始められる長さ(秒)
-    private static let menuDurations = [60, 180, 300, 600, 900, 1500, 1800, 2700, 3600]
 
     private func showTuningPanel() {
         let window = tuningWindow ?? {
@@ -348,135 +341,45 @@ final class StatusItemController: NSObject {
         window.makeKeyAndOrderFront(nil)
     }
 
-    /// 開いているメニュー。キャンセルしても閉じないので、開いている間はタイマーの行を今の状態に合わせる
-    private var openMenu: NSMenu?
-
-    /// メニューを閉じたあとに名前を変えるタイマー
-    private var pendingRename: UUID?
+    /// アイコンを押すと出るメニュー(名前をその場で変えられるよう、パネルで作っている)
+    private let menuPanel = MenuPanelController()
+    /// このクリックでメニューを閉じたので、離したときに開き直さない
+    private var clickClosedMenu = false
 
     private func showMenu() {
         NotificationScheduler.shared.refreshStatus()
         store.removeOldFinished()
-        let menu = NSMenu()
-        let rename: (UUID) -> Void = { [weak self, weak menu] id in
-            // 名前の入力はメニューを閉じてから出す
-            self?.pendingRename = id
-            menu?.cancelTracking()
-        }
-        for timer in sortedTimers {
-            let item = NSMenuItem()
-            item.view = TimerMenuRow(timer: timer, kind: .running, onAction: { [weak self] id in
-                // 押されたボタンの処理が終わってから行を消す(メニューを開いている間も回るモードで)
-                RunLoop.main.perform(inModes: [.common]) { self?.store.cancel(id) }
-            }, onRename: rename)
-            menu.addItem(item)
-        }
-        // 終わったタイマーは新しい順に。もう一度始めたらメニューを閉じる
-        for timer in store.finished.sorted(by: { $0.endDate > $1.endDate }) {
-            let item = NSMenuItem()
-            item.view = TimerMenuRow(timer: timer, kind: .finished, onAction: { [weak self, weak menu] id in
-                RunLoop.main.perform(inModes: [.common]) {
-                    self?.store.restart(id)
-                    menu?.cancelTracking()
-                }
-            }, onRename: rename)
-            menu.addItem(item)
-        }
-        let separator = NSMenuItem.separator()
-        separator.isHidden = store.timers.isEmpty && store.finished.isEmpty
-        menu.addItem(separator)
-        let startItem = NSMenuItem(title: String(localized: "Start Timer"), action: nil, keyEquivalent: "")
-        let startMenu = NSMenu()
-        for seconds in Self.menuDurations {
-            let item = NSMenuItem(title: TimeFormat.spoken(seconds), action: #selector(startPresetTimer(_:)), keyEquivalent: "")
-            item.tag = seconds
-            item.target = self
-            startMenu.addItem(item)
-        }
-        startItem.submenu = startMenu
-        menu.addItem(startItem)
-        if !NotificationScheduler.shared.isAuthorized {
-            let notifyItem = NSMenuItem(title: String(localized: "Allow Notifications"), action: #selector(openNotificationSettings), keyEquivalent: "")
-            notifyItem.target = self
-            menu.addItem(notifyItem)
-        }
-        let settingsItem = NSMenuItem(title: String(localized: "Settings"), action: #selector(showSettings), keyEquivalent: ",")
-        settingsItem.target = self
-        menu.addItem(settingsItem)
-        let quit = NSMenuItem(title: String(localized: "Quit Pull Timer"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        quit.target = NSApp
-        menu.addItem(quit)
-        openMenu = menu
-        syncMenu()
-        // アイコンの真下に、アイコンが中央に来るように出す。閉じるまでここで止まる
-        if let button = statusItem.button, button.window != nil {
-            button.highlight(true)
-            let rectInWindow = button.convert(button.bounds, to: nil)
-            // ボタンの下端からメニューバーの下端まで下げる(ボタンの座標は上が 0)
-            let barBottom = button.isFlipped
-                ? button.bounds.maxY + rectInWindow.minY
-                : button.bounds.minY - rectInWindow.minY
-            let location = NSPoint(
-                x: button.bounds.midX - menu.size.width / 2,
-                y: barBottom + (button.isFlipped ? 1 : -1)
-            )
-            menu.popUp(positioning: nil, at: location, in: button)
-            button.highlight(false)
-        }
-        openMenu = nil
-        if let id = pendingRename {
-            pendingRename = nil
-            showRenameAlert(for: id)
-        }
+        guard let anchor else { return }
+        let actions = MenuPanelController.Actions(
+            cancel: { [weak self] id in self?.store.cancel(id) },
+            restart: { [weak self] id in self?.store.restart(id) },
+            rename: { [weak self] id, name in self?.store.rename(id, to: name) },
+            start: { [weak self] seconds in self?.store.start(seconds: seconds) },
+            openSettings: { [weak self] in self?.showSettings() },
+            openNotificationSettings: { NotificationScheduler.shared.openSettings() },
+            quit: { NSApp.terminate(nil) }
+        )
+        menuPanel.show(
+            store: store,
+            notificationsAllowed: NotificationScheduler.shared.isAuthorized,
+            actions: actions,
+            below: anchor.rect,
+            on: anchor.screen
+        )
     }
 
-    /// タイマーの名前を変える小さなダイアログ。空にすると「タイマー1」などに戻る
-    private func showRenameAlert(for id: UUID) {
-        guard let timer = store.timers.first(where: { $0.id == id }) ?? store.finished.first(where: { $0.id == id }) else { return }
-        let alert = NSAlert()
-        alert.messageText = String(localized: "Rename Timer")
-        alert.addButton(withTitle: String(localized: "Rename"))
-        alert.addButton(withTitle: String(localized: "Cancel"))
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
-        field.stringValue = timer.customName ?? ""
-        field.placeholderString = timer.defaultName
-        alert.accessoryView = field
-        alert.window.initialFirstResponder = field
-        NSApp.activate()
-        if alert.runModal() == .alertFirstButtonReturn {
-            store.rename(id, to: field.stringValue)
-        }
-    }
-
-    @objc private func openNotificationSettings() {
-        NotificationScheduler.shared.openSettings()
-    }
-
-    /// キャンセルされた・終わったタイマーの行を消し、残り時間を更新する。
+    /// 開いているメニューの行が増えたり減ったりしたら、大きさを合わせる
     private func syncMenu() {
-        guard let menu = openMenu else { return }
-        let ids = Set(store.timers.map(\.id))
-        let finishedIDs = Set(store.finished.map(\.id))
-        for item in menu.items {
-            guard let row = item.view as? TimerMenuRow else { continue }
-            if row.kind == .finished {
-                if !finishedIDs.contains(row.timerID) { menu.removeItem(item) }
-                continue
-            }
-            if ids.contains(row.timerID), let timer = store.timers.first(where: { $0.id == row.timerID }) {
-                row.update(remaining: store.remaining(timer))
-            } else {
-                menu.removeItem(item)
-            }
-        }
-        if !menu.items.contains(where: { $0.view is TimerMenuRow }) {
-            menu.items.first(where: \.isSeparatorItem)?.isHidden = true
-        }
+        guard menuPanel.isShown else { return }
+        DispatchQueue.main.async { [weak self] in self?.menuPanel.fit() }
     }
 }
 
 extension StatusItemController: MouseCatcherDelegate {
     func catcherMouseDown(_ event: NSEvent) {
+        // メニューが開いていれば、外を押したときと同じく閉じる(パネル側で閉じた直後なら、それを覚えておく)
+        clickClosedMenu = menuPanel.isShown || Date().timeIntervalSince(menuPanel.closedAt) < 0.2
+        menuPanel.close()
         if event.modifierFlags.contains(.control) {
             showMenu()
             return
@@ -499,7 +402,9 @@ extension StatusItemController: MouseCatcherDelegate {
     }
 
     func catcherRightMouseDown(_ event: NSEvent) {
-        showMenu()
+        let wasOpen = menuPanel.isShown || Date().timeIntervalSince(menuPanel.closedAt) < 0.2
+        menuPanel.close()
+        if !wasOpen { showMenu() }
     }
 
     /// ドラッグのイベントがメニューバーのウインドウに届かない環境があるため、
@@ -557,7 +462,7 @@ extension StatusItemController: MouseCatcherDelegate {
             drag.end()
         } else {
             Log.drag.debug("click (moved less than 4pt)")
-            showMenu()
+            if !clickClosedMenu { showMenu() }
         }
     }
 }

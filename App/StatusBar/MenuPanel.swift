@@ -1,0 +1,285 @@
+import AppKit
+import SwiftUI
+
+/// アイコンを押すと出るメニュー。
+///
+/// 標準のメニュー(NSMenu)の中の入力欄はキー入力を受け取れないので、タイマーの名前をその場で変えられるよう、
+/// メニューと同じ見た目の小さなパネルで作る。アイコンの真下に、アイコンが中央に来るように出し、
+/// 外を押すか Esc で閉じる。アプリを前面に出さずに(ほかのアプリの作業を邪魔せずに)入力を受け取る。
+final class MenuPanelController {
+    struct Actions {
+        var cancel: (UUID) -> Void
+        var restart: (UUID) -> Void
+        var rename: (UUID, String) -> Void
+        var start: (Int) -> Void
+        var openSettings: () -> Void
+        var openNotificationSettings: () -> Void
+        var quit: () -> Void
+    }
+
+    private var panel: KeyPanel?
+    private var hosting: NSHostingView<MenuPanelView>?
+    private var monitors: [Any] = []
+    /// パネルの上端の中央(画面座標)。大きさが変わっても、ここを基準に置き直す
+    private var anchorTop = NSPoint.zero
+    private var screen: NSScreen?
+
+    var isShown: Bool { panel?.isVisible == true }
+    /// 最後に閉じた時刻。アイコンを押して閉じたとき、その同じクリックで開き直さないために使う
+    private(set) var closedAt = Date.distantPast
+
+    func show(store: TimerStore, notificationsAllowed: Bool, actions: Actions, below rect: NSRect, on screen: NSScreen) {
+        close()
+        // 押したらパネルを閉じてから実行する(名前の変更とキャンセルは開いたまま)
+        var wrapped = actions
+        wrapped.restart = { [weak self] id in self?.close(); actions.restart(id) }
+        wrapped.start = { [weak self] seconds in self?.close(); actions.start(seconds) }
+        wrapped.openSettings = { [weak self] in self?.close(); actions.openSettings() }
+        wrapped.openNotificationSettings = { [weak self] in self?.close(); actions.openNotificationSettings() }
+        wrapped.quit = { [weak self] in self?.close(); actions.quit() }
+        let view = MenuPanelView(store: store, notificationsAllowed: notificationsAllowed, actions: wrapped)
+
+        let hosting = NSHostingView(rootView: view)
+        hosting.sizingOptions = []
+        let effect = NSVisualEffectView()
+        effect.material = .menu
+        effect.blendingMode = .behindWindow
+        effect.state = .active
+        effect.wantsLayer = true
+        effect.layer?.cornerRadius = 10
+        effect.layer?.masksToBounds = true
+        hosting.translatesAutoresizingMaskIntoConstraints = false
+        effect.addSubview(hosting)
+        NSLayoutConstraint.activate([
+            hosting.leadingAnchor.constraint(equalTo: effect.leadingAnchor),
+            hosting.trailingAnchor.constraint(equalTo: effect.trailingAnchor),
+            hosting.topAnchor.constraint(equalTo: effect.topAnchor),
+            hosting.bottomAnchor.constraint(equalTo: effect.bottomAnchor),
+        ])
+
+        let panel = KeyPanel(
+            contentRect: .zero,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isFloatingPanel = true
+        panel.level = .popUpMenu
+        panel.backgroundColor = .clear
+        panel.isOpaque = false
+        panel.hasShadow = true
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        panel.contentView = effect
+
+        self.panel = panel
+        self.hosting = hosting
+        self.screen = screen
+        anchorTop = NSPoint(x: rect.midX, y: rect.minY - 4)
+        fit()
+        panel.makeKeyAndOrderFront(nil)
+        installMonitors()
+    }
+
+    /// 中身の行が増えたり減ったりしたら、上端の位置を保ったまま大きさを合わせる
+    func fit() {
+        guard let panel, let hosting else { return }
+        hosting.layoutSubtreeIfNeeded()
+        let size = hosting.fittingSize
+        var frame = NSRect(
+            x: anchorTop.x - size.width / 2,
+            y: anchorTop.y - size.height,
+            width: size.width,
+            height: size.height
+        )
+        if let visible = screen?.visibleFrame {
+            frame.origin.x = min(max(frame.origin.x, visible.minX + 4), visible.maxX - frame.width - 4)
+        }
+        panel.setFrame(frame, display: true)
+    }
+
+    func close() {
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors = []
+        if panel != nil { closedAt = Date() }
+        panel?.orderOut(nil)
+        panel = nil
+        hosting = nil
+    }
+
+    private func installMonitors() {
+        // ほかのアプリを押したら閉じる
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] _ in
+            self?.close()
+        }) {
+            monitors.append(global)
+        }
+        // このアプリのほかのウインドウを押したとき、Esc を押したとき(名前の入力中でなければ)閉じる
+        if let local = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown], handler: { [weak self] event in
+            guard let self, let panel = self.panel else { return event }
+            switch event.type {
+            case .keyDown:
+                let editing = panel.firstResponder is NSTextView
+                if event.keyCode == 53, !editing {
+                    self.close()
+                    return nil
+                }
+            default:
+                if event.window !== panel { self.close() }
+            }
+            return event
+        }) {
+            monitors.append(local)
+        }
+    }
+}
+
+/// 前面に出なくてもキー入力を受け取れるパネル
+private final class KeyPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
+/// パネルの中身。見出しや区切り線は付けず、余白でまとまりを分ける。
+struct MenuPanelView: View {
+    var store: TimerStore
+    var notificationsAllowed: Bool
+    var actions: MenuPanelController.Actions
+
+    @State private var editingID: UUID?
+    @State private var draft = ""
+    @FocusState private var nameFocused: Bool
+
+    /// メニューから始められる長さ(秒)
+    private static let durations = [60, 180, 300, 600, 900, 1500, 1800, 2700, 3600]
+
+    private var running: [RunningTimer] { store.timers.sorted { $0.endDate < $1.endDate } }
+    private var finished: [RunningTimer] { store.finished.sorted { $0.endDate > $1.endDate } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !running.isEmpty || !finished.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(running) { timerRow($0, finished: false) }
+                    ForEach(finished) { timerRow($0, finished: true) }
+                }
+                .padding(.bottom, 8)
+            }
+            Text("Start Timer")
+                .font(.system(size: 11, design: .rounded))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 10)
+                .padding(.bottom, 2)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 3), spacing: 0) {
+                ForEach(Self.durations, id: \.self) { seconds in
+                    HoverButton(action: { actions.start(seconds) }) {
+                        Text(verbatim: TimeFormat.spoken(seconds))
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+            .padding(.bottom, 8)
+            if !notificationsAllowed {
+                HoverButton(action: actions.openNotificationSettings) { Text("Allow Notifications") }
+            }
+            HoverButton(action: actions.openSettings) { Text("Settings") }
+                .keyboardShortcut(",", modifiers: .command)
+            HoverButton(action: actions.quit) { Text("Quit Pull Timer") }
+                .keyboardShortcut("q", modifiers: .command)
+        }
+        .font(.system(size: 13))
+        .padding(5)
+        .frame(width: 290)
+        .onChange(of: nameFocused) { _, focused in
+            // ほかの所を押して入力欄から外れたら、そこまでの名前で決める
+            if !focused, editingID != nil { commitRename() }
+        }
+    }
+
+    /// 動いているタイマー: 名前・残り時間・キャンセル / 終わったタイマー: 名前・終わった時刻・もう一度。
+    /// 名前を押すと、その場で名前を入力できる
+    private func timerRow(_ timer: RunningTimer, finished: Bool) -> some View {
+        HStack(spacing: 10) {
+            if editingID == timer.id {
+                TextField(text: $draft, prompt: Text(verbatim: timer.defaultName)) {
+                    Text("Rename Timer")
+                }
+                .textFieldStyle(.plain)
+                .focused($nameFocused)
+                .onSubmit(commitRename)
+                .onExitCommand { editingID = nil }
+            } else {
+                Button {
+                    beginRename(timer)
+                } label: {
+                    Text(verbatim: timer.name)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .foregroundStyle(finished ? .secondary : .primary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(Text("Rename Timer"))
+                .accessibilityLabel(Text(verbatim: timer.name))
+                .accessibilityHint(Text("Rename Timer"))
+            }
+            if finished {
+                Text("Ended \(TimeFormat.clock(timer.endDate))")
+                    .font(.system(size: 13, design: .rounded).monospacedDigit())
+                    .foregroundStyle(.secondary)
+            } else {
+                Text(verbatim: TimeFormat.duration(store.remaining(timer)))
+                    .font(.system(size: 13, design: .rounded).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(Text(verbatim: TimeFormat.spokenRemaining(store.remaining(timer))))
+            }
+            Button {
+                if finished { actions.restart(timer.id) } else { actions.cancel(timer.id) }
+            } label: {
+                (finished ? Text("Restart") : Text("Cancel"))
+                    .foregroundStyle(Theme.accent)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(finished ? Text("Restart \(timer.name)") : Text("Cancel \(timer.name)"))
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 26)
+    }
+
+    private func beginRename(_ timer: RunningTimer) {
+        draft = timer.customName ?? ""
+        editingID = timer.id
+        DispatchQueue.main.async { nameFocused = true }
+    }
+
+    private func commitRename() {
+        guard let id = editingID else { return }
+        editingID = nil
+        actions.rename(id, draft)
+    }
+}
+
+/// メニューの項目のように、カーソルが乗ると背景がうっすら付くボタン
+private struct HoverButton<Label: View>: View {
+    var action: () -> Void
+    @ViewBuilder var label: () -> Label
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            label()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 10)
+                .frame(height: 24)
+                .background(
+                    RoundedRectangle(cornerRadius: 5)
+                        .fill(Theme.accent.opacity(hovering ? 0.22 : 0))
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+    }
+}

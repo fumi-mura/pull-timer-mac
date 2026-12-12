@@ -294,17 +294,6 @@
         }
       }
     },
-    "Rename" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "変更"
-          }
-        }
-      }
-    },
     "Rename Timer" : {
       "extractionState" : "manual",
       "localizations" : {

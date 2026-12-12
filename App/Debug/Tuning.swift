@@ -100,12 +100,17 @@ struct TuningPanelView: View {
     var addTimer: (Int) -> Void = { _ in }
 
     var body: some View {
-        // 項目が多いので、画面に収まらないときはスクロールする
+        // 項目が多いので、画面に収まらないときはスクロールする。
+        // ScrollView は自分の高さを持たないので、画面の高さに合わせて決める(決めないとウインドウの高さが 0 になる)
         ScrollView {
             content
         }
-        .frame(width: 380)
-        .frame(maxHeight: 760)
+        .frame(width: 380, height: Self.panelHeight)
+    }
+
+    private static var panelHeight: CGFloat {
+        let available = (NSScreen.main?.visibleFrame.height ?? 800) - 80
+        return max(320, min(780, available))
     }
 
     private var content: some View {

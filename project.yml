@@ -39,6 +39,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.fumi.pulltimer.mac
         PRODUCT_NAME: Pull Timer
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # 文字列カタログは手で書く。ビルドのたびに Xcode がカタログを書き換えないようにする
         SWIFT_EMIT_LOC_STRINGS: NO
     scheme:

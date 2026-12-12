@@ -19,6 +19,7 @@
 - `App/Settings/`: 設定画面と、ユーザーが選ぶ値(`Preferences`、UserDefaults に保存)。水の色の選択は `WaterColorPicker` を設定画面と調整パネルで共有する。
 - `App/StatusBar/MenuPanel.swift`: アイコンを押すと出るメニュー。標準のメニュー(NSMenu)の中の入力欄はキー入力を受け取れないため、名前をその場で変えられるよう、メニューと同じ見た目のパネルで作っている。
 - `App/Localizable.xcstrings`: 文字列。
+- `App/Assets.xcassets/AppIcon.appiconset`: アプリのアイコン。元の画像は `Design/AppIcon/source.png`(画像生成)。macOS の角丸と影を付けて各サイズに縮めてある。
 
 ## 文字列と言語
 

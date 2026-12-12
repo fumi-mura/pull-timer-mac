@@ -11,6 +11,48 @@ enum Theme {
     static let accent = Color(nsColor: .dynamic(light: 0x7A86C8, dark: 0xA3ADEB))
 }
 
+/// 水の色。メニューバーの丸・カプセル・引っ張る形に使う、このアプリの顔になる色。
+/// グラデーションはここだけで使う。メニューバーは明るい/暗いの両方があるので、それぞれに組を持つ。
+enum Water {
+    struct Colors {
+        let top: NSColor
+        let bottom: NSColor
+    }
+
+    /// 0: ブランドの青。1〜3: 色分けで 2 つ目以降のタイマーに使う(水色・薄紫・ミント)
+    static func colors(_ index: Int, dark: Bool) -> Colors {
+        let light: [(UInt32, UInt32)] = [
+            (0x8DB4F0, 0x6673C2),
+            (0x7FCFE0, 0x3E97B5),
+            (0xB9A6EE, 0x7D64C4),
+            (0x8FD9BC, 0x3FA584),
+        ]
+        let darkSet: [(UInt32, UInt32)] = [
+            (0xB7D0FA, 0x8E9AE6),
+            (0xA6E4F0, 0x62B6CF),
+            (0xD2C4F7, 0xA08AE6),
+            (0xB2EBD4, 0x66C4A2),
+        ]
+        let pair = (dark ? darkSet : light)[index % light.count]
+        return Colors(top: NSColor(hex: pair.0), bottom: NSColor(hex: pair.1))
+    }
+
+    /// 水が抜けた所(水の色を薄く)
+    static func empty(_ index: Int, dark: Bool) -> NSColor {
+        colors(index, dark: dark).top.withAlphaComponent(dark ? 0.32 : 0.36)
+    }
+
+    /// 水の上の数字
+    static func textOnWater(dark: Bool) -> NSColor {
+        dark ? NSColor(hex: 0x1B2140) : .white
+    }
+
+    /// 水が抜けた所の数字
+    static func textOnEmpty(dark: Bool) -> NSColor {
+        dark ? NSColor(hex: 0xD6E2FB) : NSColor(hex: 0x4A56A6)
+    }
+}
+
 enum Fonts {
     /// 丸みのある等幅数字。桁が変わっても幅が揺れない。
     static func roundedDigits(size: CGFloat, weight: NSFont.Weight) -> NSFont {

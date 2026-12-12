@@ -18,8 +18,10 @@ final class Tuning {
     var neckWidth: CGFloat = 3.5
     /// くびれのなだらかさ
     var fillet: CGFloat = 10
-    /// 引っ張る形をアクセント色にするか(オフならメニューバーの文字と同じ色)
-    var useAccentColor = false
+    /// 複数のタイマーの見せ方
+    var multiStyle: StatusIcon.MultiStyle = .waterLevel
+    /// 始めたとき・残り 1 分で水面を揺らすか(システムの「視差効果を減らす」がオンなら揺らさない)
+    var waterMotion = true
     /// 離したあと戻るバネの硬さ。大きいほど速く戻る
     var stiffness: CGFloat = 260
     /// 減衰比。小さいほどぷるんと揺れる
@@ -41,7 +43,8 @@ final class Tuning {
         tipRatio: \(String(format: "%.2f", tipRatio))
         neckWidth: \(String(format: "%.1f", neckWidth))
         fillet: \(String(format: "%.1f", fillet))
-        useAccentColor: \(useAccentColor)
+        multiStyle: \(multiStyle.rawValue)
+        waterMotion: \(waterMotion)
         stiffness: \(Int(stiffness))
         dampingRatio: \(String(format: "%.2f", dampingRatio))
         exponent: \(String(format: "%.2f", exponent))
@@ -53,6 +56,8 @@ final class Tuning {
 
 struct TuningPanelView: View {
     @Bindable var tuning: Tuning
+    /// 複数のタイマーを試すため、決まった長さのタイマーを足す
+    var addTimer: (Int) -> Void = { _ in }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -62,7 +67,20 @@ struct TuningPanelView: View {
             row("先の丸の大きさ", value: $tuning.tipRatio, range: 0.4...2, format: "%.2f")
             row("首の太さ", value: $tuning.neckWidth, range: 1...10, format: "%.1f")
             row("くびれのなだらかさ", value: $tuning.fillet, range: 2...30, format: "%.1f")
-            Toggle("アクセント色で引っ張る", isOn: $tuning.useAccentColor)
+            Picker("複数のタイマー", selection: $tuning.multiStyle) {
+                Text("色分け").tag(StatusIcon.MultiStyle.colorSplit)
+                Text("水位").tag(StatusIcon.MultiStyle.waterLevel)
+            }
+            .pickerStyle(.segmented)
+            HStack {
+                Text("タイマーを足す")
+                Spacer()
+                Button("1分") { addTimer(60) }
+                Button("5分") { addTimer(300) }
+                Button("25分") { addTimer(1500) }
+                Button("2時間") { addTimer(7200) }
+            }
+            Toggle("水面を揺らす", isOn: $tuning.waterMotion)
             row("戻るバネの硬さ", value: $tuning.stiffness, range: 40...800, format: "%.0f")
             row("揺れの収まり", value: $tuning.dampingRatio, range: 0.1...1.2, format: "%.2f")
             row("カーブの指数", value: Binding(

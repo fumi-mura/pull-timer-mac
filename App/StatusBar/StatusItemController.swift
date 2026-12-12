@@ -12,6 +12,12 @@ final class StatusItemController: NSObject {
     private var tuningWindow: NSWindow?
     /// 今メニューバーに出しているもの(nil なら待機中のまん丸)
     private var running: StatusIcon.Running?
+    private var shownTimerCount = 0
+
+    /// 水面の揺れ。始めたときに大きく揺れて収まり、残り 1 分では小さく揺れ続ける
+    private var sloshStart: Date?
+    private var animationTimer: Timer?
+    private var appearanceObservation: NSKeyValueObservation?
 
     private var mouseDownLocation: NSPoint = .zero
     private var isDragging = false
@@ -30,6 +36,10 @@ final class StatusItemController: NSObject {
             catcher.autoresizingMask = [.width, .height]
             catcher.delegate = self
             button.addSubview(catcher)
+            // 壁紙などでメニューバーの明暗が変わったら、水の色を描き直す
+            appearanceObservation = button.observe(\.effectiveAppearance) { [weak self] _, _ in
+                DispatchQueue.main.async { self?.render() }
+            }
         }
         drag.onSettled = { [weak self] in self?.showButton() }
         store.onChange = { [weak self] in self?.refresh() }
@@ -37,35 +47,109 @@ final class StatusItemController: NSObject {
         observeTuning()
     }
 
+    private var isDarkMenuBar: Bool {
+        statusItem.button?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+    }
+
+    private var reduceMotion: Bool {
+        !tuning.waterMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
+    /// タイマーの状態から表示を決める。見た目が変わるときだけ描き直す。
     private func refresh() {
-        guard let button = statusItem.button, !isIconHidden else { return }
-        let diameter = tuning.iconDiameter
         let sorted = store.timers.sorted { $0.endDate < $1.endDate }
+        if sorted.count > shownTimerCount { startSlosh() }
+        shownTimerCount = sorted.count
+
         guard let first = sorted.first else {
-            if running != nil || button.image == nil {
-                running = nil
-                button.image = StatusIcon.idle(diameter: diameter)
-            }
-            button.setAccessibilityLabel("Pull Timer")
-            button.toolTip = nil
+            let changed = running != nil
+            running = nil
+            statusItem.button?.setAccessibilityLabel("Pull Timer")
+            statusItem.button?.toolTip = nil
+            if changed || statusItem.button?.image == nil { render() }
+            updateAnimation()
             return
         }
-        let remaining = store.remaining(first)
         let next = StatusIcon.Running(
-            text: MenuBarTime.text(remaining, style: tuning.secondsStyle),
-            remainingRatio: first.duration > 0 ? CGFloat(remaining) / CGFloat(first.duration) : 0,
-            others: sorted.count - 1
+            text: MenuBarTime.text(store.remaining(first), style: tuning.secondsStyle),
+            levels: sorted.map { timer in
+                guard timer.duration > 0 else { return 0 }
+                // 水位は 1/100 単位で十分(メニューバーの高さは 14pt ほど)
+                let ratio = CGFloat(store.remaining(timer)) / CGFloat(timer.duration)
+                return (ratio * 100).rounded() / 100
+            }
         )
-        // 見た目が変わらないときは描き直さない(割合は 1/200 単位で丸める)
-        let rounded = { (r: StatusIcon.Running) in
-            StatusIcon.Running(text: r.text, remainingRatio: (r.remainingRatio * 200).rounded() / 200, others: r.others)
-        }
-        if let running, rounded(running) == rounded(next), button.image != nil { return }
+        let changed = next != running
         running = next
-        button.image = StatusIcon.running(next, diameter: diameter, fontSize: tuning.menuBarFontSize)
         let names = sorted.map { "\($0.name) \(TimeFormat.duration(store.remaining($0)))" }
-        button.setAccessibilityLabel(names.joined(separator: ", "))
-        button.toolTip = names.joined(separator: "\n")
+        statusItem.button?.setAccessibilityLabel(names.joined(separator: ", "))
+        statusItem.button?.toolTip = names.joined(separator: "\n")
+        if changed && animationTimer == nil { render() }
+        updateAnimation()
+    }
+
+    /// 今の状態と水面の揺れで、メニューバーの画像を作る。
+    private func render() {
+        guard let button = statusItem.button, !isIconHidden else { return }
+        let diameter = tuning.iconDiameter
+        guard let running else {
+            button.image = StatusIcon.idle(diameter: diameter, dark: isDarkMenuBar)
+            return
+        }
+        button.image = StatusIcon.running(
+            running,
+            style: tuning.multiStyle,
+            wave: currentWave(),
+            diameter: diameter,
+            fontSize: tuning.menuBarFontSize,
+            dark: isDarkMenuBar
+        )
+    }
+
+    private func startSlosh() {
+        guard !reduceMotion else { return }
+        sloshStart = Date()
+    }
+
+    private func currentWave() -> StatusIcon.Wave {
+        guard !reduceMotion else { return .still }
+        let now = Date()
+        var wave = StatusIcon.Wave.still
+        if let sloshStart {
+            let t = CGFloat(now.timeIntervalSince(sloshStart))
+            wave.amplitude = 1.6 * exp(-t / 0.45)
+            wave.phase = t * 9
+        }
+        if isLastMinute {
+            let t = CGFloat(now.timeIntervalSinceReferenceDate)
+            wave.amplitude = max(wave.amplitude, 0.55)
+            wave.phase = t * 3.2
+        }
+        return wave
+    }
+
+    private var isLastMinute: Bool {
+        guard let first = store.soonest else { return false }
+        return store.remaining(first) <= 60
+    }
+
+    /// 揺れている間だけ、画像を 30 コマ/秒で描き直す。揺れていないときは何も動かさない。
+    private func updateAnimation() {
+        if let start = sloshStart, Date().timeIntervalSince(start) > 1.8 { sloshStart = nil }
+        let shouldAnimate = running != nil && !reduceMotion && (sloshStart != nil || isLastMinute)
+        if shouldAnimate, animationTimer == nil {
+            let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+                guard let self else { return }
+                self.render()
+                self.updateAnimation()
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            animationTimer = timer
+        } else if !shouldAnimate, let timer = animationTimer {
+            timer.invalidate()
+            animationTimer = nil
+            render()
+        }
     }
 
     /// 調整パネルで大きさや表示の仕方を変えたら、すぐに描き直す。
@@ -74,12 +158,14 @@ final class StatusItemController: NSObject {
             _ = tuning.iconDiameter
             _ = tuning.menuBarFontSize
             _ = tuning.secondsUnderHour
+            _ = tuning.multiStyle
+            _ = tuning.waterMotion
         } onChange: { [weak self] in
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.running = nil
-                self.statusItem.button?.image = nil
                 self.refresh()
+                self.render()
                 self.observeTuning()
             }
         }
@@ -114,23 +200,12 @@ final class StatusItemController: NSObject {
         return NSPoint(x: rect.midX - image.size.width / 2 + diameter / 2, y: rect.midY)
     }
 
-    /// メニューバーの文字と同じ色。引っ張る形をアイコンと同じ色にするのに使う。
-    private var menuBarForeground: NSColor {
-        var color = NSColor.black
-        statusItem.button?.effectiveAppearance.performAsCurrentDrawingAppearance {
-            color = NSColor.labelColor.usingColorSpace(.sRGB) ?? .black
-        }
-        return color
-    }
-
     /// 押している間は本物のアイコンを隠す。macOS 27 では alphaValue を戻しても見えないままになることがあるので、
     /// 透明度は使わず、同じ大きさの空の画像に差し替える。
     private func hideButton() {
         guard let button = statusItem.button else { return }
         let size = button.image?.size ?? NSSize(width: tuning.iconDiameter, height: tuning.iconDiameter)
-        let empty = NSImage(size: size)
-        empty.isTemplate = true
-        button.image = empty
+        button.image = NSImage(size: size)
         isIconHidden = true
         Log.drag.debug("icon hidden")
     }
@@ -138,15 +213,17 @@ final class StatusItemController: NSObject {
     private func showButton() {
         guard isIconHidden else { return }
         isIconHidden = false
-        statusItem.button?.alphaValue = 1
-        statusItem.button?.image = nil
         refresh()
+        render()
         Log.drag.debug("icon shown")
     }
 
     @objc private func showTuningPanel() {
         let window = tuningWindow ?? {
-            let w = NSWindow(contentViewController: NSHostingController(rootView: TuningPanelView(tuning: .shared)))
+            let panel = TuningPanelView(tuning: .shared) { [weak self] seconds in
+                self?.store.start(seconds: seconds)
+            }
+            let w = NSWindow(contentViewController: NSHostingController(rootView: panel))
             w.title = "調整"
             w.styleMask = [.titled, .closable]
             w.level = .floating
@@ -242,11 +319,10 @@ extension StatusItemController: MouseCatcherDelegate {
            let anchor {
             isDragging = true
             Log.drag.debug("begin drag at \(anchor.rect.debugDescription, privacy: .public) on \(anchor.screen.frame.debugDescription, privacy: .public)")
-            let color = tuning.useAccentColor ? NSColor(Theme.accent) : menuBarForeground
             drag.begin(
                 root: rootCenter(in: anchor.rect),
                 radius: tuning.iconDiameter / 2,
-                color: color,
+                colors: Water.colors(0, dark: isDarkMenuBar),
                 screen: anchor.screen
             )
             // 待機中はまん丸そのものを引っ張るので、本物のアイコンは隠して描いた丸に任せる

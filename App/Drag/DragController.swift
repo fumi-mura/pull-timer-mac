@@ -9,7 +9,9 @@ final class DragModel {
     var cursor: CGPoint = .zero
     var canvas: CGSize = .zero
     var rootRadius: CGFloat = 7
-    var color: Color = .primary
+    /// 水の色(根元から先へのグラデーション)
+    var topColor: Color = .blue
+    var bottomColor: Color = .blue
     /// 12 時間になる距離。真下に引っ張ったとき画面下端の少し上に来るよう画面ごとに決める
     var maxDistance: CGFloat = 600
     var isDragging = false
@@ -63,7 +65,7 @@ final class DragController {
     /// - Parameters:
     ///   - root: 根元の丸の中心(画面座標)
     ///   - radius: 根元の丸の半径(メニューバーの丸と同じ)
-    func begin(root: NSPoint, radius: CGFloat, color: NSColor, screen: NSScreen) {
+    func begin(root: NSPoint, radius: CGFloat, colors: Water.Colors, screen: NSScreen) {
         pending.forEach { $0.cancel() }
         pending = []
         screenFrame = screen.frame
@@ -74,7 +76,8 @@ final class DragController {
         model.origin = toCanvas(root)
         model.cursor = model.origin
         model.rootRadius = radius
-        model.color = Color(nsColor: color)
+        model.topColor = Color(nsColor: colors.top)
+        model.bottomColor = Color(nsColor: colors.bottom)
         model.maxDistance = max(120, root.y - screen.frame.minY - Tuning.shared.bottomMargin)
         model.seconds = TimeMapping.minSeconds
         model.release = nil
@@ -190,7 +193,7 @@ struct DragOverlayView: View {
                     fillet: tuning.fillet,
                     rootScale: shape.rootScale
                 )
-                .fill(model.color)
+                .fill(gradient(distance: shape.distance, angle: shape.angle))
 
                 if model.isDragging, model.distance > 8 {
                     label
@@ -200,6 +203,25 @@ struct DragOverlayView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .opacity(model.isVisible ? 1 : 0)
         .allowsHitTesting(false)
+    }
+
+    /// 根元の端から先の丸の端まで、引っ張る向きに沿った水のグラデーション。
+    /// 止まっているときはメニューバーの丸と同じ、上から下へのグラデーションになる。
+    private func gradient(distance: CGFloat, angle: CGFloat) -> LinearGradient {
+        let size = model.canvas
+        guard size.width > 0, size.height > 0 else {
+            return LinearGradient(colors: [model.topColor, model.bottomColor], startPoint: .top, endPoint: .bottom)
+        }
+        let direction = CGPoint(x: cos(angle), y: sin(angle))
+        let r = model.rootRadius
+        let tip = r * Tuning.shared.tipRatio
+        let start = CGPoint(x: model.origin.x - direction.x * r, y: model.origin.y - direction.y * r)
+        let end = CGPoint(x: model.origin.x + direction.x * (distance + tip), y: model.origin.y + direction.y * (distance + tip))
+        return LinearGradient(
+            colors: [model.topColor, model.bottomColor],
+            startPoint: UnitPoint(x: start.x / size.width, y: start.y / size.height),
+            endPoint: UnitPoint(x: end.x / size.width, y: end.y / size.height)
+        )
     }
 
     /// 合計時間と終了時刻。カーソルの右に置き、画面の右端に近いときは左に置く。

@@ -1,92 +1,157 @@
 import AppKit
 
-/// メニューバーの表示。システムがメニューバーの色で塗るテンプレート画像として描く。
+/// メニューバーの表示。水の入った丸とカプセルを、グラデーションで描く。
 ///
-/// - 待機中: まん丸
-/// - 動いている間: 丸が横に伸びたカプセルの中に残り時間。残りの分だけ濃く塗られ、時間とともに右から薄くなる。
-///   ほかにも動いているタイマーがあれば、その数だけ小さな丸がカプセルの右端にくっつく(最大 3 つ)。
+/// - 待機中: 水で満ちたまん丸
+/// - 動いている間: 丸が横に伸びたカプセルに水が入っていて、残り時間の分だけ水位が下がる。数字は一番早く終わるタイマー。
+/// - 複数のタイマー(試作では 2 通りを切り替えて比べる)
+///   - 色分け: 水を縦に分けて、タイマーごとに色を変える。水位は一番早く終わるタイマー
+///   - 水位: 水を仕切って、仕切りごとにそのタイマーの水位を出す
 enum StatusIcon {
+    enum MultiStyle: String, CaseIterable {
+        case colorSplit
+        case waterLevel
+    }
+
     struct Running: Equatable {
         var text: String
-        /// 残りの割合(1 → 0)
-        var remainingRatio: CGFloat
-        /// 先頭のタイマー以外に動いている数
-        var others: Int
+        /// 終わるのが早い順の、残りの割合(1 → 0)
+        var levels: [CGFloat]
     }
 
-    static func idle(diameter: CGFloat) -> NSImage {
-        let image = NSImage(size: NSSize(width: diameter, height: diameter), flipped: false) { rect in
-            NSColor.black.setFill()
-            NSBezierPath(ovalIn: rect).fill()
+    /// 水面の揺れ
+    struct Wave {
+        var amplitude: CGFloat = 0
+        var phase: CGFloat = 0
+        static let still = Wave()
+    }
+
+    static func idle(diameter: CGFloat, dark: Bool) -> NSImage {
+        NSImage(size: NSSize(width: diameter, height: diameter), flipped: false) { rect in
+            fill(NSBezierPath(ovalIn: rect), with: Water.colors(0, dark: dark), in: rect)
             return true
         }
-        image.isTemplate = true
-        return image
     }
 
-    /// カプセルの幅(小さな丸を除く)。左端の半円の中心を出すのに使う。
-    static func capsuleWidth(for running: Running, diameter: CGFloat, fontSize: CGFloat) -> CGFloat {
-        let textWidth = attributed(running.text, fontSize: fontSize).size().width
-        return max(diameter, ceil(textWidth + diameter * 0.9))
+    static func size(for running: Running, diameter: CGFloat, fontSize: CGFloat) -> NSSize {
+        let textWidth = attributed(running.text, fontSize: fontSize, color: .black).size().width
+        let width = max(diameter, ceil(textWidth + diameter * 0.9), CGFloat(running.levels.count) * 9)
+        return NSSize(width: width, height: diameter)
     }
 
-    static func running(_ running: Running, diameter: CGFloat, fontSize: CGFloat) -> NSImage {
-        let text = attributed(running.text, fontSize: fontSize)
-        let capsuleWidth = capsuleWidth(for: running, diameter: diameter, fontSize: fontSize)
-        let drop = diameter * 0.42
-        let others = min(running.others, 3)
-        let dropCenters: [CGFloat] = (0..<others).map { capsuleWidth + drop * 0.25 + CGFloat($0) * drop * 0.85 }
-        let width = ceil((dropCenters.last.map { $0 + drop / 2 } ?? capsuleWidth) + 0.5)
+    static func running(
+        _ running: Running,
+        style: MultiStyle,
+        wave: Wave,
+        diameter: CGFloat,
+        fontSize: CGFloat,
+        dark: Bool
+    ) -> NSImage {
+        let size = size(for: running, diameter: diameter, fontSize: fontSize)
+        return NSImage(size: size, flipped: false) { _ in
+            draw(running, style: style, wave: wave, size: size, fontSize: fontSize, dark: dark)
+            return true
+        }
+    }
 
-        let image = NSImage(size: NSSize(width: width, height: diameter), flipped: false) { _ in
-            guard let cg = NSGraphicsContext.current?.cgContext else { return false }
-            let capsuleRect = CGRect(x: 0, y: 0, width: capsuleWidth, height: diameter)
-            let capsule = NSBezierPath(roundedRect: capsuleRect, xRadius: diameter / 2, yRadius: diameter / 2)
-            let filledWidth = capsuleWidth * min(max(running.remainingRatio, 0), 1)
-            let filledRect = CGRect(x: 0, y: 0, width: filledWidth, height: diameter)
-            let fadedRect = CGRect(x: filledWidth, y: 0, width: capsuleWidth - filledWidth, height: diameter)
+    private static func draw(
+        _ running: Running,
+        style: MultiStyle,
+        wave: Wave,
+        size: NSSize,
+        fontSize: CGFloat,
+        dark: Bool
+    ) {
+        let rect = CGRect(origin: .zero, size: size)
+        let capsule = NSBezierPath(roundedRect: rect, xRadius: size.height / 2, yRadius: size.height / 2)
+        let count = max(running.levels.count, 1)
+        NSGraphicsContext.saveGraphicsState()
+        capsule.addClip()
 
-            let font = text.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
-            let textSize = text.size()
-            let baseline = (diameter - (font?.capHeight ?? textSize.height)) / 2
-            let textOrigin = CGPoint(
-                x: (capsuleWidth - textSize.width) / 2,
-                y: baseline + (font?.descender ?? 0)
-            )
-
-            cg.saveGState()
-            capsule.addClip()
-            // 経過した分は薄く、残りの分は濃く
-            NSColor.black.withAlphaComponent(0.3).setFill()
-            capsuleRect.fill()
-            NSColor.black.setFill()
-            filledRect.fill()
-            // 濃い所では文字を抜き、薄い所では文字を濃く描く
-            cg.saveGState()
-            cg.clip(to: fadedRect)
-            text.draw(at: textOrigin)
-            cg.restoreGState()
-            cg.saveGState()
-            cg.clip(to: filledRect)
-            cg.setBlendMode(.destinationOut)
-            text.draw(at: textOrigin)
-            cg.restoreGState()
-            cg.restoreGState()
-
-            NSColor.black.setFill()
-            for x in dropCenters {
-                NSBezierPath(ovalIn: CGRect(x: x - drop / 2, y: diameter / 2 - drop / 2, width: drop, height: drop)).fill()
+        // 区切りごとの範囲と、水の形
+        let water = NSBezierPath()
+        switch style {
+        case .colorSplit:
+            // 空の所も含めて、タイマーごとに色を分ける。水位は一番早く終わるタイマー
+            let level = running.levels.first ?? 0
+            for i in 0..<count {
+                let segment = segmentRect(i, count: count, in: rect, gap: 0)
+                Water.empty(i, dark: dark).setFill()
+                segment.fill()
+                let part = waterPath(in: segment, level: level, wave: wave, phaseOffset: 0, total: rect)
+                fill(part, with: Water.colors(i, dark: dark), in: rect)
+                water.append(part)
             }
-            return true
+        case .waterLevel:
+            // 空の所は 1 色。水だけを仕切り、仕切りごとにそのタイマーの水位
+            Water.empty(0, dark: dark).setFill()
+            rect.fill()
+            for i in 0..<count {
+                let segment = segmentRect(i, count: count, in: rect, gap: 1)
+                let level = i < running.levels.count ? running.levels[i] : 0
+                let part = waterPath(in: segment, level: level, wave: wave, phaseOffset: CGFloat(i) * 1.9, total: rect)
+                fill(part, with: Water.colors(0, dark: dark), in: rect)
+                water.append(part)
+            }
         }
-        image.isTemplate = true
-        return image
+
+        // 数字: 空の所では濃い色、水の上では抜いた色
+        let onEmpty = attributed(running.text, fontSize: fontSize, color: Water.textOnEmpty(dark: dark))
+        let onWater = attributed(running.text, fontSize: fontSize, color: Water.textOnWater(dark: dark))
+        let origin = textOrigin(onEmpty, fontSize: fontSize, in: rect)
+        onEmpty.draw(at: origin)
+        NSGraphicsContext.saveGraphicsState()
+        water.addClip()
+        onWater.draw(at: origin)
+        NSGraphicsContext.restoreGraphicsState()
+
+        NSGraphicsContext.restoreGraphicsState()
     }
 
-    private static func attributed(_ text: String, fontSize: CGFloat) -> NSAttributedString {
+    private static func segmentRect(_ i: Int, count: Int, in rect: CGRect, gap: CGFloat) -> CGRect {
+        let width = (rect.width - gap * CGFloat(count - 1)) / CGFloat(count)
+        return CGRect(x: rect.minX + CGFloat(i) * (width + gap), y: rect.minY, width: width, height: rect.height)
+    }
+
+    /// 区切りの中の水。水面は少し波打てる。
+    private static func waterPath(in segment: CGRect, level: CGFloat, wave: Wave, phaseOffset: CGFloat, total: CGRect) -> NSBezierPath {
+        let level = min(max(level, 0), 1)
+        let path = NSBezierPath()
+        guard level > 0 else { return path }
+        let surface = segment.minY + segment.height * level
+        path.move(to: CGPoint(x: segment.minX, y: segment.minY))
+        let steps = max(2, Int(segment.width / 1.5))
+        for s in 0...steps {
+            let x = segment.minX + segment.width * CGFloat(s) / CGFloat(steps)
+            // 端が丸い所でも水面が見えるよう、全体の幅に対する位置で波を決める
+            let y = surface + wave.amplitude * sin((x - total.minX) / 3 + wave.phase + phaseOffset)
+            path.line(to: CGPoint(x: x, y: min(max(y, segment.minY), segment.maxY)))
+        }
+        path.line(to: CGPoint(x: segment.maxX, y: segment.minY))
+        path.close()
+        return path
+    }
+
+    /// 上から下へのグラデーションで塗る。グラデーションは全体の高さに合わせ、区切りがあっても色がそろう。
+    private static func fill(_ path: NSBezierPath, with colors: Water.Colors, in rect: CGRect) {
+        guard !path.isEmpty, let gradient = NSGradient(starting: colors.top, ending: colors.bottom) else { return }
+        NSGraphicsContext.saveGraphicsState()
+        path.addClip()
+        gradient.draw(from: CGPoint(x: rect.midX, y: rect.maxY), to: CGPoint(x: rect.midX, y: rect.minY), options: [])
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
+    private static func textOrigin(_ text: NSAttributedString, fontSize: CGFloat, in rect: CGRect) -> CGPoint {
+        let font = text.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
+        let size = text.size()
+        let baseline = rect.minY + (rect.height - (font?.capHeight ?? size.height)) / 2
+        return CGPoint(x: rect.minX + (rect.width - size.width) / 2, y: baseline + (font?.descender ?? 0))
+    }
+
+    private static func attributed(_ text: String, fontSize: CGFloat, color: NSColor) -> NSAttributedString {
         NSAttributedString(string: text, attributes: [
             .font: Fonts.roundedDigits(size: fontSize, weight: .semibold),
-            .foregroundColor: NSColor.black,
+            .foregroundColor: color,
         ])
     }
 }

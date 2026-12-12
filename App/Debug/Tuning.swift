@@ -28,6 +28,8 @@ final class Tuning {
     var rimGap: CGFloat = 0.7
     /// 水の色。Water.presets の番号。最後(presets.count)はカスタム
     var colorPreset = 0
+    /// 水の色の上下を入れ替えるか(どのプリセットにも効く)
+    var swapColors = false
     /// カスタムの水の色(上・下)
     var customTop = Color(nsColor: NSColor(hex: Water.presets[0].top))
     var customBottom = Color(nsColor: NSColor(hex: Water.presets[0].bottom))
@@ -70,6 +72,7 @@ final class Tuning {
         neckWidth: \(String(format: "%.1f", neckWidth))
         fillet: \(String(format: "%.1f", fillet))
         colorPreset: \(colorPreset)
+        swapColors: \(swapColors)
         customTop: \(Self.hex(customTop))
         customBottom: \(Self.hex(customBottom))
         surfaceShine: \(String(format: "%.2f", surfaceShine))
@@ -126,6 +129,7 @@ struct TuningPanelView: View {
                 Button("2時間") { addTimer(7200) }
             }
             presetPicker
+            Toggle("上下の色を入れ替える", isOn: $tuning.swapColors)
             colorRow("カスタム 上", \.customTop)
             colorRow("カスタム 下", \.customBottom)
             row("水面のきらめき", \.surfaceShine, range: 0...1, format: "%.2f")
@@ -174,7 +178,7 @@ struct TuningPanelView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
                 ForEach(0...Water.presets.count, id: \.self) { index in
-                    let colors = Water.colors(preset: index, custom: (tuning.customTop, tuning.customBottom))
+                    let colors = Water.colors(preset: index, custom: (tuning.customTop, tuning.customBottom), swapped: tuning.swapColors)
                     Button {
                         tuning.colorPreset = index
                     } label: {

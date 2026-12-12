@@ -231,6 +231,7 @@ final class StatusItemController: NSObject {
             _ = tuning.rimWidth
             _ = tuning.rimGap
             _ = tuning.colorPreset
+            _ = tuning.swapColors
             _ = tuning.customTop
             _ = tuning.customBottom
             _ = tuning.surfaceShine

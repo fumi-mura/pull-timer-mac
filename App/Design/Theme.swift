@@ -27,23 +27,28 @@ enum Water {
         ("ラベンダー", 0xF0E6FF, 0xB79BFF),
         ("ピーチ", 0xFFE6EE, 0xFF9DBE),
         ("オーロラ", 0xFF93F9, 0x00FFF8),
+        ("サンセット", 0xFFCB69, 0x9FCAFF),
     ]
 
     static func name(preset index: Int) -> String {
         index < presets.count ? presets[index].name : "カスタム"
     }
 
-    static func colors(preset index: Int, custom: (top: Color, bottom: Color)) -> Colors {
+    /// - Parameter swapped: 上下の色を入れ替える
+    static func colors(preset index: Int, custom: (top: Color, bottom: Color), swapped: Bool = false) -> Colors {
+        let pair: (NSColor, NSColor)
         if index < presets.count, index >= 0 {
-            return Colors(top: NSColor(hex: presets[index].top), bottom: NSColor(hex: presets[index].bottom))
+            pair = (NSColor(hex: presets[index].top), NSColor(hex: presets[index].bottom))
+        } else {
+            pair = (NSColor(custom.top), NSColor(custom.bottom))
         }
-        return Colors(top: NSColor(custom.top), bottom: NSColor(custom.bottom))
+        return swapped ? Colors(top: pair.1, bottom: pair.0) : Colors(top: pair.0, bottom: pair.1)
     }
 
     /// 今の水の色。明るい・暗いメニューバーのどちらでも同じ色を使う
     static func colors(dark: Bool) -> Colors {
         let tuning = Tuning.shared
-        return colors(preset: tuning.colorPreset, custom: (tuning.customTop, tuning.customBottom))
+        return colors(preset: tuning.colorPreset, custom: (tuning.customTop, tuning.customBottom), swapped: tuning.swapColors)
     }
 
     /// 数字はいつも白

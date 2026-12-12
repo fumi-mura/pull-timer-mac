@@ -435,6 +435,7 @@ final class StatusItemController: NSObject {
         let actions = MenuPanelController.Actions(
             cancel: { [weak self] id in self?.store.cancel(id) },
             restart: { [weak self] id in self?.store.restart(id) },
+            remove: { [weak self] id in self?.store.removeFinished(id) },
             rename: { [weak self] id, name in self?.store.rename(id, to: name) },
             start: { [weak self] seconds in self?.store.start(seconds: seconds) },
             openSettings: { [weak self] in self?.showSettings() },

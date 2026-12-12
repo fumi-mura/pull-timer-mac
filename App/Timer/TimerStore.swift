@@ -143,6 +143,14 @@ final class TimerStore {
     }
 
     /// 午前 3 時を過ぎたら、終わったタイマーを消す
+    /// 終わったタイマーを履歴から消す(メニューの行の［×］)
+    func removeFinished(_ id: UUID) {
+        guard finished.contains(where: { $0.id == id }) else { return }
+        finished.removeAll { $0.id == id }
+        save()
+        onChange?()
+    }
+
     func removeOldFinished() {
         let now = Date()
         let kept = finished.filter { FinishedCleanup.shouldKeep(finishedAt: $0.endDate, now: now) }

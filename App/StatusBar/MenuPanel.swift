@@ -10,6 +10,7 @@ final class MenuPanelController {
     struct Actions {
         var cancel: (UUID) -> Void
         var restart: (UUID) -> Void
+        var remove: (UUID) -> Void
         var rename: (UUID, String) -> Void
         var start: (Int) -> Void
         var openSettings: () -> Void
@@ -163,6 +164,8 @@ struct MenuPanelView: View {
 
     @State private var editingID: UUID?
     @State private var hoveredNameID: UUID?
+    /// カーソルが乗っている履歴の行。その行だけ右端に［×］を出す
+    @State private var hoveredRowID: UUID?
     @State private var draft = ""
     @FocusState private var nameFocused: Bool
 
@@ -285,9 +288,29 @@ struct MenuPanelView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(finished ? Text("Restart \(timer.name)") : Text("Cancel \(timer.name)"))
+            // 履歴の行だけ、色の見本と同じくカーソルが乗ったときに出る。
+            // 場所はどの行も取っておき、［キャンセル］［再開］の位置をそろえる
+            Button {
+                actions.remove(timer.id)
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .opacity(finished && hoveredRowID == timer.id ? 1 : 0)
+            .disabled(!finished)
+            .help(Text("Delete"))
+            .accessibilityLabel(Text("Delete \(timer.name)"))
+            .accessibilityHidden(!finished)
         }
         .padding(.horizontal, 10)
         .frame(height: 26)
+        .contentShape(Rectangle())
+        .onHover { inside in
+            guard finished else { return }
+            hoveredRowID = inside ? timer.id : (hoveredRowID == timer.id ? nil : hoveredRowID)
+        }
     }
 
     private func beginRename(_ timer: RunningTimer) {

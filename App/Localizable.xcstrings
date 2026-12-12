@@ -191,6 +191,17 @@
         }
       }
     },
+    "Delete %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@を削除"
+          }
+        }
+      }
+    },
     "Drag down from the icon to start a timer." : {
       "extractionState" : "manual",
       "localizations" : {

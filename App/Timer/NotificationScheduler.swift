@@ -20,7 +20,7 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
     }
 
     /// 許可の状態を読み直す。設定アプリで変えたあとにも呼ぶ。
-    func refreshStatus() {
+    func refreshStatus(_ completion: ((Bool) -> Void)? = nil) {
         center.getNotificationSettings { settings in
             Log.notify.debug("""
             settings: authorization \(settings.authorizationStatus.rawValue, privacy: .public), \
@@ -30,7 +30,10 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
             timeSensitive \(settings.timeSensitiveSetting.rawValue, privacy: .public)
             """)
             let authorized = settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional
-            DispatchQueue.main.async { self.isAuthorized = authorized }
+            DispatchQueue.main.async {
+                self.isAuthorized = authorized
+                completion?(authorized)
+            }
         }
     }
 

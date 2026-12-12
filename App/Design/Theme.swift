@@ -12,14 +12,16 @@ enum Theme {
 }
 
 /// 水の色。メニューバーの丸・カプセル・引っ張る形に使う、このアプリの顔になる色。
-/// グラデーションはここだけで使う。メニューバーは明るい/暗いの両方があるので、それぞれに組を持つ。
+/// グラデーションはここだけで使う。選んだ色は Preferences に残す。
 enum Water {
     struct Colors {
         let top: NSColor
         let bottom: NSColor
     }
 
-    /// 水の色のプリセット(上 → 下のグラデーション)
+    /// 水の色のプリセット(上 → 下のグラデーション)。
+    /// 最初から入っているものは name が英語のキーで、表示するときに訳す(displayName)。
+    /// 自分で足したものは、足したときの言語の名前をそのまま持つ
     struct Preset: Codable, Equatable {
         var name: String
         var top: UInt32
@@ -28,48 +30,74 @@ enum Water {
 
     /// 最初から入っているプリセット。最初が標準
     static let builtInPresets: [Preset] = [
-        Preset(name: "水", top: 0xD4F6FF, bottom: 0x62C8F4),
-        Preset(name: "ソーダ", top: 0xDDFFF5, bottom: 0x4FD8C8),
-        Preset(name: "ラムネ", top: 0xD6E6FF, bottom: 0x86A3FF),
-        Preset(name: "ラベンダー", top: 0xF0E6FF, bottom: 0xB79BFF),
-        Preset(name: "ピーチ", top: 0xFFE6EE, bottom: 0xFF9DBE),
-        Preset(name: "オーロラ", top: 0xFF93F9, bottom: 0x00FFF8),
-        Preset(name: "サンセット", top: 0xFFCB69, bottom: 0x9FCAFF),
-        Preset(name: "ネオン", top: 0x615EFF, bottom: 0x00F38C),
+        Preset(name: "Water", top: 0xD4F6FF, bottom: 0x62C8F4),
+        Preset(name: "Soda", top: 0xDDFFF5, bottom: 0x4FD8C8),
+        Preset(name: "Ramune", top: 0xD6E6FF, bottom: 0x86A3FF),
+        Preset(name: "Lavender", top: 0xF0E6FF, bottom: 0xB79BFF),
+        Preset(name: "Peach", top: 0xFFE6EE, bottom: 0xFF9DBE),
+        Preset(name: "Aurora", top: 0xFF93F9, bottom: 0x00FFF8),
+        Preset(name: "Sunset", top: 0xFFCB69, bottom: 0x9FCAFF),
+        Preset(name: "Neon", top: 0x615EFF, bottom: 0x00F38C),
     ]
 
-    /// 選べるプリセット。最初からあるものの後ろに、自分で足したもの(Tuning.userPresets)が続く。
+    /// 選べるプリセット。最初からあるものの後ろに、自分で足したものが続く。
     /// その次の番号(presets.count)がカスタム
-    static var presets: [Preset] { builtInPresets + Tuning.shared.userPresets }
+    static var presets: [Preset] { builtInPresets + Preferences.shared.userPresets }
 
     /// 番号が自分で足したプリセットか
     static func isUserPreset(_ index: Int) -> Bool {
         index >= builtInPresets.count && index < presets.count
     }
 
-    static func hex(_ value: UInt32) -> String {
-        String(format: "#%06X", value)
-    }
-
+    /// 画面に出す名前
     static func name(preset index: Int) -> String {
-        index < presets.count ? presets[index].name : "カスタム"
+        if index < builtInPresets.count, index >= 0 {
+            return Bundle.main.localizedString(forKey: builtInPresets[index].name, value: nil, table: nil)
+        }
+        if index < presets.count, index >= 0 {
+            return presets[index].name
+        }
+        return String(localized: "Custom")
     }
 
     /// - Parameter swapped: 上下の色を入れ替える
-    static func colors(preset index: Int, custom: (top: Color, bottom: Color), swapped: Bool = false) -> Colors {
-        let pair: (NSColor, NSColor)
-        if index < presets.count, index >= 0 {
-            pair = (NSColor(hex: presets[index].top), NSColor(hex: presets[index].bottom))
+    static func colors(preset index: Int, customTop: UInt32, customBottom: UInt32, swapped: Bool = false) -> Colors {
+        let list = presets
+        let pair: (UInt32, UInt32)
+        if index < list.count, index >= 0 {
+            pair = (list[index].top, list[index].bottom)
         } else {
-            pair = (NSColor(custom.top), NSColor(custom.bottom))
+            pair = (customTop, customBottom)
         }
-        return swapped ? Colors(top: pair.1, bottom: pair.0) : Colors(top: pair.0, bottom: pair.1)
+        let top = NSColor(hex: swapped ? pair.1 : pair.0)
+        let bottom = NSColor(hex: swapped ? pair.0 : pair.1)
+        return Colors(top: top, bottom: bottom)
+    }
+
+    /// 番号の色を、選んでいる入れ替えの設定で
+    static func colors(preset index: Int) -> Colors {
+        let prefs = Preferences.shared
+        return colors(preset: index, customTop: prefs.customTop, customBottom: prefs.customBottom, swapped: prefs.swapColors)
     }
 
     /// 今の水の色。明るい・暗いメニューバーのどちらでも同じ色を使う
     static func colors(dark: Bool) -> Colors {
-        let tuning = Tuning.shared
-        return colors(preset: tuning.colorPreset, custom: (tuning.customTop, tuning.customBottom), swapped: tuning.swapColors)
+        colors(preset: Preferences.shared.colorPreset)
+    }
+
+    /// 色を "#上 → #下" で表す
+    static func describe(_ colors: Colors) -> String {
+        hex(hexValue(colors.top)) + " → " + hex(hexValue(colors.bottom))
+    }
+
+    static func hex(_ value: UInt32) -> String {
+        String(format: "#%06X", value)
+    }
+
+    static func hexValue(_ color: NSColor) -> UInt32 {
+        guard let c = color.usingColorSpace(.sRGB) else { return 0 }
+        func byte(_ v: CGFloat) -> UInt32 { UInt32(max(0, min(255, (v * 255).rounded()))) }
+        return (byte(c.redComponent) << 16) | (byte(c.greenComponent) << 8) | byte(c.blueComponent)
     }
 
     /// 数字はいつも白
@@ -102,6 +130,11 @@ enum TimeFormat {
         formatter.unitsStyle = .full
         formatter.zeroFormattingBehavior = .dropAll
         return formatter.string(from: TimeInterval(seconds)) ?? duration(seconds)
+    }
+
+    /// 読み上げ用の残り時間。1 分以上は分に切り上げる(毎秒変わると読み上げが追いつかない)
+    static func spokenRemaining(_ seconds: Int) -> String {
+        seconds >= 60 ? spoken((seconds + 59) / 60 * 60) : spoken(seconds)
     }
 
     /// 終了時刻。12/24 時間制は地域設定に従う。

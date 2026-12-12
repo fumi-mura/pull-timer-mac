@@ -1,0 +1,118 @@
+import AppKit
+import Observation
+import ServiceManagement
+import os
+
+/// 設定画面で選ぶ値。次に起動しても残す。
+/// 手触りの調整値(Tuning)とは分け、ユーザーが変えるものだけを置く。
+@Observable
+final class Preferences {
+    static let shared = Preferences()
+
+    @ObservationIgnored private let defaults: UserDefaults
+
+    /// 水の色。Water.presets の番号。最後(presets.count)はカスタム
+    var colorPreset: Int {
+        didSet { defaults.set(colorPreset, forKey: Key.colorPreset) }
+    }
+    /// 水の色の上下を入れ替えるか(どのプリセットにも効く)
+    var swapColors: Bool {
+        didSet { defaults.set(swapColors, forKey: Key.swapColors) }
+    }
+    /// カスタムの水の色(上・下)
+    var customTop: UInt32 {
+        didSet { defaults.set(Int(customTop), forKey: Key.customTop) }
+    }
+    var customBottom: UInt32 {
+        didSet { defaults.set(Int(customBottom), forKey: Key.customBottom) }
+    }
+    /// 自分で足した水の色
+    var userPresets: [Water.Preset] {
+        didSet {
+            if let data = try? JSONEncoder().encode(userPresets) {
+                defaults.set(data, forKey: Key.userPresets)
+            }
+        }
+    }
+    /// 秒を出すのを 1 時間未満からにするか(オフなら 1 分未満から)
+    var secondsUnderHour: Bool {
+        didSet { defaults.set(secondsUnderHour, forKey: Key.secondsUnderHour) }
+    }
+    /// ログイン時に起動するか。システムの登録の状態をそのまま映す
+    private(set) var launchAtLogin: Bool
+
+    private enum Key {
+        static let colorPreset = "colorPreset"
+        static let swapColors = "swapColors"
+        static let customTop = "customTop"
+        static let customBottom = "customBottom"
+        static let userPresets = "userPresets"
+        static let secondsUnderHour = "secondsUnderHour"
+    }
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        let standard = Water.builtInPresets[0]
+        colorPreset = defaults.object(forKey: Key.colorPreset) as? Int ?? 0
+        swapColors = defaults.bool(forKey: Key.swapColors)
+        customTop = (defaults.object(forKey: Key.customTop) as? Int).map { UInt32(truncatingIfNeeded: $0) } ?? standard.top
+        customBottom = (defaults.object(forKey: Key.customBottom) as? Int).map { UInt32(truncatingIfNeeded: $0) } ?? standard.bottom
+        userPresets = defaults.data(forKey: Key.userPresets)
+            .flatMap { try? JSONDecoder().decode([Water.Preset].self, from: $0) } ?? []
+        secondsUnderHour = defaults.object(forKey: Key.secondsUnderHour) as? Bool ?? true
+        launchAtLogin = SMAppService.mainApp.status == .enabled
+        // 消したプリセットを選んだまま終わっていたら、標準に戻す
+        if colorPreset < 0 || colorPreset > Water.builtInPresets.count + userPresets.count {
+            colorPreset = 0
+        }
+    }
+
+    var secondsStyle: MenuBarTime.SecondsStyle { secondsUnderHour ? .underHour : .underMinute }
+
+    /// 選べるプリセットの数。この番号がカスタム
+    var customIndex: Int { Water.builtInPresets.count + userPresets.count }
+
+    /// 今のカスタムの色を新しいプリセットとして足し、それを選ぶ
+    func addCustomAsPreset() {
+        let used = Set(userPresets.map(\.name))
+        var number = userPresets.count + 1
+        while used.contains(String(localized: "My Color \(number)")) { number += 1 }
+        userPresets.append(Water.Preset(
+            name: String(localized: "My Color \(number)"),
+            top: customTop,
+            bottom: customBottom
+        ))
+        colorPreset = customIndex - 1
+    }
+
+    /// 自分で足したプリセットを消す。選んでいた番号がずれないように直す
+    func removePreset(at index: Int) {
+        guard Water.isUserPreset(index) else { return }
+        userPresets.remove(at: index - Water.builtInPresets.count)
+        if colorPreset == index {
+            colorPreset = 0
+        } else if colorPreset > index {
+            colorPreset -= 1
+        }
+    }
+
+    /// ログイン時に起動する・しないを切り替える。失敗したら今の状態のままにする
+    func setLaunchAtLogin(_ enabled: Bool) {
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+        } catch {
+            Log.app.error("launch at login: \(String(describing: error), privacy: .public)")
+        }
+        launchAtLogin = SMAppService.mainApp.status == .enabled
+    }
+
+    /// システム設定のログイン項目で変えられたときのために、状態を読み直す
+    func refreshLaunchAtLogin() {
+        let enabled = SMAppService.mainApp.status == .enabled
+        if launchAtLogin != enabled { launchAtLogin = enabled }
+    }
+}

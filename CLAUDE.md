@@ -15,7 +15,16 @@
 - `App/`: Mac版のコード
 - `App/Drag/PullShape.swift`: 引っ張ったときの形(根元の丸・くびれ・首・先の丸)。Mac版はiOS版のゼリーではなく、まん丸を基本にする。
 - `App/StatusBar/StatusIcon.swift`: メニューバーの水の丸と、動いている間の残り時間のカプセル(水位で残りを表す)。
-- `App/Debug/Tuning.swift`: 試作用の調整値と調整パネル。手触りが決まったら固定値にする。
+- `App/Debug/Tuning.swift`: 手触りの調整値と調整パネル(開発用)。初期値がそのまま製品の値になる。調整パネルは設定画面のデベロッパー項目から開く(Debug ビルドはいつも、配布版は option キーを押しながら設定を開いたときだけ出る)。
+- `App/Settings/`: 設定画面と、ユーザーが選ぶ値(`Preferences`、UserDefaults に保存)。水の色の選択は `WaterColorPicker` を設定画面と調整パネルで共有する。
+- `App/Localizable.xcstrings`: 文字列。
+
+## 文字列と言語
+
+- 画面に出す文字は英語をキーにして、日本語訳を `App/Localizable.xcstrings` に書く(開発言語は英語。日本語・英語以外の環境では英語になる)。
+- コードでは `String(localized:)` や SwiftUI の `Text("…")` を使い、足した文字は同じ変更でカタログにも足す(`extractionState: manual`)。
+- 調整パネルは開発用なので訳さない(`Text(verbatim:)`)。
+- VoiceOver で使えるようにする。メニューバーの項目には残り時間の読み上げを付け、引っ張れない人のためにメニューの「タイマーを始める」から始められるようにしてある。
 
 ## デザインのルール
 

@@ -13,7 +13,7 @@ final class TimerMenuRow: NSView {
     init(timer: RunningTimer, onCancel: @escaping (UUID) -> Void) {
         timerID = timer.id
         self.onCancel = onCancel
-        cancelButton = NSButton(title: "キャンセル", target: nil, action: nil)
+        cancelButton = NSButton(title: String(localized: "Cancel"), target: nil, action: nil)
         super.init(frame: NSRect(x: 0, y: 0, width: 260, height: 26))
 
         nameLabel.stringValue = timer.name
@@ -31,7 +31,7 @@ final class TimerMenuRow: NSView {
         cancelButton.contentTintColor = NSColor(Theme.accent)
         cancelButton.target = self
         cancelButton.action = #selector(cancel)
-        cancelButton.setAccessibilityLabel("\(timer.name)をキャンセル")
+        cancelButton.setAccessibilityLabel(String(localized: "Cancel \(timer.name)"))
 
         for view in [nameLabel, timeLabel, cancelButton] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -56,7 +56,10 @@ final class TimerMenuRow: NSView {
 
     func update(remaining: Int) {
         let text = TimeFormat.duration(remaining)
-        if timeLabel.stringValue != text { timeLabel.stringValue = text }
+        if timeLabel.stringValue != text {
+            timeLabel.stringValue = text
+            timeLabel.setAccessibilityLabel(TimeFormat.spokenRemaining(remaining))
+        }
     }
 
     @objc private func cancel() {

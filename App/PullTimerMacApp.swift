@@ -18,4 +18,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationScheduler.shared.activate()
         statusController = StatusItemController(store: store)
     }
+
+    /// 動いている最中に Finder などからもう一度開かれたら、設定を出す
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { statusController?.showSettings() }
+        return true
+    }
 }

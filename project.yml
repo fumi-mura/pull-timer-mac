@@ -1,6 +1,7 @@
 name: PullTimerMac
 options:
   bundleIdPrefix: com.fumi
+  developmentLanguage: en
   deploymentTarget:
     macOS: "14.0"
   createIntermediateGroups: true

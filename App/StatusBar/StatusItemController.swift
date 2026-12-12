@@ -3,13 +3,16 @@ import SwiftUI
 import os
 
 /// メニューバーの丸。
-/// 押したまま引っ張るとタイマーを設定、クリックか右クリックでメニュー(キャンセル・調整パネル・終了)。
+/// 押したまま引っ張るとタイマーを設定、クリックか右クリックでメニュー(キャンセル・タイマーを始める・設定・終了)。
+/// VoiceOver やキーボードでは引っ張れないので、メニューから決まった長さで始められるようにする。
 final class StatusItemController: NSObject {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let store: TimerStore
     private let drag: DragController
     private let tuning = Tuning.shared
+    private let preferences = Preferences.shared
     private var tuningWindow: NSWindow?
+    private lazy var settings = SettingsWindowController { [weak self] in self?.showTuningPanel() }
     /// 今メニューバーに出しているもの(nil なら待機中のまん丸)
     private var running: StatusIcon.Running?
     /// 終わる演出。始まった時刻、そのときのカプセルの幅と水位
@@ -43,6 +46,9 @@ final class StatusItemController: NSObject {
             catcher.autoresizingMask = [.width, .height]
             catcher.delegate = self
             button.addSubview(catcher)
+            // マウスは上のビューが受け取るので、これは VoiceOver やキーボードで押したときだけ呼ばれる
+            button.target = self
+            button.action = #selector(buttonPressed)
             // 壁紙などでメニューバーの明暗が変わったら、水の色を描き直す
             appearanceObservation = button.observe(\.effectiveAppearance) { [weak self] _, _ in
                 DispatchQueue.main.async { self?.render() }
@@ -82,6 +88,7 @@ final class StatusItemController: NSObject {
             let changed = running != nil
             running = nil
             statusItem.button?.setAccessibilityLabel("Pull Timer")
+            statusItem.button?.setAccessibilityHelp(String(localized: "Drag down from the icon to start a timer."))
             statusItem.button?.toolTip = nil
             if changed || statusItem.button?.image == nil { render() }
             updateAnimation()
@@ -90,7 +97,7 @@ final class StatusItemController: NSObject {
         let remaining = store.remaining(front)
         let ratio = front.duration > 0 ? CGFloat(remaining) / CGFloat(front.duration) : 0
         let next = StatusIcon.Running(
-            text: MenuBarTime.text(remaining, style: tuning.secondsStyle),
+            text: MenuBarTime.text(remaining, style: preferences.secondsStyle),
             // 水位は 1/100 単位で十分(メニューバーの高さは 14pt ほど)
             level: (ratio * 100).rounded() / 100,
             layers: sorted.count
@@ -98,7 +105,12 @@ final class StatusItemController: NSObject {
         let changed = next != running
         running = next
         let names = sorted.map { "\($0.name) \(TimeFormat.duration(store.remaining($0)))" }
-        statusItem.button?.setAccessibilityLabel(names.joined(separator: ", "))
+        // 読み上げは分単位で十分(毎秒変わると読み上げが追いつかない)
+        let spoken = sorted.map { timer in
+            String(localized: "\(timer.name), \(TimeFormat.spokenRemaining(store.remaining(timer))) remaining")
+        }
+        statusItem.button?.setAccessibilityLabel(spoken.joined(separator: ", "))
+        statusItem.button?.setAccessibilityHelp(nil)
         statusItem.button?.toolTip = names.joined(separator: "\n")
         if changed && animationTimer == nil { render() }
         updateAnimation()
@@ -225,19 +237,19 @@ final class StatusItemController: NSObject {
         withObservationTracking {
             _ = tuning.iconDiameter
             _ = tuning.menuBarFontSize
-            _ = tuning.secondsUnderHour
+            _ = preferences.secondsUnderHour
             _ = tuning.waterMotion
             _ = tuning.whiteRim
             _ = tuning.rimWidth
             _ = tuning.rimGap
-            _ = tuning.colorPreset
-            _ = tuning.swapColors
-            _ = tuning.customTop
-            _ = tuning.customBottom
+            _ = preferences.colorPreset
+            _ = preferences.swapColors
+            _ = preferences.customTop
+            _ = preferences.customBottom
             _ = tuning.surfaceShine
             _ = tuning.textShadow
             _ = tuning.textShadowBlur
-            _ = tuning.userPresets
+            _ = preferences.userPresets
         } onChange: { [weak self] in
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -301,13 +313,28 @@ final class StatusItemController: NSObject {
         Log.drag.debug("icon shown")
     }
 
-    @objc private func showTuningPanel() {
+    @objc func showSettings() {
+        settings.show()
+    }
+
+    @objc private func buttonPressed() {
+        showMenu()
+    }
+
+    @objc private func startPresetTimer(_ sender: NSMenuItem) {
+        store.start(seconds: sender.tag)
+    }
+
+    /// メニューから始められる長さ(秒)
+    private static let menuDurations = [60, 180, 300, 600, 900, 1500, 1800, 2700, 3600]
+
+    private func showTuningPanel() {
         let window = tuningWindow ?? {
-            let panel = TuningPanelView(tuning: .shared) { [weak self] seconds in
+            let panel = TuningPanelView(tuning: .shared, preferences: .shared) { [weak self] seconds in
                 self?.store.start(seconds: seconds)
             }
             let w = NSWindow(contentViewController: NSHostingController(rootView: panel))
-            w.title = "調整"
+            w.title = "Tuning"
             w.styleMask = [.titled, .closable]
             w.level = .floating
             w.isReleasedWhenClosed = false
@@ -336,15 +363,25 @@ final class StatusItemController: NSObject {
         let separator = NSMenuItem.separator()
         separator.isHidden = store.timers.isEmpty
         menu.addItem(separator)
+        let startItem = NSMenuItem(title: String(localized: "Start Timer"), action: nil, keyEquivalent: "")
+        let startMenu = NSMenu()
+        for seconds in Self.menuDurations {
+            let item = NSMenuItem(title: TimeFormat.spoken(seconds), action: #selector(startPresetTimer(_:)), keyEquivalent: "")
+            item.tag = seconds
+            item.target = self
+            startMenu.addItem(item)
+        }
+        startItem.submenu = startMenu
+        menu.addItem(startItem)
         if !NotificationScheduler.shared.isAuthorized {
-            let notifyItem = NSMenuItem(title: "通知を許可…", action: #selector(openNotificationSettings), keyEquivalent: "")
+            let notifyItem = NSMenuItem(title: String(localized: "Allow Notifications…"), action: #selector(openNotificationSettings), keyEquivalent: "")
             notifyItem.target = self
             menu.addItem(notifyItem)
         }
-        let tuningItem = NSMenuItem(title: "調整パネル…", action: #selector(showTuningPanel), keyEquivalent: "")
-        tuningItem.target = self
-        menu.addItem(tuningItem)
-        let quit = NSMenuItem(title: "終了", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let settingsItem = NSMenuItem(title: String(localized: "Settings…"), action: #selector(showSettings), keyEquivalent: ",")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+        let quit = NSMenuItem(title: String(localized: "Quit Pull Timer"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quit.target = NSApp
         menu.addItem(quit)
         openMenu = menu
@@ -479,6 +516,8 @@ final class MouseCatcherView: NSView {
     weak var delegate: MouseCatcherDelegate?
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    // VoiceOver には下のボタンだけを見せる
+    override func isAccessibilityElement() -> Bool { false }
     override func mouseDown(with event: NSEvent) { delegate?.catcherMouseDown(event) }
     override func mouseDragged(with event: NSEvent) { delegate?.catcherMouseDragged(event) }
     override func mouseUp(with event: NSEvent) { delegate?.catcherMouseUp(event) }

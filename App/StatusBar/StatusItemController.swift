@@ -13,6 +13,7 @@ final class StatusItemController: NSObject {
     private var mouseDownLocation: NSPoint = .zero
     private var isDragging = false
     private var trackingTimer: Timer?
+    private var loggedFirstTick = false
 
     init(store: TimerStore) {
         self.store = store
@@ -47,11 +48,26 @@ final class StatusItemController: NSObject {
     }
 
     /// アイコンの画面上の位置と、それがある画面。
+    /// メニューバーのウインドウが screen を返さないことがあるので、そのときは位置から探す。
     private var anchor: (rect: NSRect, screen: NSScreen)? {
-        guard let button = statusItem.button, let window = button.window, let screen = window.screen else {
+        guard let button = statusItem.button, let window = button.window else {
+            Log.drag.error("anchor: no button window")
             return nil
         }
-        return (window.convertToScreen(button.convert(button.bounds, to: nil)), screen)
+        let rect = window.convertToScreen(button.convert(button.bounds, to: nil))
+        let center = NSPoint(x: rect.midX, y: rect.midY)
+        let screen = window.screen
+            ?? NSScreen.screens.first { $0.frame.insetBy(dx: -1, dy: -1).contains(center) }
+            ?? NSScreen.screens.first { $0.frame.insetBy(dx: -1, dy: -1).contains(mouseDownLocation) }
+            ?? NSScreen.main
+        guard let screen else {
+            Log.drag.error("anchor: no screen for \(rect.debugDescription, privacy: .public)")
+            return nil
+        }
+        if window.screen == nil {
+            Log.drag.debug("anchor: window.screen is nil, using \(screen.frame.debugDescription, privacy: .public)")
+        }
+        return (rect, screen)
     }
 
     private func toggleTuningPanel() {
@@ -141,11 +157,16 @@ extension StatusItemController: MouseCatcherDelegate {
         }
         RunLoop.main.add(timer, forMode: .common)
         trackingTimer = timer
+        loggedFirstTick = false
     }
 
     private func trackMouse() {
         guard trackingTimer != nil else { return }
         let location = NSEvent.mouseLocation
+        if !loggedFirstTick {
+            loggedFirstTick = true
+            Log.drag.debug("tracking: first tick at \(location.debugDescription, privacy: .public), down at \(self.mouseDownLocation.debugDescription, privacy: .public)")
+        }
         if !isDragging,
            hypot(location.x - mouseDownLocation.x, location.y - mouseDownLocation.y) > 4,
            let anchor {
@@ -168,6 +189,7 @@ extension StatusItemController: MouseCatcherDelegate {
             Log.drag.debug("end drag")
             drag.end()
         } else {
+            Log.drag.debug("click (moved less than 4pt)")
             toggleTuningPanel()
         }
     }

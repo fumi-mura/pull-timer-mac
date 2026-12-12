@@ -19,38 +19,33 @@ enum Water {
         let bottom: NSColor
     }
 
-    /// 0: ブランドの青。1〜3: 色分けで 2 つ目以降のタイマーに使う(水色・薄紫・ミント)
+    /// 0: ブランドの青。1〜3: 2 つ目以降のタイマーなどに使う予備(水色・薄紫・ミント)
+    /// 数字はいつも白で載せるので、白が読める深さにしてある。
     static func colors(_ index: Int, dark: Bool) -> Colors {
         let light: [(UInt32, UInt32)] = [
-            (0x8DB4F0, 0x6673C2),
-            (0x7FCFE0, 0x3E97B5),
-            (0xB9A6EE, 0x7D64C4),
-            (0x8FD9BC, 0x3FA584),
+            (0x7FA6EC, 0x5865BA),
+            (0x6CC0D6, 0x2F86A6),
+            (0xA593E6, 0x6C53B8),
+            (0x78C9AA, 0x2F9474),
         ]
         let darkSet: [(UInt32, UInt32)] = [
-            (0xB7D0FA, 0x8E9AE6),
-            (0xA6E4F0, 0x62B6CF),
-            (0xD2C4F7, 0xA08AE6),
-            (0xB2EBD4, 0x66C4A2),
+            (0x86A6EA, 0x5866BE),
+            (0x74C2D8, 0x3A8CAA),
+            (0xAC9BEA, 0x7259BE),
+            (0x80CDB0, 0x379A7A),
         ]
         let pair = (dark ? darkSet : light)[index % light.count]
         return Colors(top: NSColor(hex: pair.0), bottom: NSColor(hex: pair.1))
     }
 
-    /// 水が抜けた所(水の色を薄く)
+    /// 水が抜けた所。白い数字が読めるよう、水の色を半分ほど残す
     static func empty(_ index: Int, dark: Bool) -> NSColor {
-        colors(index, dark: dark).top.withAlphaComponent(dark ? 0.32 : 0.36)
+        dark ? colors(index, dark: dark).top.withAlphaComponent(0.34)
+            : colors(index, dark: dark).bottom.withAlphaComponent(0.48)
     }
 
-    /// 水の上の数字
-    static func textOnWater(dark: Bool) -> NSColor {
-        dark ? NSColor(hex: 0x1B2140) : .white
-    }
-
-    /// 水が抜けた所の数字
-    static func textOnEmpty(dark: Bool) -> NSColor {
-        dark ? NSColor(hex: 0xD6E2FB) : NSColor(hex: 0x4A56A6)
-    }
+    /// 数字はいつも白
+    static let text = NSColor.white
 }
 
 enum Fonts {

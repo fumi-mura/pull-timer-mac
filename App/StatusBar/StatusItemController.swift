@@ -4,7 +4,6 @@ import os
 
 /// メニューバーの丸。
 /// 押したまま引っ張るとタイマーを設定、クリックか右クリックでメニュー(キャンセル・調整パネル・終了)。
-/// タイマーが複数あるとき、カーソルを当てた所のタイマーが手前に出る。
 final class StatusItemController: NSObject {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let store: TimerStore
@@ -14,8 +13,6 @@ final class StatusItemController: NSObject {
     /// 今メニューバーに出しているもの(nil なら待機中のまん丸)
     private var running: StatusIcon.Running?
     private var shownTimerCount = 0
-    /// カーソルを当てているタイマー(終わるのが早い順の番号)
-    private var hoverIndex: Int?
 
     /// 水面の揺れ。きっかけごとに強さと始まった時刻を持ち、時間とともに収まる
     private var sloshes: [(start: Date, strength: CGFloat)] = []
@@ -50,7 +47,10 @@ final class StatusItemController: NSObject {
             }
         }
         drag.onSettled = { [weak self] in self?.showButton() }
-        store.onChange = { [weak self] in self?.refresh() }
+        store.onChange = { [weak self] in
+            self?.refresh()
+            self?.syncMenu()
+        }
         refresh()
         observeTuning()
     }
@@ -75,10 +75,7 @@ final class StatusItemController: NSObject {
             if !reduceMotion { pourStart = Date() }
         }
         shownTimerCount = sorted.count
-        if let index = hoverIndex, index >= sorted.count { hoverIndex = nil }
-
-        let front = sorted.isEmpty ? nil : sorted[min(hoverIndex ?? 0, sorted.count - 1)]
-        guard let front else {
+        guard let front = sorted.first else {
             let changed = running != nil
             running = nil
             statusItem.button?.setAccessibilityLabel("Pull Timer")
@@ -211,23 +208,6 @@ final class StatusItemController: NSObject {
         }
     }
 
-    /// カーソルの横位置から、手前に出すタイマーを決める。カプセルをタイマーの数で等分する。
-    fileprivate func hover(at fraction: CGFloat?) {
-        guard !isDragging, trackingTimer == nil else { return }
-        let count = store.timers.count
-        let index: Int? = fraction.flatMap { f in
-            count > 1 ? min(max(Int(f * CGFloat(count)), 0), count - 1) : nil
-        }
-        if fraction != nil, hoverIndex == nil, running != nil {
-            // 触れると軽く揺れる
-            startSlosh(strength: 0.45)
-        }
-        guard index != hoverIndex else { return }
-        if hoverIndex != nil, index != nil { startSlosh(strength: 0.3) }
-        hoverIndex = index
-        refresh()
-    }
-
     /// アイコンの画面上の位置と、それがある画面。
     /// メニューバーのウインドウが screen を返さないことがあるので、そのときは位置から探す。
     private var anchor: (rect: NSRect, screen: NSScreen)? {
@@ -298,30 +278,52 @@ final class StatusItemController: NSObject {
         window.makeKeyAndOrderFront(nil)
     }
 
+    /// 開いているメニュー。キャンセルしても閉じないので、開いている間はタイマーの行を今の状態に合わせる
+    private var openMenu: NSMenu?
+
     private func showMenu() {
         let menu = NSMenu()
-        for timer in store.timers.sorted(by: { $0.endDate < $1.endDate }) {
-            let title = "\(timer.name)  \(TimeFormat.duration(store.remaining(timer)))  をキャンセル"
-            let item = NSMenuItem(title: title, action: #selector(cancelTimer(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = timer.id
+        for timer in sortedTimers {
+            let item = NSMenuItem()
+            item.view = TimerMenuRow(timer: timer) { [weak self] id in
+                // 押されたボタンの処理が終わってから行を消す(メニューを開いている間も回るモードで)
+                RunLoop.main.perform(inModes: [.common]) { self?.store.cancel(id) }
+            }
             menu.addItem(item)
         }
-        if !store.timers.isEmpty { menu.addItem(.separator()) }
+        let separator = NSMenuItem.separator()
+        separator.isHidden = store.timers.isEmpty
+        menu.addItem(separator)
         let tuningItem = NSMenuItem(title: "調整パネル…", action: #selector(showTuningPanel), keyEquivalent: "")
         tuningItem.target = self
         menu.addItem(tuningItem)
         let quit = NSMenuItem(title: "終了", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quit.target = NSApp
         menu.addItem(quit)
-        // ステータス項目の標準の出し方(アイコンの真下に出る)
+        openMenu = menu
+        syncMenu()
+        // ステータス項目の標準の出し方(アイコンの真下に出る)。閉じるまでここで止まる
         statusItem.menu = menu
         statusItem.button?.performClick(nil)
         statusItem.menu = nil
+        openMenu = nil
     }
 
-    @objc private func cancelTimer(_ sender: NSMenuItem) {
-        if let id = sender.representedObject as? UUID { store.cancel(id) }
+    /// キャンセルされた・終わったタイマーの行を消し、残り時間を更新する。
+    private func syncMenu() {
+        guard let menu = openMenu else { return }
+        let ids = Set(store.timers.map(\.id))
+        for item in menu.items {
+            guard let row = item.view as? TimerMenuRow else { continue }
+            if ids.contains(row.timerID), let timer = store.timers.first(where: { $0.id == row.timerID }) {
+                row.update(remaining: store.remaining(timer))
+            } else {
+                menu.removeItem(item)
+            }
+        }
+        if !menu.items.contains(where: { $0.view is TimerMenuRow }) {
+            menu.items.first(where: \.isSeparatorItem)?.isHidden = true
+        }
     }
 }
 
@@ -350,10 +352,6 @@ extension StatusItemController: MouseCatcherDelegate {
 
     func catcherRightMouseDown(_ event: NSEvent) {
         showMenu()
-    }
-
-    func catcherHover(fraction: CGFloat?) {
-        hover(at: fraction)
     }
 
     /// ドラッグのイベントがメニューバーのウインドウに届かない環境があるため、
@@ -392,7 +390,6 @@ extension StatusItemController: MouseCatcherDelegate {
                 screen: anchor.screen
             )
             timerCountAtDragStart = store.timers.count
-            hoverIndex = nil
             // 待機中はまん丸そのものを引っ張るので、本物のアイコンは隠して描いた丸に任せる
             if running == nil { hideButton() }
         }
@@ -422,8 +419,6 @@ protocol MouseCatcherDelegate: AnyObject {
     func catcherMouseDragged(_ event: NSEvent)
     func catcherMouseUp(_ event: NSEvent)
     func catcherRightMouseDown(_ event: NSEvent)
-    /// カーソルの横位置(0〜1)。外れたら nil
-    func catcherHover(fraction: CGFloat?)
 }
 
 /// ステータスボタンの上に重ねる透明なビュー。マウスを直接受け取り、
@@ -437,24 +432,4 @@ final class MouseCatcherView: NSView {
     override func mouseDragged(with event: NSEvent) { delegate?.catcherMouseDragged(event) }
     override func mouseUp(with event: NSEvent) { delegate?.catcherMouseUp(event) }
     override func rightMouseDown(with event: NSEvent) { delegate?.catcherRightMouseDown(event) }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(
-            rect: .zero,
-            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
-            owner: self
-        ))
-    }
-
-    override func mouseEntered(with event: NSEvent) { reportHover(event) }
-    override func mouseMoved(with event: NSEvent) { reportHover(event) }
-    override func mouseExited(with event: NSEvent) { delegate?.catcherHover(fraction: nil) }
-
-    private func reportHover(_ event: NSEvent) {
-        let point = convert(event.locationInWindow, from: nil)
-        guard bounds.width > 0 else { return }
-        delegate?.catcherHover(fraction: point.x / bounds.width)
-    }
 }

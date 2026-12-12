@@ -3,9 +3,9 @@ import AppKit
 /// メニューバーの表示。水の入った丸とカプセルを、グラデーションで描く。
 ///
 /// - 待機中: 水で満ちたまん丸
-/// - 動いている間: 丸が横に伸びたカプセルに水が入っていて、残りの分だけ水位が下がる
+/// - 動いている間: 丸が横に伸びたカプセルに水が入っていて、残りの分だけ水位が下がる。数字はいつも白
 /// - タイマーが複数あるとき: タイマー 1 つにつき 1 枚の波を重ね、後ろの波が手前の水の上に少しずつ顔を出す。
-///   手前の水と数字は、一番早く終わるタイマー(カーソルを当てている間はそのタイマー)
+///   手前の水と数字は、一番早く終わるタイマー
 enum StatusIcon {
     struct Running: Equatable {
         /// 手前のタイマーの残り時間
@@ -75,17 +75,16 @@ enum StatusIcon {
         let front = waterPath(top: frontTop, in: rect, wave: wave, phaseOffset: 0)
         fill(front, with: colors, in: rect, alpha: 1)
 
-        // 数字: 水の上では抜いた色、それ以外では濃い色
-        let onEmpty = attributed(running.text, fontSize: fontSize, color: Water.textOnEmpty(dark: dark))
-        let onWater = attributed(running.text, fontSize: fontSize, color: Water.textOnWater(dark: dark))
-        let origin = textOrigin(onEmpty, in: rect)
-        onEmpty.draw(at: origin)
-        if !front.isEmpty {
-            NSGraphicsContext.saveGraphicsState()
-            front.addClip()
-            onWater.draw(at: origin)
-            NSGraphicsContext.restoreGraphicsState()
-        }
+        // 数字はいつも白。水が少ない所でも読めるよう、ごく薄い影を敷く
+        let text = attributed(running.text, fontSize: fontSize, color: Water.text)
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.22)
+        shadow.shadowBlurRadius = 1.5
+        shadow.shadowOffset = .zero
+        NSGraphicsContext.saveGraphicsState()
+        shadow.set()
+        text.draw(at: textOrigin(text, in: rect))
+        NSGraphicsContext.restoreGraphicsState()
 
         NSGraphicsContext.restoreGraphicsState()
     }

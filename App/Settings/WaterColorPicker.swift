@@ -1,34 +1,34 @@
 import AppKit
 import SwiftUI
 
-/// 水の色を選ぶ。丸い見本を並べ、選んだものは輪で示す。最後はカスタム。
-/// 見本を右クリックすると色をコピーでき、自分で足したものは消せる。
+/// 水の色を選ぶ。丸い見本を並べ、選んだものは輪で示す。
+/// 1 段目は最初から入っている色、2 段目は自分で足した色と、色を作る「＋」(カスタム)。
+/// 自分で足した色は、カーソルを乗せると右上に出る × で消せる。見本を右クリックすると色をコピーできる。
 /// 設定画面と調整パネルの両方で使う。
 struct WaterColorPicker: View {
     @Bindable var preferences: Preferences
     /// 色をコピーしたときに呼ぶ(調整パネルで「コピーしました」を出すため)
     var onCopy: (String) -> Void = { _ in }
+    @State private var hoveredIndex: Int?
+
+    private var grid: [GridItem] {
+        [GridItem(.adaptive(minimum: 30), spacing: 6, alignment: .leading)]
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 30), spacing: 6, alignment: .leading)],
-                alignment: .leading,
-                spacing: 8
-            ) {
-                ForEach(0...preferences.customIndex, id: \.self) { index in
+            LazyVGrid(columns: grid, alignment: .leading, spacing: 8) {
+                ForEach(0..<Water.builtInPresets.count, id: \.self) { index in
                     swatch(index)
                 }
             }
-            HStack {
-                Text(Water.name(preset: preferences.colorPreset))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                // 自分で足した色は、選んだときにここから消せる(見本の右クリックからも消せる)
-                if Water.isUserPreset(preferences.colorPreset) {
-                    Button("Delete") { preferences.removePreset(at: preferences.colorPreset) }
+            LazyVGrid(columns: grid, alignment: .leading, spacing: 8) {
+                ForEach(Water.builtInPresets.count...preferences.customIndex, id: \.self) { index in
+                    swatch(index)
                 }
             }
+            Text(Water.name(preset: preferences.colorPreset))
+                .foregroundStyle(.secondary)
             if preferences.colorPreset == preferences.customIndex {
                 customEditor
             }
@@ -57,6 +57,28 @@ struct WaterColorPicker: View {
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .overlay(alignment: .topTrailing) {
+            if Water.isUserPreset(index), hoveredIndex == index {
+                Button {
+                    preferences.removePreset(at: index)
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 12))
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, .secondary)
+                }
+                .buttonStyle(.plain)
+                .offset(x: 4, y: -4)
+                .help(Text("Delete"))
+                .accessibilityLabel(Text("Delete"))
+            }
+        }
+        .onHover { inside in
+            if inside { hoveredIndex = index } else if hoveredIndex == index { hoveredIndex = nil }
+        }
+        .accessibilityAction(named: Text("Delete")) {
+            if Water.isUserPreset(index) { preferences.removePreset(at: index) }
+        }
         .help(Text(verbatim: "\(name)  \(description)"))
         .accessibilityLabel(isCustom ? Text("Custom Color") : Text(verbatim: name))
         .accessibilityAddTraits(selected ? .isSelected : [])

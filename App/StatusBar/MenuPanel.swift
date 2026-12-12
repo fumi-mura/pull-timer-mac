@@ -155,7 +155,7 @@ enum MenuChrome {
     }
 }
 
-/// パネルの中身。見出しや区切り線は付けず、余白でまとまりを分ける。
+/// パネルの中身。標準のメニューと同じく、タイマーの一覧・タイマーを始める・設定と終了の間に薄い線を引く。
 struct MenuPanelView: View {
     var store: TimerStore
     var notificationsAllowed: Bool
@@ -181,7 +181,8 @@ struct MenuPanelView: View {
                     ForEach(running) { timerRow($0, finished: false) }
                     ForEach(finished) { timerRow($0, finished: true) }
                 }
-                .padding(.bottom, 8)
+                .padding(.bottom, 4)
+                MenuSeparator()
             }
             Text("Start Timer")
                 .font(.system(size: 11, design: .rounded))
@@ -196,7 +197,8 @@ struct MenuPanelView: View {
                     }
                 }
             }
-            .padding(.bottom, 8)
+            .padding(.bottom, 4)
+            MenuSeparator()
             if !notificationsAllowed {
                 HoverButton(action: actions.openNotificationSettings) { Text("Allow Notifications") }
             }
@@ -287,6 +289,18 @@ struct MenuPanelView: View {
         guard let id = editingID else { return }
         editingID = nil
         actions.rename(id, draft)
+    }
+}
+
+/// 標準のメニューと同じ、まとまりの間の薄い線
+private struct MenuSeparator: View {
+    var body: some View {
+        Rectangle()
+            .fill(Color.primary.opacity(0.1))
+            .frame(height: 1)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .accessibilityHidden(true)
     }
 }
 

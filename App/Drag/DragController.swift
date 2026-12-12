@@ -29,20 +29,48 @@ final class DragModel {
         if isDragging { return (distance, angle, 1) }
         guard let release else { return (0, angle, 1) }
         let t = CGFloat(date.timeIntervalSince(release.date))
-        let tuning = Tuning.shared
-        let omega = sqrt(max(tuning.stiffness, 1))
-        let zeta = tuning.dampingRatio
-        // 初速 0 のバネ。行き過ぎた分(マイナス)は根元がぷるんと膨らむのに使う
-        let x: CGFloat
-        if zeta < 1 {
-            let omegaD = omega * sqrt(1 - zeta * zeta)
-            x = exp(-zeta * omega * t) * (cos(omegaD * t) + zeta / sqrt(1 - zeta * zeta) * sin(omegaD * t))
-        } else {
-            x = (1 + omega * t) * exp(-omega * t)
+        let spring = ReleaseSpring()
+        if t < spring.impactTime {
+            // 初速 0 のバネで根元に吸い込まれる
+            return (max(0, spring.position(at: t)) * release.distance, release.angle, 1)
         }
-        let strength = min(1, release.distance / 120)
-        let rootScale = 1 + min(0.3, max(0, -x) * 1.4 * strength)
-        return (max(0, x) * release.distance, release.angle, rootScale)
+        // 根元に戻った瞬間から、ぷるぷると弾む(ふくらむ → 縮む → … と収まる)
+        let tau = t - spring.impactTime
+        let strength = min(1, release.distance / 120) * Tuning.shared.bounce
+        let scale = 1 + 0.42 * strength * sin(tau * 2 * .pi * 4) * exp(-tau / 0.28)
+        return (0, release.angle, max(0.6, scale))
+    }
+}
+
+/// 離したあと根元に戻るバネ。位置は 1(離した所)→ 0(根元)。
+struct ReleaseSpring {
+    let omega: CGFloat
+    let zeta: CGFloat
+
+    init(tuning: Tuning = .shared) {
+        omega = sqrt(max(tuning.stiffness, 1))
+        zeta = max(tuning.dampingRatio, 0.05)
+    }
+
+    func position(at t: CGFloat) -> CGFloat {
+        if zeta < 1 {
+            let root = sqrt(1 - zeta * zeta)
+            let omegaD = omega * root
+            return exp(-zeta * omega * t) * (cos(omegaD * t) + zeta / root * sin(omegaD * t))
+        }
+        return (1 + omega * t) * exp(-omega * t)
+    }
+
+    /// 根元に届くまでの時間
+    var impactTime: CGFloat {
+        if zeta < 1 {
+            let root = sqrt(1 - zeta * zeta)
+            return (.pi - atan(root / zeta)) / (omega * root)
+        }
+        // 行き過ぎないバネは、ほぼ戻りきった所を届いたとみなす
+        var t: CGFloat = 0
+        while position(at: t) > 0.02, t < 3 { t += 0.005 }
+        return t
     }
 }
 
@@ -116,13 +144,9 @@ final class DragController {
         model.distance < max(20, model.rootRadius * 3)
     }
 
-    /// 揺れが見えなくなるまでの時間(振幅が 1pt を切るまで、0.25〜1.2 秒)。
+    /// 根元に戻って弾みが収まるまでの時間。
     private func settleTime(from distance: CGFloat) -> TimeInterval {
-        let tuning = Tuning.shared
-        let omega = sqrt(max(tuning.stiffness, 1))
-        let decay = max(min(tuning.dampingRatio, 1), 0.05) * omega
-        let t = log(max(distance, 2)) / decay
-        return TimeInterval(min(max(t, 0.25), 1.2))
+        TimeInterval(min(ReleaseSpring().impactTime + 1.0, 2.2))
     }
 
     /// 一定の距離ごとに軽く、1 分・10 分・1 時間の節目では少し強く振動させる。

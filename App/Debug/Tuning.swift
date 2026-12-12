@@ -30,8 +30,12 @@ final class Tuning {
     var waterMotion = true
     /// 離したあと戻るバネの硬さ。大きいほど速く戻る
     var stiffness: CGFloat = 260
-    /// 減衰比。小さいほどぷるんと揺れる
+    /// 減衰比。小さいほど速く戻る
     var dampingRatio: CGFloat = 0.5
+    /// 離したあと根元で弾む大きさ(1 が標準)
+    var bounce: CGFloat = 1
+    /// 終わったとき、画面に飛び散るしずくの量(1 が標準、0 で飛び散らない)
+    var splash: CGFloat = 1
     /// 距離→時間カーブの指数。大きいほど近くが細かい
     var exponent: Double = 3
     /// 真下に引っ張ったとき、画面下端から何 pt 手前で 12 時間にするか
@@ -56,6 +60,8 @@ final class Tuning {
         waterMotion: \(waterMotion)
         stiffness: \(Int(stiffness))
         dampingRatio: \(String(format: "%.2f", dampingRatio))
+        bounce: \(String(format: "%.2f", bounce))
+        splash: \(String(format: "%.2f", splash))
         exponent: \(String(format: "%.2f", exponent))
         bottomMargin: \(Int(bottomMargin))
         hapticSpacing: \(Int(hapticSpacing))
@@ -91,6 +97,8 @@ struct TuningPanelView: View {
             row("揺れの大きさ", value: $tuning.waveStrength, range: 0.3...2.5, format: "%.2f")
             row("戻るバネの硬さ", value: $tuning.stiffness, range: 40...800, format: "%.0f")
             row("揺れの収まり", value: $tuning.dampingRatio, range: 0.1...1.2, format: "%.2f")
+            row("離したあとの弾み", value: $tuning.bounce, range: 0...2.5, format: "%.2f")
+            row("弾けるしずくの量", value: $tuning.splash, range: 0...2.5, format: "%.2f")
             row("カーブの指数", value: Binding(
                 get: { CGFloat(tuning.exponent) },
                 set: { tuning.exponent = Double($0) }

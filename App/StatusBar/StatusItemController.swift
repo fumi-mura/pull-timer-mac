@@ -8,6 +8,7 @@ final class StatusItemController: NSObject {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let store: TimerStore
     private let drag: DragController
+    private let splash = SplashController()
     private let tuning = Tuning.shared
     private var tuningWindow: NSWindow?
     /// 今メニューバーに出しているもの(nil なら待機中のまん丸)
@@ -144,6 +145,18 @@ final class StatusItemController: NSObject {
         finish = (Date(), width, running?.level ?? 0)
         startSlosh(strength: 0.8)
         updateAnimation()
+        // メニューバーで弾ける瞬間に、画面にもしずくを飛び散らせる(ほかのタイマーが残るときはすぐ)
+        let lastOne = store.timers.isEmpty  // 終わったタイマーはもう一覧から外れている
+        let delay: TimeInterval = lastOne ? 0.6 : 0
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, let anchor = self.anchor else { return }
+            self.splash.play(
+                at: NSPoint(x: anchor.rect.midX, y: anchor.rect.midY),
+                screen: anchor.screen,
+                colors: Water.colors(0, dark: self.isDarkMenuBar),
+                amount: self.tuning.splash * (lastOne ? 1 : 0.5)
+            )
+        }
     }
 
     private func startSlosh(strength: CGFloat) {

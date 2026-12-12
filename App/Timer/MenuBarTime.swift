@@ -3,9 +3,9 @@ import Foundation
 /// メニューバーに出す残り時間。幅を取らないよう、長いときは細かい単位を省く。
 enum MenuBarTime {
     enum SecondsStyle {
-        /// 1 時間未満で秒を出す: 1h05 / 59:59 / 0:45
+        /// 1 時間未満で秒を出す: 1h 5m / 59:59 / 0:45
         case underHour
-        /// 1 分未満で秒を出す: 1h05 / 12m / 45s
+        /// 1 分未満で秒を出す: 1h 5m / 12m / 45s
         case underMinute
     }
 
@@ -14,7 +14,7 @@ enum MenuBarTime {
         // 分は切り上げる(残り 59 秒を「0 分」と見せない)
         let minutesUp = (seconds + 59) / 60
         if seconds >= 3600 || (style == .underMinute && minutesUp >= 60) {
-            return String(format: "%dh%02d", minutesUp / 60, minutesUp % 60)
+            return "\(minutesUp / 60)h \(minutesUp % 60)m"
         }
         switch style {
         case .underHour:

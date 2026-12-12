@@ -59,6 +59,10 @@ final class StatusItemController: NSObject {
             self?.startFinish()
             self?.scheduleFinishPrompt(for: timer)
         }
+        finishPrompt.onCountdownChange = { [weak self] in
+            self?.updateAnimation()
+            self?.render()
+        }
         NotificationScheduler.shared.onExtend = { [weak self] id in
             self?.finishPrompt.dismiss(for: id)
             self?.store.extend(id: id)
@@ -138,6 +142,17 @@ final class StatusItemController: NSObject {
     private func render() {
         guard let button = statusItem.button, !isIconHidden else { return }
         let style = iconStyle
+        // 休憩までの数秒は、アイコンが数字を数える
+        if finish == nil, let start = finishPrompt.countdownStart {
+            button.image = StatusIcon.countdown(
+                elapsed: Date().timeIntervalSince(start),
+                total: FinishPromptController.breakCountdown,
+                wave: currentWave(),
+                style: style,
+                animated: !reduceMotion
+            )
+            return
+        }
         if let finish {
             button.image = StatusIcon.finishing(
                 at: Date().timeIntervalSince(finish.start),
@@ -158,12 +173,12 @@ final class StatusItemController: NSObject {
     }
 
     /// タイマーが終わったら、カプセルが丸くなって弾ける(ほかが残っていれば、しずくだけ散る)。
-    /// 終わったあとの小さなパネル(休憩までのカウントダウンと［＋5分］)
+    /// 終わったあとの小さなパネル(［＋5分］［休憩しない］)。休憩までの数字はアイコンが数える
     private let finishPrompt = FinishPromptController()
 
     /// 弾ける演出が済んだころにパネルを出す
     private func scheduleFinishPrompt(for timer: RunningTimer) {
-        let delay = reduceMotion ? 0.2 : StatusIcon.finishDuration * 0.8
+        let delay = reduceMotion ? 0.2 : StatusIcon.finishDuration
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             self?.showFinishPrompt(for: timer)
         }
@@ -251,7 +266,7 @@ final class StatusItemController: NSObject {
 
         if let start = finish?.start, now.timeIntervalSince(start) > StatusIcon.finishDuration { finish = nil }
         let lastSeconds = (frontRemaining ?? 99) <= 10
-        let shouldAnimate = !reduceMotion && (finish != nil
+        let shouldAnimate = !reduceMotion && (finish != nil || finishPrompt.countdownStart != nil
             || (running != nil && (!sloshes.isEmpty || pourStart != nil || lastSeconds)))
         if shouldAnimate, animationTimer == nil {
             let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in

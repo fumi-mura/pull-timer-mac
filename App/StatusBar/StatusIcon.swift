@@ -139,9 +139,22 @@ enum StatusIcon {
 
         stroke(capsulePath(rect.insetBy(dx: style.rimWidth / 2, dy: style.rimWidth / 2)), style: style)
 
-        // 数字はいつも白。淡い水や透明な所でも読めるよう、水の色を深くした影を敷く(濃さは調整できる)
         guard textAlpha > 0.01 else { return }
-        let text = attributed(running.text, fontSize: style.fontSize)
+        drawLabel(running.text, in: rect, fontSize: style.fontSize, colors: colors, style: style, alpha: textAlpha)
+    }
+
+    /// 数字はいつも白。淡い水や透明な所でも読めるよう、水の色を深くした影を敷く(濃さは調整できる)。
+    /// scale で中心から拡大する(カウントダウンの数字が弾むとき)
+    private static func drawLabel(
+        _ string: String,
+        in rect: CGRect,
+        fontSize: CGFloat,
+        colors: Water.Colors,
+        style: Style,
+        alpha: CGFloat,
+        scale: CGFloat = 1
+    ) {
+        let text = attributed(string, fontSize: fontSize)
         let strength = Tuning.shared.textShadow
         let shadow = NSShadow()
         // ぼかしは小さく、輪郭のはっきりした影にする
@@ -150,13 +163,58 @@ enum StatusIcon {
         let shadowBase = style.dark ? NSColor.black : (colors.bottom.blended(withFraction: 0.45, of: .black) ?? colors.bottom)
         shadow.shadowColor = shadowBase.withAlphaComponent(min(1, (style.dark ? 0.6 : 0.75) * strength))
         NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current?.cgContext.setAlpha(textAlpha)
+        NSGraphicsContext.current?.cgContext.setAlpha(alpha)
+        if scale != 1 {
+            let transform = NSAffineTransform()
+            transform.translateX(by: rect.midX, yBy: rect.midY)
+            transform.scale(by: scale)
+            transform.translateX(by: -rect.midX, yBy: -rect.midY)
+            transform.concat()
+        }
         if strength > 0 { shadow.set() }
         let origin = textOrigin(text, in: rect)
         text.draw(at: origin)
         // 強めにしたいときは、もう一度重ねて影を濃くする
         if strength > 1 { text.draw(at: origin) }
         NSGraphicsContext.restoreGraphicsState()
+    }
+
+    // MARK: - 休憩までのカウントダウン
+
+    /// 休憩が始まるまでの数秒。水の丸に白い数字が出て、1 秒ごとに数字がぽんと弾んで切り替わり、
+    /// 内側に波紋が広がる。水は数えるあいだに少しずつ減り、空になったところで休憩が注がれる。
+    /// - Parameters:
+    ///   - elapsed: 数え始めてからの秒数
+    ///   - total: 数える秒数
+    ///   - animated: オフなら弾みと波紋を付けない(視差効果を減らす)
+    static func countdown(elapsed: TimeInterval, total: Int, wave: Wave, style: Style, animated: Bool) -> NSImage {
+        let d = style.diameter
+        return NSImage(size: NSSize(width: d, height: d), flipped: false) { rect in
+            let t = CGFloat(max(0, elapsed))
+            let number = max(1, total - Int(t))
+            let phase = t - floor(t)
+            let level = max(0, 1 - t / CGFloat(total))
+            // 弾けて空になった器に、下から水が注がれて数え始める
+            var wave = wave
+            if animated, t < 1 { wave.pour = max(0, 1 - exp(-t / 0.16) * cos(t * 7)) }
+            drawCapsule(Running(text: "", level: level, layers: 1), wave: wave, in: rect, style: style, textAlpha: 0)
+            let colors = Water.colors(dark: style.dark)
+            if animated, phase < 0.7 {
+                // 数字が切り替わるたびに、中心から縁へ白い波紋
+                let inner = rect.insetBy(dx: style.waterInset, dy: style.waterInset)
+                let u = phase / 0.7
+                let r = inner.width / 2 * (0.3 + 0.7 * (1 - pow(1 - u, 3)))
+                let ring = NSBezierPath(ovalIn: CGRect(x: rect.midX - r, y: rect.midY - r, width: r * 2, height: r * 2))
+                ring.lineWidth = 0.9 * (1 - u) + 0.2
+                NSColor.white.withAlphaComponent(0.75 * (1 - u)).setStroke()
+                ring.stroke()
+            }
+            // 大きく出てから、少し行き過ぎて落ち着く
+            let pop = animated ? 1 + 0.5 * exp(-phase * 9) * cos(phase * 13) : 1
+            let alpha = animated ? min(1, phase * 10) : 1
+            drawLabel("\(number)", in: rect, fontSize: style.fontSize * 1.2, colors: colors, style: style, alpha: alpha, scale: pop)
+            return true
+        }
     }
 
     // MARK: - 終わったとき

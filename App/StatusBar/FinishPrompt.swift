@@ -2,7 +2,8 @@ import AppKit
 import SwiftUI
 
 /// タイマーが終わって弾けたあと、アイコンの下に出る小さなパネル。
-/// - 休憩がオンなら「休憩まで 5」と数え、何もしなければ 0 で休憩が始まる。［＋5分］［休憩しない］を選べる
+/// - 休憩がオンなら、メニューバーのアイコンが 5 から数え、何もしなければ 0 で休憩が始まる。
+///   パネルでは［＋5分］［休憩しない］を選べる(数字はパネルには出さない)
 /// - 休憩がオフ(または終わったのが休憩)なら、［＋5分］だけを少しの間出して消える
 /// アプリを前面に出さないので、ほかの作業の邪魔をしない。うっかり押して休憩が消えないよう、
 /// どこを押しても取り消しにはせず、ボタンだけで選ぶ。
@@ -24,6 +25,10 @@ final class FinishPromptController {
     private let model = FinishPromptModel()
 
     var isShown: Bool { panel != nil }
+    /// 休憩までを数えている間だけ、数え始めた時刻。メニューバーのアイコンが数字を出すのに使う
+    private(set) var countdownStart: Date?
+    /// 数え始め・数字が変わったとき・数え終わったときに呼ぶ(アイコンを描き直す)
+    var onCountdownChange: (() -> Void)?
 
     func show(for timer: RunningTimer, breakPending: Bool, actions: Actions, below rect: NSRect, on screen: NSScreen) {
         // 前のパネルが出ていたら、選ばれなかったものとして決める
@@ -33,7 +38,6 @@ final class FinishPromptController {
         self.actions = actions
         model.timerName = timer.name
         model.breakPending = breakPending
-        model.secondsLeft = Self.breakCountdown
 
         let view = FinishPromptView(
             model: model,
@@ -56,12 +60,20 @@ final class FinishPromptController {
         ])
 
         let started = Date()
-        let t = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in
+        if breakPending {
+            countdownStart = started
+            onCountdownChange?()
+        }
+        var lastLeft = Self.breakCountdown
+        let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
             guard let self else { return }
             let elapsed = Date().timeIntervalSince(started)
             if self.breakPending {
                 let left = max(0, Self.breakCountdown - Int(elapsed))
-                if self.model.secondsLeft != left { self.model.secondsLeft = left }
+                if left != lastLeft {
+                    lastLeft = left
+                    self.onCountdownChange?()
+                }
                 if elapsed >= TimeInterval(Self.breakCountdown) { self.commitDefault() }
             } else if elapsed >= Self.extendOnlyDuration {
                 self.commitDefault()
@@ -99,6 +111,10 @@ final class FinishPromptController {
         timer = nil
         actions = nil
         breakPending = false
+        if countdownStart != nil {
+            countdownStart = nil
+            onCountdownChange?()
+        }
     }
 }
 
@@ -106,7 +122,6 @@ final class FinishPromptController {
 final class FinishPromptModel {
     var timerName = ""
     var breakPending = false
-    var secondsLeft = FinishPromptController.breakCountdown
 }
 
 struct FinishPromptView: View {
@@ -117,31 +132,50 @@ struct FinishPromptView: View {
     static let width: CGFloat = 220
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("\(model.timerName) ended")
-                    .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 8) {
+            Text("\(model.timerName) ended")
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .padding(.horizontal, 4)
+            HStack(spacing: 6) {
+                Button("+5 min", action: extend)
                 if model.breakPending {
-                    Text("Break in \(model.secondsLeft)")
-                        .font(.system(size: 15, weight: .medium, design: .rounded).monospacedDigit())
-                        .foregroundStyle(.primary)
+                    Button("Skip Break", action: skip)
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.top, 6)
-            HStack(spacing: 0) {
-                HoverButton(action: extend) {
-                    Text("+5 min").foregroundStyle(Theme.accent)
-                }
-                if model.breakPending {
-                    HoverButton(action: skip) {
-                        Text("Skip Break").foregroundStyle(Theme.accent)
-                    }
-                }
-            }
+            .buttonStyle(PromptButtonStyle())
         }
         .font(.system(size: 13))
-        .padding(5)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 10)
         .frame(width: Self.width)
+    }
+}
+
+/// 押せることが分かるよう、うすいアクセント色の面を敷いたボタン。乗ると濃く、押すとさらに濃くなる
+private struct PromptButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        PromptButton(configuration: configuration)
+    }
+
+    private struct PromptButton: View {
+        let configuration: ButtonStyleConfiguration
+        @State private var hovering = false
+
+        var body: some View {
+            configuration.label
+                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                .foregroundStyle(Theme.accent)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, minHeight: 28)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(Theme.accent.opacity(configuration.isPressed ? 0.36 : hovering ? 0.26 : 0.15))
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .onHover { hovering = $0 }
+                .animation(.easeOut(duration: 0.12), value: hovering)
+        }
     }
 }

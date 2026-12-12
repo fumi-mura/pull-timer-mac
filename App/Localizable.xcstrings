@@ -70,6 +70,28 @@
         }
       }
     },
+    "Break" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "休憩"
+          }
+        }
+      }
+    },
+    "Break Length" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "休憩の長さ"
+          }
+        }
+      }
+    },
     "Cancel" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -143,6 +165,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "アイコンから引っ張って離すと、タイマーが始まります。"
+          }
+        }
+      }
+    },
+    "Haptic Feedback" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "触覚フィードバック"
+          }
+        }
+      }
+    },
+    "Keep Display On While a Timer Runs" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タイマー中は画面をオフにしない"
           }
         }
       }
@@ -291,6 +335,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "タイマーを始める"
+          }
+        }
+      }
+    },
+    "Start a Break When a Timer Ends" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "終わったら休憩を始める"
           }
         }
       }

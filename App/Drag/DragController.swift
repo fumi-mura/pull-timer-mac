@@ -157,7 +157,9 @@ final class DragController {
     private func playHaptics(seconds: Int) {
         let performer = NSHapticFeedbackManager.defaultPerformer
         let crossedMilestone = TimeMapping.milestones.contains { (lastSeconds < $0) != (seconds < $0) }
-        if crossedMilestone {
+        if !Preferences.shared.hapticsEnabled {
+            lastHapticDistance = model.distance
+        } else if crossedMilestone {
             performer.perform(.levelChange, performanceTime: .now)
             lastHapticDistance = model.distance
         } else if abs(model.distance - lastHapticDistance) >= Tuning.shared.hapticSpacing {

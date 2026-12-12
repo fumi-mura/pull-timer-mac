@@ -38,6 +38,22 @@ final class Preferences {
     var secondsUnderHour: Bool {
         didSet { defaults.set(secondsUnderHour, forKey: Key.secondsUnderHour) }
     }
+    /// 引っ張っている間、トラックパッドを振動させるか
+    var hapticsEnabled: Bool {
+        didSet { defaults.set(hapticsEnabled, forKey: Key.hapticsEnabled) }
+    }
+    /// タイマーが動いている間、画面をオフにしないか(Mac 本体はいつもスリープさせない)
+    var keepDisplayOn: Bool {
+        didSet { defaults.set(keepDisplayOn, forKey: Key.keepDisplayOn) }
+    }
+    /// タイマーが終わったら、続けて休憩のタイマーを始めるか(ポモドーロのように使う)
+    var breakEnabled: Bool {
+        didSet { defaults.set(breakEnabled, forKey: Key.breakEnabled) }
+    }
+    /// 休憩のタイマーの長さ(分)
+    var breakMinutes: Int {
+        didSet { defaults.set(breakMinutes, forKey: Key.breakMinutes) }
+    }
     /// ログイン時に起動するか。システムの登録の状態をそのまま映す
     private(set) var launchAtLogin: Bool
 
@@ -48,6 +64,10 @@ final class Preferences {
         static let customBottom = "customBottom"
         static let userPresets = "userPresets"
         static let secondsUnderHour = "secondsUnderHour"
+        static let hapticsEnabled = "hapticsEnabled"
+        static let keepDisplayOn = "keepDisplayOn"
+        static let breakEnabled = "breakEnabled"
+        static let breakMinutes = "breakMinutes"
     }
 
     init(defaults: UserDefaults = .standard) {
@@ -60,6 +80,10 @@ final class Preferences {
         userPresets = defaults.data(forKey: Key.userPresets)
             .flatMap { try? JSONDecoder().decode([Water.Preset].self, from: $0) } ?? []
         secondsUnderHour = defaults.object(forKey: Key.secondsUnderHour) as? Bool ?? true
+        hapticsEnabled = defaults.object(forKey: Key.hapticsEnabled) as? Bool ?? true
+        keepDisplayOn = defaults.object(forKey: Key.keepDisplayOn) as? Bool ?? true
+        breakEnabled = defaults.bool(forKey: Key.breakEnabled)
+        breakMinutes = defaults.object(forKey: Key.breakMinutes) as? Int ?? 5
         launchAtLogin = SMAppService.mainApp.status == .enabled
         // 消したプリセットを選んだまま終わっていたら、標準に戻す
         if colorPreset < 0 || colorPreset > Water.builtInPresets.count + userPresets.count {
@@ -68,6 +92,9 @@ final class Preferences {
     }
 
     var secondsStyle: MenuBarTime.SecondsStyle { secondsUnderHour ? .underHour : .underMinute }
+
+    /// 休憩の長さとして選べる分
+    static let breakChoices = [1, 3, 5, 10, 15, 20, 30]
 
     /// 選べるプリセットの数。この番号がカスタム
     var customIndex: Int { Water.builtInPresets.count + userPresets.count }

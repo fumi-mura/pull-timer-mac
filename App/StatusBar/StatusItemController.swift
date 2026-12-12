@@ -250,9 +250,11 @@ final class StatusItemController: NSObject {
             _ = tuning.textShadow
             _ = tuning.textShadowBlur
             _ = preferences.userPresets
+            _ = preferences.keepDisplayOn
         } onChange: { [weak self] in
             DispatchQueue.main.async {
                 guard let self else { return }
+                self.store.refreshSleepPrevention()
                 self.running = nil
                 self.refresh()
                 self.render()

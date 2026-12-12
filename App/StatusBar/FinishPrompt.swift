@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// タイマーが終わって弾けたあと、アイコンの下に出る小さなパネル。
-/// - 休憩がオンなら、メニューバーのアイコンが 5 から数え、何もしなければ 0 で休憩が始まる。
+/// - 休憩がオンなら、メニューバーのアイコンが 5 から数え(水が注がれて満ちていく)、何もしなければ満ちたところで休憩が始まる。
 ///   パネルでは［＋5分］［休憩しない］を選べる(数字はパネルには出さない)
 /// - 休憩がオフ(または終わったのが休憩)なら、［＋5分］だけを少しの間出して消える
 /// アプリを前面に出さないので、ほかの作業の邪魔をしない。うっかり押して休憩が消えないよう、
@@ -30,7 +30,15 @@ final class FinishPromptController {
     /// 数え始め・数字が変わったとき・数え終わったときに呼ぶ(アイコンを描き直す)
     var onCountdownChange: (() -> Void)?
 
-    func show(for timer: RunningTimer, breakPending: Bool, actions: Actions, below rect: NSRect, on screen: NSScreen) {
+    /// start の時刻にパネルを出し、休憩を待つならそこから数える(弾ける演出が散り終わるころ)
+    func show(
+        for timer: RunningTimer,
+        breakPending: Bool,
+        startingAt start: Date,
+        actions: Actions,
+        below rect: NSRect,
+        on screen: NSScreen
+    ) {
         // 前のパネルが出ていたら、選ばれなかったものとして決める
         commitDefault()
         self.timer = timer
@@ -38,6 +46,11 @@ final class FinishPromptController {
         self.actions = actions
         model.timerName = timer.name
         model.breakPending = breakPending
+        // アイコンは今から数え始めの時刻を知っておく(弾けたあと、もとの表示に戻らずに数え始める)
+        if breakPending {
+            countdownStart = start
+            onCountdownChange?()
+        }
 
         let view = FinishPromptView(
             model: model,
@@ -49,25 +62,24 @@ final class FinishPromptController {
         let panel = MenuChrome.makePanel(content: hosting)
         self.panel = panel
         MenuChrome.fit(panel, rootView: view, width: FinishPromptView.width, anchorTop: NSPoint(x: rect.midX, y: rect.minY - 4), screen: screen)
-        panel.orderFrontRegardless()
 
         let announcement = breakPending
             ? String(localized: "\(timer.name) ended. Break in \(Self.breakCountdown) seconds.")
             : String(localized: "\(timer.name) ended")
-        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
-            .announcement: announcement,
-            .priority: NSAccessibilityPriorityLevel.high.rawValue,
-        ])
-
-        let started = Date()
-        if breakPending {
-            countdownStart = started
-            onCountdownChange?()
-        }
-        var lastLeft = Self.breakCountdown
+        var lastLeft: Int?
+        var appeared = false
         let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
             guard let self else { return }
-            let elapsed = Date().timeIntervalSince(started)
+            let elapsed = Date().timeIntervalSince(start)
+            guard elapsed >= 0 else { return }
+            if !appeared {
+                appeared = true
+                panel.orderFrontRegardless()
+                NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
+                    .announcement: announcement,
+                    .priority: NSAccessibilityPriorityLevel.high.rawValue,
+                ])
+            }
             if self.breakPending {
                 let left = max(0, Self.breakCountdown - Int(elapsed))
                 if left != lastLeft {

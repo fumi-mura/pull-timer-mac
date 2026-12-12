@@ -57,7 +57,7 @@ final class StatusItemController: NSObject {
         drag.onSettled = { [weak self] in self?.showButton() }
         store.onFinish = { [weak self] timer in
             self?.startFinish()
-            self?.scheduleFinishPrompt(for: timer)
+            self?.showFinishPrompt(for: timer)
         }
         finishPrompt.onCountdownChange = { [weak self] in
             self?.updateAnimation()
@@ -92,7 +92,7 @@ final class StatusItemController: NSObject {
         let sorted = sortedTimers
         if sorted.count > shownTimerCount {
             startSlosh(strength: 1)
-            if !reduceMotion { pourStart = Date() }
+            if !reduceMotion, !skipNextPour { pourStart = Date() }
         }
         shownTimerCount = sorted.count
         guard let front = sorted.first else {
@@ -142,11 +142,12 @@ final class StatusItemController: NSObject {
     private func render() {
         guard let button = statusItem.button, !isIconHidden else { return }
         let style = iconStyle
-        // 休憩までの数秒は、アイコンが数字を数える
-        if finish == nil, let start = finishPrompt.countdownStart {
+        // 休憩までの数秒は、アイコンが数字を数える(弾け終わったところから。ほかのタイマーより先に出す)
+        if let start = finishPrompt.countdownStart, Date() >= start, let next = countdownNext {
             button.image = StatusIcon.countdown(
                 elapsed: Date().timeIntervalSince(start),
                 total: FinishPromptController.breakCountdown,
+                next: next,
                 wave: currentWave(),
                 style: style,
                 animated: !reduceMotion
@@ -158,7 +159,7 @@ final class StatusItemController: NSObject {
                 at: Date().timeIntervalSince(finish.start),
                 width: finish.width,
                 startLevel: finish.level,
-                remaining: running,
+                remaining: finishPrompt.countdownStart != nil ? countdownNext : running,
                 wave: currentWave(),
                 style: style,
                 pop: tuning.pop
@@ -176,26 +177,54 @@ final class StatusItemController: NSObject {
     /// 終わったあとの小さなパネル(［＋5分］［休憩しない］)。休憩までの数字はアイコンが数える
     private let finishPrompt = FinishPromptController()
 
-    /// 弾ける演出が済んだころにパネルを出す
-    private func scheduleFinishPrompt(for timer: RunningTimer) {
-        let delay = reduceMotion ? 0.2 : StatusIcon.finishDuration
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-            self?.showFinishPrompt(for: timer)
+    /// 数え終わったあとにメニューバーに出すもの。カウントダウンの器の幅と水位をこれに合わせ、
+    /// 数え終わったときに幅も水位も変わらずにつながるようにする。
+    /// ふつうは始まったばかりの休憩(満水)。ほかのタイマーの方が早く終わるならそちら
+    private var countdownNext: StatusIcon.Running? {
+        let breakSeconds = preferences.breakMinutes * 60
+        let layers = store.timers.count + 1
+        if let front = sortedTimers.first {
+            // 休憩は数え終わってから始まるので、数えている残りの秒も足して比べる
+            let left = FinishPromptController.breakCountdown
+            let remaining = store.remaining(front)
+            if remaining < breakSeconds + left {
+                let ratio = front.duration > 0 ? CGFloat(remaining) / CGFloat(front.duration) : 0
+                return StatusIcon.Running(
+                    text: MenuBarTime.text(remaining, style: preferences.secondsStyle),
+                    level: ratio,
+                    layers: layers
+                )
+            }
         }
+        return StatusIcon.Running(
+            text: MenuBarTime.text(breakSeconds, style: preferences.secondsStyle),
+            level: 1,
+            layers: layers
+        )
     }
 
+    /// 数え終わって始まった休憩は、器がもう満ちているので注ぎ直さない
+    private var skipNextPour = false
+
+    /// 弾けて散り終わるころにパネルを出し、休憩を待つならアイコンが数え始める
     private func showFinishPrompt(for timer: RunningTimer) {
         let breakPending = preferences.breakEnabled && !timer.isBreak
         guard let anchor else {
             if breakPending { store.startBreak(after: timer) }
             return
         }
+        let lead = finish != nil ? StatusIcon.finishBurstEnd : 0.2
         finishPrompt.show(
             for: timer,
             breakPending: breakPending,
+            startingAt: Date().addingTimeInterval(lead),
             actions: FinishPromptController.Actions(
                 extend: { [weak self] timer in self?.store.extend(timer) },
-                startBreak: { [weak self] timer in self?.store.startBreak(after: timer) }
+                startBreak: { [weak self] timer in
+                    self?.skipNextPour = true
+                    self?.store.startBreak(after: timer)
+                    self?.skipNextPour = false
+                }
             ),
             below: anchor.rect,
             on: anchor.screen

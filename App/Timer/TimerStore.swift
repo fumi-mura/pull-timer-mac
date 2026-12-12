@@ -126,9 +126,9 @@ final class TimerStore {
         extend(timer, by: seconds)
     }
 
-    /// 終わったタイマーに続けて休憩を始める(休憩前のカウントダウンが終わったとき)
+    /// 終わったタイマーに続けて休憩を始める(休憩前のカウントダウンが終わったとき)。今から休憩の長さを数える
     func startBreak(after timer: RunningTimer) {
-        guard let next = breakTimer(after: timer), next.endDate > Date() else { return }
+        guard let next = breakTimer(after: timer, from: Date()) else { return }
         add(next)
     }
 
@@ -264,15 +264,15 @@ final class TimerStore {
         onChange?()
     }
 
-    /// 終わったタイマーに続ける休憩。終わった時刻から数える。設定がオフか、休憩のあとなら nil
-    private func breakTimer(after timer: RunningTimer) -> RunningTimer? {
+    /// 終わったタイマーに続ける休憩。start(省けば終わった時刻)から数える。設定がオフか、休憩のあとなら nil
+    private func breakTimer(after timer: RunningTimer, from start: Date? = nil) -> RunningTimer? {
         let prefs = Preferences.shared
         guard prefs.breakEnabled, !timer.isBreak else { return nil }
         let seconds = prefs.breakMinutes * 60
         return RunningTimer(
             number: 0,
             duration: seconds,
-            endDate: timer.endDate.addingTimeInterval(TimeInterval(seconds)),
+            endDate: (start ?? timer.endDate).addingTimeInterval(TimeInterval(seconds)),
             isBreak: true,
             followsID: timer.id
         )

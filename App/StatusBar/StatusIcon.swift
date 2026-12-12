@@ -181,38 +181,65 @@ enum StatusIcon {
 
     // MARK: - 休憩までのカウントダウン
 
-    /// 休憩が始まるまでの数秒。水の丸に白い数字が出て、1 秒ごとに数字がぽんと弾んで切り替わり、
-    /// 内側に波紋が広がる。水は数えるあいだに少しずつ減り、空になったところで休憩が注がれる。
+    /// 休憩が始まるまでの数秒。弾けたあと、休憩が始まってから出すカプセルと同じ幅の器がぷるんと戻り、
+    /// 水が注がれていくあいだに白い数字が 1 秒ごとに弾んで数える(切り替わるたびに内側に波紋)。
+    /// 満ちたところで数字が next の文字に変わり、そのまま next の表示につながる(幅は変わらない)。
     /// - Parameters:
     ///   - elapsed: 数え始めてからの秒数
     ///   - total: 数える秒数
-    ///   - animated: オフなら弾みと波紋を付けない(視差効果を減らす)
-    static func countdown(elapsed: TimeInterval, total: Int, wave: Wave, style: Style, animated: Bool) -> NSImage {
-        let d = style.diameter
-        return NSImage(size: NSSize(width: d, height: d), flipped: false) { rect in
-            let t = CGFloat(max(0, elapsed))
+    ///   - next: 数え終わったあとにメニューバーに出すもの(ふつうは休憩。ほかのタイマーの方が早く終わるならそれ)
+    ///   - animated: オフなら弾み・波紋・戻りを付けない(視差効果を減らす)
+    static func countdown(elapsed: TimeInterval, total: Int, next: Running, wave: Wave, style: Style, animated: Bool) -> NSImage {
+        let size = size(for: next, style: style)
+        return NSImage(size: size, flipped: false) { rect in
+            let t = min(CGFloat(max(0, elapsed)), CGFloat(total))
             let number = max(1, total - Int(t))
             let phase = t - floor(t)
-            let level = max(0, 1 - t / CGFloat(total))
-            // 弾けて空になった器に、下から水が注がれて数え始める
-            var wave = wave
-            if animated, t < 1 { wave.pour = max(0, 1 - exp(-t / 0.16) * cos(t * 7)) }
-            drawCapsule(Running(text: "", level: level, layers: 1), wave: wave, in: rect, style: style, textAlpha: 0)
+            // 最後の少しで、数字から next の文字へ入れ替える
+            let handoff: CGFloat = 0.35
+            let swap = max(0, min(1, (t - (CGFloat(total) - handoff)) / handoff))
+            let fill = easeInOut(min(1, t / (CGFloat(total) - handoff)))
             let colors = Water.colors(dark: style.dark)
-            if animated, phase < 0.7 {
+
+            NSGraphicsContext.saveGraphicsState()
+            if animated, t < 0.5 {
+                // 弾けた所から、小さくぷるんと戻る
+                let u = t / 0.5
+                let scale = max(0.001, 1 - exp(-u * 6) * cos(u * 9))
+                let transform = NSAffineTransform()
+                transform.translateX(by: rect.midX, yBy: rect.midY)
+                transform.scale(by: scale)
+                transform.translateX(by: -rect.midX, yBy: -rect.midY)
+                transform.concat()
+            }
+            var wave = wave
+            wave.pour = 1
+            if animated { wave.amplitude = max(wave.amplitude, 0.8 * (1 - swap)) }
+            let water = Running(text: "", level: next.level * fill, layers: 1)
+            drawCapsule(water, wave: wave, in: rect, style: style, textAlpha: 0)
+
+            if animated, phase < 0.7, swap == 0 {
                 // 数字が切り替わるたびに、中心から縁へ白い波紋
                 let inner = rect.insetBy(dx: style.waterInset, dy: style.waterInset)
                 let u = phase / 0.7
-                let r = inner.width / 2 * (0.3 + 0.7 * (1 - pow(1 - u, 3)))
-                let ring = NSBezierPath(ovalIn: CGRect(x: rect.midX - r, y: rect.midY - r, width: r * 2, height: r * 2))
+                let grow = 0.25 + 0.75 * (1 - pow(1 - u, 3))
+                let w = max(inner.height * grow, inner.width * grow), h = inner.height * grow
+                let ring = capsulePath(CGRect(x: rect.midX - w / 2, y: rect.midY - h / 2, width: w, height: h))
                 ring.lineWidth = 0.9 * (1 - u) + 0.2
                 NSColor.white.withAlphaComponent(0.75 * (1 - u)).setStroke()
                 ring.stroke()
             }
             // 大きく出てから、少し行き過ぎて落ち着く
             let pop = animated ? 1 + 0.5 * exp(-phase * 9) * cos(phase * 13) : 1
-            let alpha = animated ? min(1, phase * 10) : 1
-            drawLabel("\(number)", in: rect, fontSize: style.fontSize * 1.2, colors: colors, style: style, alpha: alpha, scale: pop)
+            let appear = animated ? min(1, phase * 10) : 1
+            if swap < 1 {
+                drawLabel("\(number)", in: rect, fontSize: style.fontSize * 1.2, colors: colors, style: style,
+                          alpha: appear * (1 - swap), scale: pop)
+            }
+            if swap > 0 {
+                drawLabel(next.text, in: rect, fontSize: style.fontSize, colors: colors, style: style, alpha: swap)
+            }
+            NSGraphicsContext.restoreGraphicsState()
             return true
         }
     }
@@ -221,6 +248,8 @@ enum StatusIcon {
 
     /// 終わる演出の長さ(秒)
     static let finishDuration: TimeInterval = 1.8
+    /// 弾けて散り終わる時刻。このあと戻ってくる(休憩を待つならカウントダウンの器が戻る)
+    static let finishBurstEnd: TimeInterval = 1.3
 
     /// タイマーが終わったとき: カプセルが水で満ちながら丸く縮み、風船のように震えながらふくらんで、
     /// ぱんと弾ける(波紋としずくが散る)。そのあと小さな所からぷるんと戻る。
@@ -245,7 +274,7 @@ enum StatusIcon {
             let center = CGPoint(x: rect.midX, y: rect.midY)
             let t = CGFloat(t)
             let spread = CGSize(width: max(size.width / 2, d * 1.4 * pop) + 1, height: height / 2)
-            let morphEnd: CGFloat = 0.3, popTime: CGFloat = 0.78, burstEnd: CGFloat = 1.3
+            let morphEnd: CGFloat = 0.3, popTime: CGFloat = 0.78, burstEnd = CGFloat(finishBurstEnd)
             if t < morphEnd {
                 // 丸く縮みながら水で満ちる。数字は消える
                 let u = easeInOut(t / morphEnd)

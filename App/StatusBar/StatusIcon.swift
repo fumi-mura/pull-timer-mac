@@ -133,34 +133,39 @@ enum StatusIcon {
     // MARK: - 終わったとき
 
     /// 終わる演出の長さ(秒)
-    static let finishDuration: TimeInterval = 1.6
+    static let finishDuration: TimeInterval = 1.8
 
-    /// 最後のタイマーが終わったとき: カプセルが丸く縮みながら水で満ち、ぷるんと揺れて弾け、しずくが散ってから待機中の丸が戻る。
+    /// 最後のタイマーが終わったとき: カプセルが水で満ちながら丸く縮み、風船のように震えながらふくらんで、
+    /// ぱんと弾ける(波紋としずくが散る)。そのあと待機中の丸が小さな所からぷるんと戻る。
     /// ほかのタイマーが残っているとき: カプセルはそのままで、しずくだけが散る。
+    /// - Parameter pop: 弾ける大きさ(1 が標準)
     static func finishing(
         at t: TimeInterval,
         width: CGFloat,
         startLevel: CGFloat,
         remaining: Running?,
         wave: Wave,
-        style: Style
+        style: Style,
+        pop: CGFloat
     ) -> NSImage {
         let d = style.diameter
-        // しずくが上下にも少し飛べるよう、高さに余白を持たせる
-        let height = d + 6
+        let swell = 1 + 0.45 * pop
+        // ふくらんだ丸と、しずくが上下にも飛べる余白
+        let height = max(d + 8, ceil(d * swell) + 2)
         let size = NSSize(width: max(width, remaining.map { self.size(for: $0, style: style).width } ?? 0), height: height)
         return NSImage(size: size, flipped: false) { _ in
             let rect = CGRect(origin: .zero, size: size)
             let center = CGPoint(x: rect.midX, y: rect.midY)
             let t = CGFloat(t)
+            let spread = CGSize(width: max(size.width / 2, d * 1.4 * pop) + 1, height: height / 2)
             if let remaining {
                 let capsuleRect = CGRect(x: 0, y: (height - d) / 2, width: size.width, height: d)
                 drawCapsule(remaining, wave: wave, in: capsuleRect, style: style)
-                drawDroplets(progress: t / 0.8, center: center, spread: CGSize(width: size.width / 2 + 2, height: height / 2), style: style)
+                drawDroplets(progress: t / 0.7, center: center, spread: spread, size: d * 0.16, style: style)
                 return true
             }
 
-            let morphEnd: CGFloat = 0.35, wobbleEnd: CGFloat = 0.6, burstEnd: CGFloat = 1.2
+            let morphEnd: CGFloat = 0.3, popTime: CGFloat = 0.78, burstEnd: CGFloat = 1.3
             if t < morphEnd {
                 // 丸く縮みながら水で満ちる。数字は消える
                 let u = easeInOut(t / morphEnd)
@@ -168,26 +173,41 @@ enum StatusIcon {
                 let capsuleRect = CGRect(x: center.x - w / 2, y: center.y - d / 2, width: w, height: d)
                 let full = Running(text: "", level: startLevel + (1 - startLevel) * u, layers: 1)
                 drawCapsule(full, wave: wave, in: capsuleRect, style: style, textAlpha: 0)
-            } else if t < wobbleEnd {
-                // ぷるんと揺れる
-                let u = (t - morphEnd) / (wobbleEnd - morphEnd)
-                let squash = 0.14 * sin(u * .pi * 3) * (1 - u)
-                let w = d * (1 + squash), h = d * (1 - squash)
-                drawEllipseBall(CGRect(x: center.x - w / 2, y: center.y - h / 2, width: w, height: h), style: style)
+            } else if t < popTime {
+                // 風船のように、震えながらふくらむ(弾ける直前ほど速く、大きく)
+                let u = (t - morphEnd) / (popTime - morphEnd)
+                let grow = 1 + (swell - 1) * u * u
+                let tremble = u * u
+                let shake = 0.6 * tremble * sin(t * 90)
+                let squash = 0.05 * tremble * sin(t * 55)
+                let w = d * grow * (1 + squash), h = d * grow * (1 - squash)
+                drawEllipseBall(CGRect(x: center.x - w / 2 + shake, y: center.y - h / 2, width: w, height: h), style: style)
             } else if t < burstEnd {
-                // 弾ける: 一瞬ふくらんで消え、しずくが散る
-                let u = (t - wobbleEnd) / (burstEnd - wobbleEnd)
-                let pop = min(1, u / 0.2)
-                drawBall(center: center, radius: d / 2 * (1 + 0.25 * pop), style: style, alpha: 1 - pop)
-                drawDroplets(progress: u, center: center, spread: CGSize(width: max(width / 2, d * 1.6), height: height / 2), style: style)
+                // ぱんと弾ける: 丸は一瞬で消え、波紋が広がり、しずくが勢いよく散る
+                let u = (t - popTime) / (burstEnd - popTime)
+                drawPopRing(progress: u / 0.55, center: center, from: d * swell / 2, to: spread, style: style)
+                drawDroplets(progress: u, center: center, spread: spread, size: d * 0.2, style: style)
             } else {
                 // 待機中の丸が、小さな所からぷるんと戻る
-                let u = min(1, (t - burstEnd) / CGFloat(finishDuration - 1.2))
+                let u = min(1, (t - burstEnd) / CGFloat(finishDuration - Double(burstEnd)))
                 let scale = 1 - exp(-u * 6) * cos(u * 9)
                 drawBall(center: center, radius: d / 2 * max(0, scale), style: style)
             }
             return true
         }
+    }
+
+    /// 弾けた瞬間の波紋。ふくらんだ丸の大きさから外へ広がって消える。
+    private static func drawPopRing(progress: CGFloat, center: CGPoint, from start: CGFloat, to spread: CGSize, style: Style) {
+        let u = min(max(progress, 0), 1)
+        guard u < 1 else { return }
+        let eased = 1 - pow(1 - u, 3)
+        let rx = start + (spread.width - start) * eased
+        let ry = start + (spread.height - start) * eased
+        let ring = NSBezierPath(ovalIn: CGRect(x: center.x - rx, y: center.y - ry, width: rx * 2, height: ry * 2))
+        ring.lineWidth = 2.2 * (1 - u) + 0.4
+        Water.colors(0, dark: style.dark).top.withAlphaComponent(1 - u).setStroke()
+        ring.stroke()
     }
 
     private static func drawEllipseBall(_ rect: CGRect, style: Style) {
@@ -196,24 +216,23 @@ enum StatusIcon {
         stroke(NSBezierPath(ovalIn: rect.insetBy(dx: style.rimWidth / 2, dy: style.rimWidth / 2)), style: style)
     }
 
-    /// 中心から外へ散るしずく。進むほど遠く、小さく、薄くなる。
-    private static func drawDroplets(progress: CGFloat, center: CGPoint, spread: CGSize, style: Style) {
+    /// 中心から外へ散るしずく。勢いよく飛び出して、進むほど小さく、薄くなり、重さで少し落ちる。
+    private static func drawDroplets(progress: CGFloat, center: CGPoint, spread: CGSize, size: CGFloat, style: Style) {
         let u = min(max(progress, 0), 1)
         guard u < 1 else { return }
-        let reach = 1 - pow(1 - u, 3)
+        let reach = 1 - pow(1 - u, 4)
         let colors = Water.colors(0, dark: style.dark)
-        let count = 9
+        let count = 12
         for i in 0..<count {
-            let angle = CGFloat(i) / CGFloat(count) * 2 * .pi + 0.35 * sin(CGFloat(i) * 2.3)
-            let distance = reach * (0.75 + 0.25 * sin(CGFloat(i) * 1.7))
+            let angle = CGFloat(i) / CGFloat(count) * 2 * .pi + 0.3 * sin(CGFloat(i) * 2.3)
+            let distance = reach * (0.7 + 0.3 * sin(CGFloat(i) * 1.7 + 0.5))
             let p = CGPoint(
                 x: center.x + cos(angle) * spread.width * distance,
-                // 重さで少しずつ下に落ちる
-                y: center.y + sin(angle) * spread.height * distance - 3 * u * u
+                y: center.y + sin(angle) * spread.height * distance - 4 * u * u
             )
-            let r = style.diameter * 0.13 * (1 - 0.6 * u)
+            let r = size * (1 - 0.65 * u) * (0.75 + 0.25 * cos(CGFloat(i) * 2.9))
             let drop = NSBezierPath(ovalIn: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2))
-            colors.bottom.withAlphaComponent(1 - u).setFill()
+            (i.isMultiple(of: 2) ? colors.bottom : colors.top).withAlphaComponent(1 - u * u).setFill()
             drop.fill()
         }
     }

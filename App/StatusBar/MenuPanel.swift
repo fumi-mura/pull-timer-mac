@@ -245,6 +245,14 @@ struct MenuPanelView: View {
                             .accessibilityHidden(true)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    // 「タイマーを始める」の項目と同じく、カーソルが乗ると背景がうっすら付く
+                    .padding(.horizontal, 6)
+                    .frame(height: 22)
+                    .background(
+                        RoundedRectangle(cornerRadius: 5)
+                            .fill(Theme.accent.opacity(hoveredNameID == timer.id ? 0.22 : 0))
+                    )
+                    .padding(.horizontal, -6)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

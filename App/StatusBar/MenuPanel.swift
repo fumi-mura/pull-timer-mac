@@ -85,8 +85,15 @@ final class MenuPanelController {
     /// 中身の行が増えたり減ったりしたら、上端の位置を保ったまま大きさを合わせる
     func fit() {
         guard let panel, let hosting else { return }
-        hosting.layoutSubtreeIfNeeded()
-        let size = hosting.fittingSize
+        // sizingOptions を空にしているので fittingSize は 0 になる。SwiftUI に必要な大きさを直接たずねる
+        let measured = NSHostingController(rootView: hosting.rootView)
+            .sizeThatFits(in: NSSize(width: MenuPanelView.width, height: 2000))
+        let size = NSSize(width: ceil(measured.width), height: ceil(measured.height))
+        guard size.width > 0, size.height > 0 else {
+            Log.app.error("menu panel: empty size \(size.debugDescription, privacy: .public)")
+            return
+        }
+        Log.app.debug("menu panel: \(size.debugDescription, privacy: .public)")
         var frame = NSRect(
             x: anchorTop.x - size.width / 2,
             y: anchorTop.y - size.height,
@@ -151,6 +158,8 @@ struct MenuPanelView: View {
     @State private var draft = ""
     @FocusState private var nameFocused: Bool
 
+    static let width: CGFloat = 290
+
     /// メニューから始められる長さ(秒)
     private static let durations = [60, 180, 300, 600, 900, 1500, 1800, 2700, 3600]
 
@@ -190,7 +199,7 @@ struct MenuPanelView: View {
         }
         .font(.system(size: 13))
         .padding(5)
-        .frame(width: 290)
+        .frame(width: Self.width)
         .onChange(of: nameFocused) { _, focused in
             // ほかの所を押して入力欄から外れたら、そこまでの名前で決める
             if !focused, editingID != nil { commitRename() }

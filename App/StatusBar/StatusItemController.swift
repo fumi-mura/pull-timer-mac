@@ -345,6 +345,8 @@ final class StatusItemController: NSObject {
     private let menuPanel = MenuPanelController()
     /// このクリックでメニューを閉じたので、離したときに開き直さない
     private var clickClosedMenu = false
+    /// パネルの行の数。変わったときだけ大きさを合わせ直す
+    private var menuRowCount = 0
 
     private func showMenu() {
         NotificationScheduler.shared.refreshStatus()
@@ -359,6 +361,7 @@ final class StatusItemController: NSObject {
             openNotificationSettings: { NotificationScheduler.shared.openSettings() },
             quit: { NSApp.terminate(nil) }
         )
+        menuRowCount = store.timers.count + store.finished.count
         menuPanel.show(
             store: store,
             notificationsAllowed: NotificationScheduler.shared.isAuthorized,
@@ -371,6 +374,9 @@ final class StatusItemController: NSObject {
     /// 開いているメニューの行が増えたり減ったりしたら、大きさを合わせる
     private func syncMenu() {
         guard menuPanel.isShown else { return }
+        let rows = store.timers.count + store.finished.count
+        guard rows != menuRowCount else { return }
+        menuRowCount = rows
         DispatchQueue.main.async { [weak self] in self?.menuPanel.fit() }
     }
 }

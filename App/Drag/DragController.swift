@@ -43,7 +43,7 @@ final class DragController {
         let tuning = Tuning.shared
         screenFrame = screen.frame
         let panel = self.panel ?? makePanel()
-        panel.setFrame(screen.frame, display: false)
+        panel.setFrame(screen.frame, display: true)
 
         let originOnScreen = CGPoint(x: anchor.midX, y: anchor.minY - tuning.bodyGap - tuning.blobBase / 2)
         model.canvas = screen.frame.size
@@ -128,7 +128,10 @@ final class DragController {
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        panel.contentView = NSHostingView(rootView: DragOverlayView(model: model))
+        let host = NSHostingView(rootView: DragOverlayView(model: model))
+        // SwiftUI の大きさにウインドウを合わせさせない(画面全体の大きさを保つ)
+        host.sizingOptions = []
+        panel.contentView = host
         self.panel = panel
         return panel
     }
@@ -156,7 +159,7 @@ struct DragOverlayView: View {
                     .position(labelPosition)
             }
         }
-        .frame(width: model.canvas.width, height: model.canvas.height)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .opacity(model.isVisible ? 1 : 0)
         .allowsHitTesting(false)
     }

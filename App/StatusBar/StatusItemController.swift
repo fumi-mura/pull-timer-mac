@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import os
 
 /// メニューバーの水玉アイコン。
 /// 押したまま引っ張るとタイマーを設定、クリックで調整パネル、右クリックでメニュー。
@@ -11,6 +12,7 @@ final class StatusItemController: NSObject {
 
     private var mouseDownLocation: NSPoint = .zero
     private var isDragging = false
+    private var trackingTimer: Timer?
 
     init(store: TimerStore) {
         self.store = store
@@ -106,34 +108,68 @@ extension StatusItemController: MouseCatcherDelegate {
             showMenu()
             return
         }
+        Log.drag.debug("mouseDown")
         mouseDownLocation = NSEvent.mouseLocation
         isDragging = false
         statusItem.button?.highlight(true)
+        startTracking()
     }
 
     func catcherMouseDragged(_ event: NSEvent) {
+        trackMouse()
+    }
+
+    func catcherMouseUp(_ event: NSEvent) {
+        finishTracking()
+    }
+
+    func catcherRightMouseDown(_ event: NSEvent) {
+        showMenu()
+    }
+
+    /// ドラッグのイベントがメニューバーのウインドウに届かない環境があるため、
+    /// 押している間はマウスの位置とボタンの状態を毎フレーム読みに行く。
+    private func startTracking() {
+        trackingTimer?.invalidate()
+        let timer = Timer(timeInterval: 1.0 / 120.0, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            if NSEvent.pressedMouseButtons & 1 == 0 {
+                self.finishTracking()
+            } else {
+                self.trackMouse()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        trackingTimer = timer
+    }
+
+    private func trackMouse() {
+        guard trackingTimer != nil else { return }
         let location = NSEvent.mouseLocation
         if !isDragging,
            hypot(location.x - mouseDownLocation.x, location.y - mouseDownLocation.y) > 4,
            let anchor {
             isDragging = true
+            Log.drag.debug("begin drag at \(anchor.rect.debugDescription, privacy: .public) on \(anchor.screen.frame.debugDescription, privacy: .public)")
             drag.begin(anchor: anchor.rect, screen: anchor.screen)
         }
         if isDragging { drag.update(mouse: location) }
     }
 
-    func catcherMouseUp(_ event: NSEvent) {
+    /// mouseUp とボタンの監視のどちらか早いほうで一度だけ呼ばれる。
+    private func finishTracking() {
+        guard trackingTimer != nil else { return }
+        trackMouse()
+        trackingTimer?.invalidate()
+        trackingTimer = nil
         statusItem.button?.highlight(false)
         if isDragging {
             isDragging = false
+            Log.drag.debug("end drag")
             drag.end()
-        } else if !event.modifierFlags.contains(.control) {
+        } else {
             toggleTuningPanel()
         }
-    }
-
-    func catcherRightMouseDown(_ event: NSEvent) {
-        showMenu()
     }
 }
 

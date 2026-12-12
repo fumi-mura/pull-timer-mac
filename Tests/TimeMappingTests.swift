@@ -8,12 +8,14 @@ final class TimeMappingTests: XCTestCase {
         XCTAssertEqual(TimeMapping.seconds(progress: 2), 12 * 3600)
     }
 
-    func testLongerTimesSnapToLargerUnits() {
+    func testSnapsToSecondsThenTenSecondsThenMinutes() {
         XCTAssertEqual(TimeMapping.snap(47), 47)
         XCTAssertEqual(TimeMapping.snap(127), 130)
         XCTAssertEqual(TimeMapping.snap(1530), 1560)
-        XCTAssertEqual(TimeMapping.snap(5000), 5100)
-        XCTAssertEqual(TimeMapping.snap(20000), 19800)
+        // 長い時間も 1 分ごと
+        XCTAssertEqual(TimeMapping.snap(5000), 4980)
+        XCTAssertEqual(TimeMapping.snap(20000), 19980)
+        XCTAssertEqual(TimeMapping.snap(43170), 43200)
     }
 
     func testTimeNeverDecreasesAsDistanceGrows() {

@@ -245,10 +245,10 @@ private struct TimeLabel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(TimeFormat.duration(seconds))
-                .font(.system(size: 28, weight: .semibold, design: .rounded).monospacedDigit())
-                .foregroundStyle(.primary)
+                .font(.system(size: 22, weight: .regular, design: .rounded).monospacedDigit())
+                .foregroundStyle(.secondary)
             Text("→ " + TimeFormat.clock(Date().addingTimeInterval(TimeInterval(seconds))))
-                .font(.system(size: 13, weight: .medium, design: .rounded).monospacedDigit())
+                .font(.system(size: 15, weight: .medium, design: .rounded).monospacedDigit())
                 .foregroundStyle(.secondary)
         }
         // デスクトップの上でも読めるよう、ベース色のにじみだけを敷く(枠は付けない)

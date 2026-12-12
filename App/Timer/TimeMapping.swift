@@ -3,7 +3,7 @@ import Foundation
 /// 引っ張った距離(最大距離に対する割合)から設定時間(秒)を求める。
 ///
 /// Pull Timer(iOS)と同じく距離の累乗カーブを使い、近いうちは秒単位で細かく、
-/// 離れるほど一気に長い時間まで届くようにする。長い時間ほど大きな単位で丸める。
+/// 離れるほど一気に長い時間まで届くようにする。1 分未満は 1 秒、10 分未満は 10 秒、それ以上はいつも 1 分ごと。
 enum TimeMapping {
     static let minSeconds = 10
     static let maxSeconds = 12 * 3600
@@ -22,9 +22,7 @@ enum TimeMapping {
         switch seconds {
         case ..<60: unit = 1
         case ..<600: unit = 10
-        case ..<3600: unit = 60
-        case ..<10800: unit = 300
-        default: unit = 900
+        default: unit = 60
         }
         let snapped = Int((Double(seconds) / Double(unit)).rounded()) * unit
         return min(max(snapped, minSeconds), maxSeconds)

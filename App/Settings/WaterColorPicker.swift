@@ -34,28 +34,61 @@ struct WaterColorPicker: View {
         let name = Water.name(preset: index)
         let description = Water.describe(colors)
         let selected = preferences.colorPreset == index
+        let isCustom = index == preferences.customIndex
         return Button {
             preferences.colorPreset = index
         } label: {
-            Circle()
-                .fill(LinearGradient(
-                    colors: [Color(nsColor: colors.top), Color(nsColor: colors.bottom)],
-                    startPoint: .top, endPoint: .bottom
-                ))
-                .frame(width: 26, height: 26)
-                .overlay(Circle().stroke(Color.primary.opacity(selected ? 0.8 : 0), lineWidth: 1.5).padding(-3))
-                .frame(width: 30, height: 30)
-                .contentShape(Circle())
+            Group {
+                if isCustom {
+                    customSwatch(colors, selected: selected)
+                } else {
+                    gradientCircle(colors)
+                }
+            }
+            .overlay(Circle().stroke(Color.primary.opacity(selected ? 0.8 : 0), lineWidth: 1.5).padding(-3))
+            .frame(width: 30, height: 30)
+            .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .help(Text(verbatim: "\(name)  \(description)"))
-        .accessibilityLabel(Text(verbatim: name))
+        .accessibilityLabel(isCustom ? Text("Custom Color") : Text(verbatim: name))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .contextMenu {
             Button("Copy Colors") { copy("\(name): \(description)") }
             if Water.isUserPreset(index) {
                 Button("Delete", role: .destructive) { preferences.removePreset(at: index) }
             }
+        }
+    }
+
+    private func gradientCircle(_ colors: Water.Colors) -> some View {
+        Circle()
+            .fill(LinearGradient(
+                colors: [Color(nsColor: colors.top), Color(nsColor: colors.bottom)],
+                startPoint: .top, endPoint: .bottom
+            ))
+            .frame(width: 26, height: 26)
+    }
+
+    /// カスタムは「＋」で自分の色を作れることを示す。選ぶと作った色が見える
+    @ViewBuilder
+    private func customSwatch(_ colors: Water.Colors, selected: Bool) -> some View {
+        if selected {
+            gradientCircle(colors)
+                .overlay(
+                    Image(systemName: "plus")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.white)
+                )
+        } else {
+            Circle()
+                .strokeBorder(Color.secondary, style: StrokeStyle(lineWidth: 1.2, dash: [2.5, 2.5]))
+                .frame(width: 26, height: 26)
+                .overlay(
+                    Image(systemName: "plus")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                )
         }
     }
 

@@ -6,7 +6,7 @@ import os
 final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
     static let shared = NotificationScheduler()
 
-    /// 通知が許可されているか。メニューに「通知を許可…」を出すかどうかに使う
+    /// 通知が許可されているか。メニューに「通知を許可」を出すかどうかに使う
     private(set) var isAuthorized = true
 
     private var center: UNUserNotificationCenter { .current() }

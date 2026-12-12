@@ -24,14 +24,14 @@ struct SettingsView: View {
                     set: { preferences.setLaunchAtLogin($0) }
                 ))
                 if !notificationsAllowed {
-                    Button("Allow Notifications…") {
+                    Button("Allow Notifications") {
                         NotificationScheduler.shared.openSettings()
                     }
                 }
             }
 
             if showsDeveloper {
-                Button("Tuning Panel…", action: openTuningPanel)
+                Button("Tuning Panel", action: openTuningPanel)
             }
 
             HStack(spacing: 14) {

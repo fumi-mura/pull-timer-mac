@@ -36,13 +36,13 @@
         }
       }
     },
-    "Allow Notifications…" : {
+    "Allow Notifications" : {
       "extractionState" : "manual",
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "通知を許可…"
+            "value" : "通知を許可"
           }
         }
       }
@@ -110,6 +110,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "カスタム"
+          }
+        }
+      }
+    },
+    "Custom Color" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カスタムの色"
           }
         }
       }
@@ -250,17 +261,6 @@
         }
       }
     },
-    "Settings…" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "設定…"
-          }
-        }
-      }
-    },
     "Show Seconds Under 1 Hour" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -352,13 +352,13 @@
         }
       }
     },
-    "Tuning Panel…" : {
+    "Tuning Panel" : {
       "extractionState" : "manual",
       "localizations" : {
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "調整パネル…"
+            "value" : "調整パネル"
           }
         }
       }

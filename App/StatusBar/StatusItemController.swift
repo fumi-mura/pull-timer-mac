@@ -374,11 +374,11 @@ final class StatusItemController: NSObject {
         startItem.submenu = startMenu
         menu.addItem(startItem)
         if !NotificationScheduler.shared.isAuthorized {
-            let notifyItem = NSMenuItem(title: String(localized: "Allow Notifications…"), action: #selector(openNotificationSettings), keyEquivalent: "")
+            let notifyItem = NSMenuItem(title: String(localized: "Allow Notifications"), action: #selector(openNotificationSettings), keyEquivalent: "")
             notifyItem.target = self
             menu.addItem(notifyItem)
         }
-        let settingsItem = NSMenuItem(title: String(localized: "Settings…"), action: #selector(showSettings), keyEquivalent: ",")
+        let settingsItem = NSMenuItem(title: String(localized: "Settings"), action: #selector(showSettings), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
         let quit = NSMenuItem(title: String(localized: "Quit Pull Timer"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")

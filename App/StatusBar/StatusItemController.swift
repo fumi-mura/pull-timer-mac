@@ -4,6 +4,7 @@ import os
 
 /// メニューバーの丸。
 /// 押したまま引っ張るとタイマーを設定、クリックか右クリックでメニュー(キャンセル・調整パネル・終了)。
+/// タイマーが複数あるとき、カーソルを当てた所のタイマーが手前に出る。
 final class StatusItemController: NSObject {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let store: TimerStore
@@ -13,9 +14,14 @@ final class StatusItemController: NSObject {
     /// 今メニューバーに出しているもの(nil なら待機中のまん丸)
     private var running: StatusIcon.Running?
     private var shownTimerCount = 0
+    /// カーソルを当てているタイマー(終わるのが早い順の番号)
+    private var hoverIndex: Int?
 
-    /// 水面の揺れ。始めたときに大きく揺れて収まり、残り 1 分では小さく揺れ続ける
-    private var sloshStart: Date?
+    /// 水面の揺れ。きっかけごとに強さと始まった時刻を持ち、時間とともに収まる
+    private var sloshes: [(start: Date, strength: CGFloat)] = []
+    /// 新しいタイマーの波が注がれ始めた時刻
+    private var pourStart: Date?
+    private var lastMinutePulse: Date?
     private var animationTimer: Timer?
     private var appearanceObservation: NSKeyValueObservation?
 
@@ -24,6 +30,8 @@ final class StatusItemController: NSObject {
     private var trackingTimer: Timer?
     private var loggedFirstTick = false
     private var isIconHidden = false
+    /// 引っ張り始めたときのタイマーの数。離したあとアイコンを戻すとき、増えていたら注いで揺らす
+    private var timerCountAtDragStart = 0
 
     init(store: TimerStore) {
         self.store = store
@@ -55,13 +63,22 @@ final class StatusItemController: NSObject {
         !tuning.waterMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
 
+    private var sortedTimers: [RunningTimer] {
+        store.timers.sorted { $0.endDate < $1.endDate }
+    }
+
     /// タイマーの状態から表示を決める。見た目が変わるときだけ描き直す。
     private func refresh() {
-        let sorted = store.timers.sorted { $0.endDate < $1.endDate }
-        if sorted.count > shownTimerCount { startSlosh() }
+        let sorted = sortedTimers
+        if sorted.count > shownTimerCount {
+            startSlosh(strength: 1)
+            if !reduceMotion { pourStart = Date() }
+        }
         shownTimerCount = sorted.count
+        if let index = hoverIndex, index >= sorted.count { hoverIndex = nil }
 
-        guard let first = sorted.first else {
+        let front = sorted.isEmpty ? nil : sorted[min(hoverIndex ?? 0, sorted.count - 1)]
+        guard let front else {
             let changed = running != nil
             running = nil
             statusItem.button?.setAccessibilityLabel("Pull Timer")
@@ -70,14 +87,13 @@ final class StatusItemController: NSObject {
             updateAnimation()
             return
         }
+        let remaining = store.remaining(front)
+        let ratio = front.duration > 0 ? CGFloat(remaining) / CGFloat(front.duration) : 0
         let next = StatusIcon.Running(
-            text: MenuBarTime.text(store.remaining(first), style: tuning.secondsStyle),
-            levels: sorted.map { timer in
-                guard timer.duration > 0 else { return 0 }
-                // 水位は 1/100 単位で十分(メニューバーの高さは 14pt ほど)
-                let ratio = CGFloat(store.remaining(timer)) / CGFloat(timer.duration)
-                return (ratio * 100).rounded() / 100
-            }
+            text: MenuBarTime.text(remaining, style: tuning.secondsStyle),
+            // 水位は 1/100 単位で十分(メニューバーの高さは 14pt ほど)
+            level: (ratio * 100).rounded() / 100,
+            layers: sorted.count
         )
         let changed = next != running
         running = next
@@ -88,7 +104,7 @@ final class StatusItemController: NSObject {
         updateAnimation()
     }
 
-    /// 今の状態と水面の揺れで、メニューバーの画像を作る。
+    /// 今の状態と水面の動きで、メニューバーの画像を作る。
     private func render() {
         guard let button = statusItem.button, !isIconHidden else { return }
         let diameter = tuning.iconDiameter
@@ -98,7 +114,6 @@ final class StatusItemController: NSObject {
         }
         button.image = StatusIcon.running(
             running,
-            style: tuning.multiStyle,
             wave: currentWave(),
             diameter: diameter,
             fontSize: tuning.menuBarFontSize,
@@ -106,37 +121,63 @@ final class StatusItemController: NSObject {
         )
     }
 
-    private func startSlosh() {
+    private func startSlosh(strength: CGFloat) {
         guard !reduceMotion else { return }
-        sloshStart = Date()
+        sloshes.append((Date(), strength))
+        updateAnimation()
     }
+
+    /// 揺れの大きさと速さ。傾きはシーソーのように左右に振れて、約 2 秒で収まる。
+    private static let sloshDuration: TimeInterval = 2.6
+    private static let pourDuration: TimeInterval = 1.0
 
     private func currentWave() -> StatusIcon.Wave {
         guard !reduceMotion else { return .still }
         let now = Date()
+        let strength = tuning.waveStrength
         var wave = StatusIcon.Wave.still
-        if let sloshStart {
-            let t = CGFloat(now.timeIntervalSince(sloshStart))
-            wave.amplitude = 1.6 * exp(-t / 0.45)
-            wave.phase = t * 9
+        for slosh in sloshes {
+            let t = CGFloat(now.timeIntervalSince(slosh.start))
+            let decay = exp(-t / 0.9) * slosh.strength * strength
+            wave.tilt += 3.2 * decay * cos(t * 5.5)
+            wave.amplitude += 1.4 * decay
         }
-        if isLastMinute {
-            let t = CGFloat(now.timeIntervalSinceReferenceDate)
-            wave.amplitude = max(wave.amplitude, 0.55)
-            wave.phase = t * 3.2
+        wave.phase = CGFloat(now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1000)) * 7
+        // 残り 10 秒は揺れ続ける
+        if let seconds = frontRemaining, seconds <= 10 {
+            wave.amplitude = max(wave.amplitude, 1.0 * strength)
+        }
+        if let pourStart {
+            // 下から注がれて、少し行き過ぎてから落ち着く
+            let t = CGFloat(now.timeIntervalSince(pourStart))
+            wave.pour = max(0, 1 - exp(-t / 0.16) * cos(t * 7))
         }
         return wave
     }
 
-    private var isLastMinute: Bool {
-        guard let first = store.soonest else { return false }
-        return store.remaining(first) <= 60
+    private var frontRemaining: Int? {
+        store.soonest.map { store.remaining($0) }
     }
 
-    /// 揺れている間だけ、画像を 30 コマ/秒で描き直す。揺れていないときは何も動かさない。
+    /// 動いている間だけ、画像を 30 コマ/秒で描き直す。動きがないときは何もしない。
     private func updateAnimation() {
-        if let start = sloshStart, Date().timeIntervalSince(start) > 1.8 { sloshStart = nil }
-        let shouldAnimate = running != nil && !reduceMotion && (sloshStart != nil || isLastMinute)
+        let now = Date()
+        sloshes.removeAll { now.timeIntervalSince($0.start) > Self.sloshDuration }
+        if let start = pourStart, now.timeIntervalSince(start) > Self.pourDuration { pourStart = nil }
+
+        // 残り 1 分は 10 秒ごとに大きく一揺れ
+        if let seconds = frontRemaining, seconds <= 60, !reduceMotion {
+            if lastMinutePulse.map({ now.timeIntervalSince($0) >= 10 }) ?? true {
+                lastMinutePulse = now
+                sloshes.append((now, 0.8))
+            }
+        } else {
+            lastMinutePulse = nil
+        }
+
+        let lastSeconds = (frontRemaining ?? 99) <= 10
+        let shouldAnimate = running != nil && !reduceMotion
+            && (!sloshes.isEmpty || pourStart != nil || lastSeconds)
         if shouldAnimate, animationTimer == nil {
             let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
                 guard let self else { return }
@@ -158,7 +199,6 @@ final class StatusItemController: NSObject {
             _ = tuning.iconDiameter
             _ = tuning.menuBarFontSize
             _ = tuning.secondsUnderHour
-            _ = tuning.multiStyle
             _ = tuning.waterMotion
         } onChange: { [weak self] in
             DispatchQueue.main.async {
@@ -169,6 +209,23 @@ final class StatusItemController: NSObject {
                 self.observeTuning()
             }
         }
+    }
+
+    /// カーソルの横位置から、手前に出すタイマーを決める。カプセルをタイマーの数で等分する。
+    fileprivate func hover(at fraction: CGFloat?) {
+        guard !isDragging, trackingTimer == nil else { return }
+        let count = store.timers.count
+        let index: Int? = fraction.flatMap { f in
+            count > 1 ? min(max(Int(f * CGFloat(count)), 0), count - 1) : nil
+        }
+        if fraction != nil, hoverIndex == nil, running != nil {
+            // 触れると軽く揺れる
+            startSlosh(strength: 0.45)
+        }
+        guard index != hoverIndex else { return }
+        if hoverIndex != nil, index != nil { startSlosh(strength: 0.3) }
+        hoverIndex = index
+        refresh()
     }
 
     /// アイコンの画面上の位置と、それがある画面。
@@ -214,6 +271,11 @@ final class StatusItemController: NSObject {
         guard isIconHidden else { return }
         isIconHidden = false
         refresh()
+        // 引っ張っている間は隠れていて見えなかったので、戻ったところで注いで揺らす
+        if store.timers.count > timerCountAtDragStart, !reduceMotion {
+            pourStart = Date()
+            startSlosh(strength: 1)
+        }
         render()
         Log.drag.debug("icon shown")
     }
@@ -290,6 +352,10 @@ extension StatusItemController: MouseCatcherDelegate {
         showMenu()
     }
 
+    func catcherHover(fraction: CGFloat?) {
+        hover(at: fraction)
+    }
+
     /// ドラッグのイベントがメニューバーのウインドウに届かない環境があるため、
     /// 押している間はマウスの位置とボタンの状態を毎フレーム読みに行く。
     private func startTracking() {
@@ -325,6 +391,8 @@ extension StatusItemController: MouseCatcherDelegate {
                 colors: Water.colors(0, dark: isDarkMenuBar),
                 screen: anchor.screen
             )
+            timerCountAtDragStart = store.timers.count
+            hoverIndex = nil
             // 待機中はまん丸そのものを引っ張るので、本物のアイコンは隠して描いた丸に任せる
             if running == nil { hideButton() }
         }
@@ -354,6 +422,8 @@ protocol MouseCatcherDelegate: AnyObject {
     func catcherMouseDragged(_ event: NSEvent)
     func catcherMouseUp(_ event: NSEvent)
     func catcherRightMouseDown(_ event: NSEvent)
+    /// カーソルの横位置(0〜1)。外れたら nil
+    func catcherHover(fraction: CGFloat?)
 }
 
 /// ステータスボタンの上に重ねる透明なビュー。マウスを直接受け取り、
@@ -367,4 +437,24 @@ final class MouseCatcherView: NSView {
     override func mouseDragged(with event: NSEvent) { delegate?.catcherMouseDragged(event) }
     override func mouseUp(with event: NSEvent) { delegate?.catcherMouseUp(event) }
     override func rightMouseDown(with event: NSEvent) { delegate?.catcherRightMouseDown(event) }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
+            owner: self
+        ))
+    }
+
+    override func mouseEntered(with event: NSEvent) { reportHover(event) }
+    override func mouseMoved(with event: NSEvent) { reportHover(event) }
+    override func mouseExited(with event: NSEvent) { delegate?.catcherHover(fraction: nil) }
+
+    private func reportHover(_ event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        guard bounds.width > 0 else { return }
+        delegate?.catcherHover(fraction: point.x / bounds.width)
+    }
 }

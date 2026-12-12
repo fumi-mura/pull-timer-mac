@@ -386,10 +386,22 @@ final class StatusItemController: NSObject {
         menu.addItem(quit)
         openMenu = menu
         syncMenu()
-        // ステータス項目の標準の出し方(アイコンの真下に出る)。閉じるまでここで止まる
-        statusItem.menu = menu
-        statusItem.button?.performClick(nil)
-        statusItem.menu = nil
+        // アイコンの真下に、アイコンが中央に来るように出す。閉じるまでここで止まる
+        if let button = statusItem.button, let window = button.window {
+            button.highlight(true)
+            let rectInWindow = button.convert(button.bounds, to: nil)
+            // ボタンの下端からメニューバーの下端まで下げる(ボタンの座標は上が 0)
+            let barBottom = button.isFlipped
+                ? button.bounds.maxY + rectInWindow.minY
+                : button.bounds.minY - rectInWindow.minY
+            let location = NSPoint(
+                x: button.bounds.midX - menu.size.width / 2,
+                y: barBottom + (button.isFlipped ? 1 : -1)
+            )
+            _ = window
+            menu.popUp(positioning: nil, at: location, in: button)
+            button.highlight(false)
+        }
         openMenu = nil
     }
 

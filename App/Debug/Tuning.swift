@@ -23,16 +23,16 @@ final class Tuning {
     /// 明るいメニューバーでも縁を白にするか(オフなら水の色の縁。暗いメニューバーではいつも白)
     var whiteRim = false
     /// メニューバーの器の縁の太さ(0 で縁なし)
-    var rimWidth: CGFloat = 0.8
+    var rimWidth: CGFloat = 0.7
     /// 縁と水のすき間
-    var rimGap: CGFloat = 0.3
+    var rimGap: CGFloat = 0.7
     /// 水の色。Water.presets の番号。最後(presets.count)はカスタム
     var colorPreset = 0
     /// カスタムの水の色(上・下)
     var customTop = Color(nsColor: NSColor(hex: Water.presets[0].top))
     var customBottom = Color(nsColor: NSColor(hex: Water.presets[0].bottom))
     /// 水面のきらめき(白い細い線)の濃さ。0 でなし
-    var surfaceShine: CGFloat = 0.7
+    var surfaceShine: CGFloat = 0.3
     /// 白い数字の下に敷く影の濃さ。淡い水の上で数字を読めるようにする
     var textShadow: CGFloat = 1
     /// 水面の揺れの大きさ(1 が標準)

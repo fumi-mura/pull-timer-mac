@@ -45,7 +45,7 @@ enum StatusIcon {
         var waterInset: CGFloat { rimWidth > 0 ? rimWidth + rimGap : 0 }
 
         var rimColor: NSColor {
-            if dark || whiteRim { return NSColor.white.withAlphaComponent(dark ? 0.7 : 0.95) }
+            if dark || whiteRim { return NSColor.white.withAlphaComponent(dark ? 0.88 : 1) }
             return Water.colors(0, dark: dark).bottom.withAlphaComponent(0.6)
         }
     }
@@ -135,9 +135,9 @@ enum StatusIcon {
     /// 終わる演出の長さ(秒)
     static let finishDuration: TimeInterval = 1.8
 
-    /// 最後のタイマーが終わったとき: カプセルが水で満ちながら丸く縮み、風船のように震えながらふくらんで、
-    /// ぱんと弾ける(波紋としずくが散る)。そのあと待機中の丸が小さな所からぷるんと戻る。
-    /// ほかのタイマーが残っているとき: カプセルはそのままで、しずくだけが散る。
+    /// タイマーが終わったとき: カプセルが水で満ちながら丸く縮み、風船のように震えながらふくらんで、
+    /// ぱんと弾ける(波紋としずくが散る)。そのあと小さな所からぷるんと戻る。
+    /// ほかのタイマーが残っていればそのカプセルが、なければ待機中の丸が戻る。
     /// - Parameter pop: 弾ける大きさ(1 が標準)
     static func finishing(
         at t: TimeInterval,
@@ -150,21 +150,14 @@ enum StatusIcon {
     ) -> NSImage {
         let d = style.diameter
         let swell = 1 + 0.45 * pop
-        // ふくらんだ丸と、しずくが上下にも飛べる余白
-        let height = max(d + 8, ceil(d * swell) + 2)
+        // ふくらんだ丸と、しずくが上下にも飛べる余白。メニューバーに収まる高さまで(はみ出した分は切れる)
+        let height = max(d, min(22, max(d + 4, ceil(d * swell) + 2)))
         let size = NSSize(width: max(width, remaining.map { self.size(for: $0, style: style).width } ?? 0), height: height)
         return NSImage(size: size, flipped: false) { _ in
             let rect = CGRect(origin: .zero, size: size)
             let center = CGPoint(x: rect.midX, y: rect.midY)
             let t = CGFloat(t)
             let spread = CGSize(width: max(size.width / 2, d * 1.4 * pop) + 1, height: height / 2)
-            if let remaining {
-                let capsuleRect = CGRect(x: 0, y: (height - d) / 2, width: size.width, height: d)
-                drawCapsule(remaining, wave: wave, in: capsuleRect, style: style)
-                drawDroplets(progress: t / 0.7, center: center, spread: spread, size: d * 0.16, style: style)
-                return true
-            }
-
             let morphEnd: CGFloat = 0.3, popTime: CGFloat = 0.78, burstEnd: CGFloat = 1.3
             if t < morphEnd {
                 // 丸く縮みながら水で満ちる。数字は消える
@@ -188,10 +181,23 @@ enum StatusIcon {
                 drawPopRing(progress: u / 0.55, center: center, from: d * swell / 2, to: spread, style: style)
                 drawDroplets(progress: u, center: center, spread: spread, size: d * 0.2, style: style)
             } else {
-                // 待機中の丸が、小さな所からぷるんと戻る
+                // 小さな所からぷるんと戻る。ほかのタイマーが残っていればそのカプセル、なければ待機中の丸
                 let u = min(1, (t - burstEnd) / CGFloat(finishDuration - Double(burstEnd)))
-                let scale = 1 - exp(-u * 6) * cos(u * 9)
-                drawBall(center: center, radius: d / 2 * max(0, scale), style: style)
+                let scale = max(0, 1 - exp(-u * 6) * cos(u * 9))
+                if let remaining {
+                    let w = self.size(for: remaining, style: style).width
+                    let capsuleRect = CGRect(x: center.x - w / 2, y: center.y - d / 2, width: w, height: d)
+                    NSGraphicsContext.saveGraphicsState()
+                    let transform = NSAffineTransform()
+                    transform.translateX(by: center.x, yBy: center.y)
+                    transform.scale(by: max(scale, 0.001))
+                    transform.translateX(by: -center.x, yBy: -center.y)
+                    transform.concat()
+                    drawCapsule(remaining, wave: wave, in: capsuleRect, style: style)
+                    NSGraphicsContext.restoreGraphicsState()
+                } else {
+                    drawBall(center: center, radius: d / 2 * scale, style: style)
+                }
             }
             return true
         }
@@ -205,7 +211,7 @@ enum StatusIcon {
         let rx = start + (spread.width - start) * eased
         let ry = start + (spread.height - start) * eased
         let ring = NSBezierPath(ovalIn: CGRect(x: center.x - rx, y: center.y - ry, width: rx * 2, height: ry * 2))
-        ring.lineWidth = 2.2 * (1 - u) + 0.4
+        ring.lineWidth = 1.2 * (1 - u) + 0.3
         Water.colors(0, dark: style.dark).top.withAlphaComponent(1 - u).setStroke()
         ring.stroke()
     }
@@ -292,7 +298,7 @@ enum StatusIcon {
 
     private static func attributed(_ text: String, fontSize: CGFloat) -> NSAttributedString {
         NSAttributedString(string: text, attributes: [
-            .font: Fonts.roundedDigits(size: fontSize, weight: .semibold),
+            .font: Fonts.roundedDigits(size: fontSize, weight: .medium),
             .foregroundColor: Water.text,
         ])
     }

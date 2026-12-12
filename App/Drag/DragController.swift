@@ -25,20 +25,23 @@ final class DragModel {
     var angle: CGFloat { distance > 1 ? atan2(cursor.y - origin.y, cursor.x - origin.x) : .pi / 2 }
 
     /// ある時刻の形: 根元から先の丸までの距離、向き、根元の膨らみ
-    func shape(at date: Date) -> (distance: CGFloat, angle: CGFloat, rootScale: CGFloat) {
-        if isDragging { return (distance, angle, 1) }
-        guard let release else { return (0, angle, 1) }
+    func shape(at date: Date) -> (distance: CGFloat, angle: CGFloat, stretch: CGFloat, shift: CGFloat) {
+        if isDragging { return (distance, angle, 1, 0) }
+        guard let release else { return (0, angle, 1, 0) }
         let t = CGFloat(date.timeIntervalSince(release.date))
         let spring = ReleaseSpring()
         if t < spring.impactTime {
             // 初速 0 のバネで根元に吸い込まれる
-            return (max(0, spring.position(at: t)) * release.distance, release.angle, 1)
+            return (max(0, spring.position(at: t)) * release.distance, release.angle, 1, 0)
         }
-        // 根元に戻った瞬間から、ぷるぷると弾む(ふくらむ → 縮む → … と収まる)
+        // 根元に戻った瞬間から、引っ張った向きに沿ってぷるぷると弾む(iOS 版と同じ)。
+        // 勢いで反対側へ行き過ぎながら縦に伸び、戻りながら横に広がる、を繰り返して収まる
         let tau = t - spring.impactTime
         let strength = min(1, release.distance / 120) * Tuning.shared.bounce
-        let scale = 1 + 0.42 * strength * sin(tau * 2 * .pi * 4) * exp(-tau / 0.28)
-        return (0, release.angle, max(0.6, scale))
+        let wobble = sin(tau * 2 * .pi * 4) * exp(-tau / 0.28)
+        let stretch = 1 + 0.38 * strength * wobble
+        let shift = -rootRadius * 0.45 * strength * wobble
+        return (0, release.angle, max(0.6, stretch), shift)
     }
 }
 
@@ -215,7 +218,8 @@ struct DragOverlayView: View {
                     tipRadius: model.rootRadius * tuning.tipRatio,
                     neckWidth: tuning.neckWidth,
                     fillet: tuning.fillet,
-                    rootScale: shape.rootScale
+                    rootStretch: shape.stretch,
+                    rootShift: shape.shift
                 )
                 .fill(gradient(distance: shape.distance, angle: shape.angle))
 

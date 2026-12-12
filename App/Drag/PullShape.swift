@@ -15,13 +15,23 @@ struct PullShape: Shape {
     var neckWidth: CGFloat
     /// くびれの丸み。大きいほどなだらかに細くなる
     var fillet: CGFloat
-    /// 離したあと根元がぷるんと膨らむ分
-    var rootScale: CGFloat = 1
+    /// 離したあと根元が弾む分。引っ張った向きに沿って伸び(1 より大きい)、横は同じ割合で縮む
+    var rootStretch: CGFloat = 1
+    /// 弾みで根元が引っ張った向きに沿ってずれる量(pt)。勢いで反対側へ行き過ぎるときはマイナス
+    var rootShift: CGFloat = 0
 
     func path(in rect: CGRect) -> Path {
-        PullGeometry(
+        if distance <= 0.5 {
+            // 根元だけのときは、引っ張った向きに沿った楕円で弾ませる
+            let transform = CGAffineTransform(translationX: origin.x, y: origin.y).rotated(by: angle)
+            let rx = rootRadius * rootStretch, ry = rootRadius / max(rootStretch, 0.1)
+            var path = Path()
+            path.addEllipse(in: CGRect(x: rootShift - rx, y: -ry, width: rx * 2, height: ry * 2), transform: transform)
+            return path
+        }
+        return PullGeometry(
             distance: distance,
-            rootRadius: rootRadius * rootScale,
+            rootRadius: rootRadius,
             tipRadius: tipRadius,
             neckWidth: neckWidth,
             fillet: fillet

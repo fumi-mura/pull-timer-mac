@@ -3,7 +3,8 @@ import AppKit
 /// メニューバーの表示。水の入った丸とカプセルを、グラデーションで描く。
 ///
 /// - 入れ物: 外側に細い縁(ガラスの器)があり、水はその内側に入る。水が減った所は透明
-/// - 待機中: 水で満ちたまん丸
+/// - 待機中: ほかのアプリと同じ白黒のアイコン(テンプレート画像。色はシステムが決める)。
+///   使っていないときに色があるとメニューバーのノイズになるので、水の色は引っ張ったときに初めて付く
 /// - 動いている間: 丸が横に伸びたカプセルに水が入っていて、残りの分だけ水位が下がる。数字はいつも白
 /// - タイマーが複数あるとき: タイマー 1 つにつき 1 枚の波を重ね、後ろの波が手前の水の上に少しずつ顔を出す。
 ///   手前の水と数字は、一番早く終わるタイマー
@@ -54,19 +55,42 @@ enum StatusIcon {
 
     static func idle(_ style: Style) -> NSImage {
         let d = style.diameter
-        return NSImage(size: NSSize(width: d, height: d), flipped: false) { rect in
-            drawBall(center: CGPoint(x: rect.midX, y: rect.midY), radius: d / 2, style: style)
+        let image = NSImage(size: NSSize(width: d, height: d), flipped: false) { rect in
+            drawGlyph(center: CGPoint(x: rect.midX, y: rect.midY), radius: d / 2, color: .black)
             return true
         }
+        image.isTemplate = true
+        return image
     }
 
-    /// 縁と、満ちた水のまん丸。
-    private static func drawBall(center: CGPoint, radius: CGFloat, style: Style, alpha: CGFloat = 1) {
+    /// 待機中の白黒の形: 器の縁と、7 分目ほどの水。水面は少しだけ波打つ
+    private static func drawGlyph(center: CGPoint, radius: CGFloat, color: NSColor) {
         guard radius > 0.2 else { return }
-        let outer = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
-        let inner = outer.insetBy(dx: min(style.waterInset, radius * 0.4), dy: min(style.waterInset, radius * 0.4))
-        fill(NSBezierPath(ovalIn: inner), with: Water.colors(dark: style.dark), in: inner, alpha: alpha)
-        stroke(NSBezierPath(ovalIn: outer.insetBy(dx: style.rimWidth / 2, dy: style.rimWidth / 2)), style: style, alpha: alpha)
+        let r = radius * 0.9
+        let line = max(0.6, r * 0.16)
+        color.setStroke()
+        color.setFill()
+        let ring = NSBezierPath(ovalIn: CGRect(x: center.x - r + line / 2, y: center.y - r + line / 2, width: (r - line / 2) * 2, height: (r - line / 2) * 2))
+        ring.lineWidth = line
+        ring.stroke()
+        let inner = r - line - max(0.5, r * 0.13)
+        guard inner > 0 else { return }
+        let innerRect = CGRect(x: center.x - inner, y: center.y - inner, width: inner * 2, height: inner * 2)
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(ovalIn: innerRect).addClip()
+        let surfaceY = center.y - inner + inner * 2 * 0.62
+        let wave = NSBezierPath()
+        wave.move(to: CGPoint(x: innerRect.minX, y: innerRect.minY))
+        let steps = 16
+        for i in 0...steps {
+            let x = innerRect.minX + innerRect.width * CGFloat(i) / CGFloat(steps)
+            let y = surfaceY + inner * 0.09 * sin(CGFloat(i) / CGFloat(steps) * .pi * 2)
+            wave.line(to: CGPoint(x: x, y: y))
+        }
+        wave.line(to: CGPoint(x: innerRect.maxX, y: innerRect.minY))
+        wave.close()
+        wave.fill()
+        NSGraphicsContext.restoreGraphicsState()
     }
 
     // MARK: - 動いている間
@@ -201,7 +225,9 @@ enum StatusIcon {
                     drawCapsule(remaining, wave: wave, in: capsuleRect, style: style)
                     NSGraphicsContext.restoreGraphicsState()
                 } else {
-                    drawBall(center: center, radius: d / 2 * scale, style: style)
+                    // 待機中の白黒のアイコンに戻る。テンプレート画像と同じ色合いで描く
+                    let color = style.dark ? NSColor.white : NSColor.black.withAlphaComponent(0.85)
+                    drawGlyph(center: center, radius: d / 2 * scale, color: color)
                 }
             }
             return true

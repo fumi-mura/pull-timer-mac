@@ -19,16 +19,37 @@ enum Water {
         let bottom: NSColor
     }
 
-    /// 水の色のプリセット(上 → 下のグラデーション)。最初が標準
-    static let presets: [(name: String, top: UInt32, bottom: UInt32)] = [
-        ("水", 0xD4F6FF, 0x62C8F4),
-        ("ソーダ", 0xDDFFF5, 0x4FD8C8),
-        ("ラムネ", 0xD6E6FF, 0x86A3FF),
-        ("ラベンダー", 0xF0E6FF, 0xB79BFF),
-        ("ピーチ", 0xFFE6EE, 0xFF9DBE),
-        ("オーロラ", 0xFF93F9, 0x00FFF8),
-        ("サンセット", 0xFFCB69, 0x9FCAFF),
+    /// 水の色のプリセット(上 → 下のグラデーション)
+    struct Preset: Codable, Equatable {
+        var name: String
+        var top: UInt32
+        var bottom: UInt32
+    }
+
+    /// 最初から入っているプリセット。最初が標準
+    static let builtInPresets: [Preset] = [
+        Preset(name: "水", top: 0xD4F6FF, bottom: 0x62C8F4),
+        Preset(name: "ソーダ", top: 0xDDFFF5, bottom: 0x4FD8C8),
+        Preset(name: "ラムネ", top: 0xD6E6FF, bottom: 0x86A3FF),
+        Preset(name: "ラベンダー", top: 0xF0E6FF, bottom: 0xB79BFF),
+        Preset(name: "ピーチ", top: 0xFFE6EE, bottom: 0xFF9DBE),
+        Preset(name: "オーロラ", top: 0xFF93F9, bottom: 0x00FFF8),
+        Preset(name: "サンセット", top: 0xFFCB69, bottom: 0x9FCAFF),
+        Preset(name: "ネオン", top: 0x615EFF, bottom: 0x00F38C),
     ]
+
+    /// 選べるプリセット。最初からあるものの後ろに、自分で足したもの(Tuning.userPresets)が続く。
+    /// その次の番号(presets.count)がカスタム
+    static var presets: [Preset] { builtInPresets + Tuning.shared.userPresets }
+
+    /// 番号が自分で足したプリセットか
+    static func isUserPreset(_ index: Int) -> Bool {
+        index >= builtInPresets.count && index < presets.count
+    }
+
+    static func hex(_ value: UInt32) -> String {
+        String(format: "#%06X", value)
+    }
 
     static func name(preset index: Int) -> String {
         index < presets.count ? presets[index].name : "カスタム"

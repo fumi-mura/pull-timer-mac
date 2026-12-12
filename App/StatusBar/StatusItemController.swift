@@ -236,6 +236,8 @@ final class StatusItemController: NSObject {
             _ = tuning.customBottom
             _ = tuning.surfaceShine
             _ = tuning.textShadow
+            _ = tuning.textShadowBlur
+            _ = tuning.userPresets
         } onChange: { [weak self] in
             DispatchQueue.main.async {
                 guard let self else { return }

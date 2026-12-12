@@ -121,7 +121,7 @@ enum StatusIcon {
         let strength = Tuning.shared.textShadow
         let shadow = NSShadow()
         // ぼかしは小さく、輪郭のはっきりした影にする
-        shadow.shadowBlurRadius = 0.6
+        shadow.shadowBlurRadius = Tuning.shared.textShadowBlur
         shadow.shadowOffset = NSSize(width: 0, height: -0.5)
         let shadowBase = style.dark ? NSColor.black : (colors.bottom.blended(withFraction: 0.45, of: .black) ?? colors.bottom)
         shadow.shadowColor = shadowBase.withAlphaComponent(min(1, (style.dark ? 0.6 : 0.75) * strength))

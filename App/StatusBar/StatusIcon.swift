@@ -67,7 +67,7 @@ enum StatusIcon {
     private static func drawGlyph(center: CGPoint, radius: CGFloat, color: NSColor) {
         guard radius > 0.2 else { return }
         let r = radius * 0.9
-        let line = max(0.6, r * 0.16)
+        let line = max(0.6, r * 0.13)
         color.setStroke()
         color.setFill()
         let ring = NSBezierPath(ovalIn: CGRect(x: center.x - r + line / 2, y: center.y - r + line / 2, width: (r - line / 2) * 2, height: (r - line / 2) * 2))
@@ -84,7 +84,7 @@ enum StatusIcon {
         let steps = 16
         for i in 0...steps {
             let x = innerRect.minX + innerRect.width * CGFloat(i) / CGFloat(steps)
-            let y = surfaceY + inner * 0.09 * sin(CGFloat(i) / CGFloat(steps) * .pi * 2)
+            let y = surfaceY + inner * 0.13 * sin(CGFloat(i) / CGFloat(steps) * .pi * 2)
             wave.line(to: CGPoint(x: x, y: y))
         }
         wave.line(to: CGPoint(x: innerRect.maxX, y: innerRect.minY))

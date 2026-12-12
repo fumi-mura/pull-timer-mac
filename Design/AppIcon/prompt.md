@@ -28,7 +28,8 @@ No text, no letters, no extra objects, no outline around the icon.
 ## 決まった案
 
 - `source.png`: このプロンプトで作り、少し立体感を足したもの。今はこれを使う(`App/Assets.xcassets/AppIcon.appiconset` に各サイズ)。
-- 残っている課題: 目が小さく 64px 以下ではほぼ見えない。左上の太い白い弧は、閉じた目や口にも見える。
+- 目の大きさはこのままでよい(小さいサイズで見えにくいのは承知の上)。
+- 残っている課題: 左上の太い白い弧は、閉じた目や口にも見える。
 
 ## 生成後
 

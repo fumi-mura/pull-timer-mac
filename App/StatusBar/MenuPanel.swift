@@ -265,9 +265,12 @@ struct MenuPanelView: View {
                 .accessibilityHint(Text("Rename Timer"))
             }
             if finished {
-                Text("Ended \(TimeFormat.clock(timer.endDate))")
+                // 履歴は合計の時間(［再開］で同じ長さをもう一度始める)。終わった時刻はカーソルを乗せると出る
+                Text(verbatim: TimeFormat.duration(timer.duration))
                     .font(.system(size: 13, design: .rounded).monospacedDigit())
                     .foregroundStyle(.secondary)
+                    .help(Text("Ended \(TimeFormat.clock(timer.endDate))"))
+                    .accessibilityLabel(Text(verbatim: TimeFormat.spoken(timer.duration)))
             } else {
                 Text(verbatim: TimeFormat.duration(store.remaining(timer)))
                     .font(.system(size: 13, design: .rounded).monospacedDigit())

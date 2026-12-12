@@ -21,7 +21,12 @@ final class DragModel {
     var release: (date: Date, distance: CGFloat, angle: CGFloat)?
 
     var distance: CGFloat { hypot(cursor.x - origin.x, cursor.y - origin.y) }
-    var progress: CGFloat { min(distance / maxDistance, 1) }
+    /// 根元からこの距離より近くで離すと取り消し。時間はこの外から数える(出たところが最短の時間)
+    var cancelDistance: CGFloat { max(20, rootRadius * 3) }
+    var isInCancelZone: Bool { distance < cancelDistance }
+    var progress: CGFloat {
+        min(max(0, distance - cancelDistance) / max(1, maxDistance - cancelDistance), 1)
+    }
     var angle: CGFloat { distance > 1 ? atan2(cursor.y - origin.y, cursor.x - origin.x) : .pi / 2 }
 
     /// ある時刻の形: 根元から先の丸までの距離、向き、根元の膨らみ
@@ -87,6 +92,7 @@ final class DragController {
     private var screenFrame: CGRect = .zero
     private var lastHapticDistance: CGFloat = 0
     private var lastSeconds = TimeMapping.minSeconds
+    private var wasInCancelZone = true
     private var pending: [DispatchWorkItem] = []
 
     init(store: TimerStore) {
@@ -116,6 +122,7 @@ final class DragController {
         model.isVisible = true
         lastHapticDistance = 0
         lastSeconds = TimeMapping.minSeconds
+        wasInCancelZone = true
         panel.orderFrontRegardless()
     }
 
@@ -127,7 +134,7 @@ final class DragController {
     }
 
     func end() {
-        if !isCancelGesture {
+        if !model.isInCancelZone {
             store.start(seconds: model.seconds)
         }
         model.release = (Date(), model.distance, model.angle)
@@ -142,11 +149,6 @@ final class DragController {
         }
     }
 
-    /// 根元の近くまで戻して離したら取り消し。
-    private var isCancelGesture: Bool {
-        model.distance < max(20, model.rootRadius * 3)
-    }
-
     /// 根元に戻って弾みが収まるまでの時間。
     private func settleTime(from distance: CGFloat) -> TimeInterval {
         TimeInterval(min(ReleaseSpring().impactTime + 1.0, 2.2))
@@ -156,7 +158,11 @@ final class DragController {
     /// 振動するのは感圧トラックパッドだけ。
     private func playHaptics(seconds: Int) {
         let performer = NSHapticFeedbackManager.defaultPerformer
-        let crossedMilestone = TimeMapping.milestones.contains { (lastSeconds < $0) != (seconds < $0) }
+        // 取り消しの範囲を出入りしたときも、節目と同じく少し強く知らせる
+        let crossedCancel = model.isInCancelZone != wasInCancelZone
+        wasInCancelZone = model.isInCancelZone
+        let crossedMilestone = crossedCancel
+            || TimeMapping.milestones.contains { (lastSeconds < $0) != (seconds < $0) }
         if !Preferences.shared.hapticsEnabled {
             lastHapticDistance = model.distance
         } else if crossedMilestone {
@@ -225,7 +231,8 @@ struct DragOverlayView: View {
                 )
                 .fill(gradient(distance: shape.distance, angle: shape.angle))
 
-                if model.isDragging, model.distance > 8 {
+                // 取り消しになる所では時間を出さない(離しても始まらないことが分かる)
+                if model.isDragging, !model.isInCancelZone {
                     label
                 }
             }

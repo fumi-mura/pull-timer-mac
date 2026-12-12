@@ -11,23 +11,16 @@ enum Theme {
     static let accent = Color(nsColor: .dynamic(light: 0x7A86C8, dark: 0xA3ADEB))
 }
 
-/// Pull Timer(iOS)から移植したコードが参照する名前。
-enum Palette {
-    static let blobTint = Theme.main
-    static let accent = Theme.accent
-}
-
 enum Fonts {
-    /// メニューバーの残り時間。丸みのある数字で、桁が変わっても幅が揺れない等幅数字。
-    static let menuBar: NSFont = {
-        let size: CGFloat = 13
-        let base = NSFont.monospacedDigitSystemFont(ofSize: size, weight: .medium)
+    /// 丸みのある等幅数字。桁が変わっても幅が揺れない。
+    static func roundedDigits(size: CGFloat, weight: NSFont.Weight) -> NSFont {
+        let base = NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
         if let descriptor = base.fontDescriptor.withDesign(.rounded),
            let font = NSFont(descriptor: descriptor, size: size) {
             return font
         }
         return base
-    }()
+    }
 }
 
 enum TimeFormat {

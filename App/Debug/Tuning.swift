@@ -6,13 +6,23 @@ import SwiftUI
 final class Tuning {
     static let shared = Tuning()
 
-    /// 水玉の大きさ(待機時の直径)
-    var blobBase: CGFloat = 56
-    /// メニューバーの下端から水玉までの隙間
-    var bodyGap: CGFloat = 6
-    /// バネの硬さ。大きいほど機敏に追従する
+    /// メニューバーの丸の直径。カプセルの高さもこれに合わせる
+    var iconDiameter: CGFloat = 14
+    /// メニューバーの残り時間の文字の大きさ
+    var menuBarFontSize: CGFloat = 10.5
+    /// 秒を出すのを 1 時間未満からにするか(オフなら 1 分未満から)
+    var secondsUnderHour = true
+    /// 引っ張った先の丸の大きさ(根元の丸に対する比)
+    var tipRatio: CGFloat = 1
+    /// 首の太さ
+    var neckWidth: CGFloat = 3.5
+    /// くびれのなだらかさ
+    var fillet: CGFloat = 10
+    /// 引っ張る形をアクセント色にするか(オフならメニューバーの文字と同じ色)
+    var useAccentColor = false
+    /// 離したあと戻るバネの硬さ。大きいほど速く戻る
     var stiffness: CGFloat = 260
-    /// 減衰比。小さいほどプルンと大きく揺れる
+    /// 減衰比。小さいほどぷるんと揺れる
     var dampingRatio: CGFloat = 0.5
     /// 距離→時間カーブの指数。大きいほど近くが細かい
     var exponent: Double = 3
@@ -21,10 +31,17 @@ final class Tuning {
     /// 何 pt 引っ張るごとに振動させるか
     var hapticSpacing: CGFloat = 24
 
+    var secondsStyle: MenuBarTime.SecondsStyle { secondsUnderHour ? .underHour : .underMinute }
+
     var summary: String {
         """
-        blobBase: \(Int(blobBase))
-        bodyGap: \(Int(bodyGap))
+        iconDiameter: \(String(format: "%.1f", iconDiameter))
+        menuBarFontSize: \(String(format: "%.1f", menuBarFontSize))
+        secondsUnderHour: \(secondsUnderHour)
+        tipRatio: \(String(format: "%.2f", tipRatio))
+        neckWidth: \(String(format: "%.1f", neckWidth))
+        fillet: \(String(format: "%.1f", fillet))
+        useAccentColor: \(useAccentColor)
         stiffness: \(Int(stiffness))
         dampingRatio: \(String(format: "%.2f", dampingRatio))
         exponent: \(String(format: "%.2f", exponent))
@@ -39,9 +56,14 @@ struct TuningPanelView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            row("水玉の大きさ", value: $tuning.blobBase, range: 24...160, format: "%.0f")
-            row("メニューバーとの隙間", value: $tuning.bodyGap, range: 0...40, format: "%.0f")
-            row("バネの硬さ", value: $tuning.stiffness, range: 40...800, format: "%.0f")
+            row("丸の大きさ", value: $tuning.iconDiameter, range: 10...20, format: "%.1f")
+            row("数字の大きさ", value: $tuning.menuBarFontSize, range: 8...14, format: "%.1f")
+            Toggle("1時間未満で秒を出す", isOn: $tuning.secondsUnderHour)
+            row("先の丸の大きさ", value: $tuning.tipRatio, range: 0.4...2, format: "%.2f")
+            row("首の太さ", value: $tuning.neckWidth, range: 1...10, format: "%.1f")
+            row("くびれのなだらかさ", value: $tuning.fillet, range: 2...30, format: "%.1f")
+            Toggle("アクセント色で引っ張る", isOn: $tuning.useAccentColor)
+            row("戻るバネの硬さ", value: $tuning.stiffness, range: 40...800, format: "%.0f")
             row("揺れの収まり", value: $tuning.dampingRatio, range: 0.1...1.2, format: "%.2f")
             row("カーブの指数", value: Binding(
                 get: { CGFloat(tuning.exponent) },
@@ -54,6 +76,7 @@ struct TuningPanelView: View {
                 NSPasteboard.general.setString(tuning.summary, forType: .string)
             }
         }
+        .font(.system(size: 13, design: .rounded))
         .padding(20)
         .frame(width: 340)
     }
@@ -69,6 +92,5 @@ struct TuningPanelView: View {
             }
             Slider(value: value, in: range)
         }
-        .font(.system(size: 13, design: .rounded))
     }
 }

@@ -4,28 +4,51 @@ import SwiftUI
 /// 引っ張っている間の状態。座標はオーバーレイ(画面全体、左上原点)のもの。
 @Observable
 final class DragModel {
-    /// 水玉本体の中心
+    /// 根元の丸の中心(メニューバーのアイコンの位置)
     var origin: CGPoint = .zero
     var cursor: CGPoint = .zero
     var canvas: CGSize = .zero
+    var rootRadius: CGFloat = 7
+    var color: Color = .primary
     /// 12 時間になる距離。真下に引っ張ったとき画面下端の少し上に来るよう画面ごとに決める
     var maxDistance: CGFloat = 600
     var isDragging = false
     var isVisible = false
     var seconds = TimeMapping.minSeconds
-    var release: PullRelease?
-    var session = UUID()
+    /// 離した時刻と、そのときの距離・向き。ここからバネで根元に戻る
+    var release: (date: Date, distance: CGFloat, angle: CGFloat)?
 
     var distance: CGFloat { hypot(cursor.x - origin.x, cursor.y - origin.y) }
     var progress: CGFloat { min(distance / maxDistance, 1) }
     var angle: CGFloat { distance > 1 ? atan2(cursor.y - origin.y, cursor.x - origin.x) : .pi / 2 }
-    /// JellyShape の伸び。小玉の中心がカーソルに来るよう、BlobMetrics.reach の逆関数で求める
-    var stretch: CGFloat { isDragging ? pow(progress, 1 / 0.8) : 0 }
+
+    /// ある時刻の形: 根元から先の丸までの距離、向き、根元の膨らみ
+    func shape(at date: Date) -> (distance: CGFloat, angle: CGFloat, rootScale: CGFloat) {
+        if isDragging { return (distance, angle, 1) }
+        guard let release else { return (0, angle, 1) }
+        let t = CGFloat(date.timeIntervalSince(release.date))
+        let tuning = Tuning.shared
+        let omega = sqrt(max(tuning.stiffness, 1))
+        let zeta = tuning.dampingRatio
+        // 初速 0 のバネ。行き過ぎた分(マイナス)は根元がぷるんと膨らむのに使う
+        let x: CGFloat
+        if zeta < 1 {
+            let omegaD = omega * sqrt(1 - zeta * zeta)
+            x = exp(-zeta * omega * t) * (cos(omegaD * t) + zeta / sqrt(1 - zeta * zeta) * sin(omegaD * t))
+        } else {
+            x = (1 + omega * t) * exp(-omega * t)
+        }
+        let strength = min(1, release.distance / 120)
+        let rootScale = 1 + min(0.3, max(0, -x) * 1.4 * strength)
+        return (max(0, x) * release.distance, release.angle, rootScale)
+    }
 }
 
-/// 画面全体を覆う透明なパネルに、引っ張られる水玉と時間を描く。
+/// 画面全体を覆う透明なパネルに、引っ張られる丸と時間を描く。
 final class DragController {
     let model = DragModel()
+    /// 形が根元に戻りきったとき。メニューバーの本物のアイコンを戻すのに使う
+    var onSettled: (() -> Void)?
     private let store: TimerStore
     private var panel: NSPanel?
     private var screenFrame: CGRect = .zero
@@ -37,22 +60,24 @@ final class DragController {
         self.store = store
     }
 
-    func begin(anchor: NSRect, screen: NSScreen) {
+    /// - Parameters:
+    ///   - root: 根元の丸の中心(画面座標)
+    ///   - radius: 根元の丸の半径(メニューバーの丸と同じ)
+    func begin(root: NSPoint, radius: CGFloat, color: NSColor, screen: NSScreen) {
         pending.forEach { $0.cancel() }
         pending = []
-        let tuning = Tuning.shared
         screenFrame = screen.frame
         let panel = self.panel ?? makePanel()
         panel.setFrame(screen.frame, display: true)
 
-        let originOnScreen = CGPoint(x: anchor.midX, y: anchor.minY - tuning.bodyGap - tuning.blobBase / 2)
         model.canvas = screen.frame.size
-        model.origin = toCanvas(originOnScreen)
+        model.origin = toCanvas(root)
         model.cursor = model.origin
-        model.maxDistance = max(120, originOnScreen.y - screen.frame.minY - tuning.bottomMargin)
+        model.rootRadius = radius
+        model.color = Color(nsColor: color)
+        model.maxDistance = max(120, root.y - screen.frame.minY - Tuning.shared.bottomMargin)
         model.seconds = TimeMapping.minSeconds
         model.release = nil
-        model.session = UUID()
         model.isDragging = true
         model.isVisible = true
         lastHapticDistance = 0
@@ -71,21 +96,30 @@ final class DragController {
         if !isCancelGesture {
             store.start(seconds: model.seconds)
         }
-        model.release = PullRelease(date: Date(), progress: model.stretch, angle: model.angle)
+        model.release = (Date(), model.distance, model.angle)
         model.isDragging = false
-        // ぷるんと戻ってから消す
-        schedule(after: 0.9) { [weak self] in
-            withAnimation(.easeOut(duration: 0.35)) { self?.model.isVisible = false }
-        }
-        schedule(after: 1.3) { [weak self] in
-            self?.panel?.orderOut(nil)
+        // 根元に戻ってぷるんと収まったら、本物のアイコンに入れ替える
+        let settle = settleTime(from: model.distance)
+        schedule(after: settle) { [weak self] in
+            guard let self else { return }
+            self.model.isVisible = false
+            self.panel?.orderOut(nil)
+            self.onSettled?()
         }
     }
 
-    /// アイコンの近くまで戻して離したら取り消し。
+    /// 根元の近くまで戻して離したら取り消し。
     private var isCancelGesture: Bool {
-        let base = Tuning.shared.blobBase
-        return model.distance < base * 0.6 || model.cursor.y < model.origin.y - base * 0.3
+        model.distance < max(20, model.rootRadius * 3)
+    }
+
+    /// 揺れが見えなくなるまでの時間(振幅が 1pt を切るまで、0.25〜1.2 秒)。
+    private func settleTime(from distance: CGFloat) -> TimeInterval {
+        let tuning = Tuning.shared
+        let omega = sqrt(max(tuning.stiffness, 1))
+        let decay = max(min(tuning.dampingRatio, 1), 0.05) * omega
+        let t = log(max(distance, 2)) / decay
+        return TimeInterval(min(max(t, 0.25), 1.2))
     }
 
     /// 一定の距離ごとに軽く、1 分・10 分・1 時間の節目では少し強く振動させる。
@@ -123,6 +157,7 @@ final class DragController {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
+        // メニューバーより上に描いて、アイコンそのものが伸びて見えるようにする
         panel.level = .popUpMenu
         panel.ignoresMouseEvents = true
         panel.isReleasedWhenClosed = false
@@ -141,22 +176,25 @@ struct DragOverlayView: View {
     let model: DragModel
 
     var body: some View {
-        ZStack {
-            JellyBlobView(
-                pullProgress: model.stretch,
-                pullAngle: model.angle,
-                isDragging: model.isDragging,
-                isRunning: false,
-                release: model.release,
-                maxStretch: model.maxDistance
-            )
-            .id(model.session)
-            .position(model.origin)
+        TimelineView(.animation(paused: !model.isVisible)) { context in
+            let shape = model.shape(at: context.date)
+            let tuning = Tuning.shared
+            ZStack(alignment: .topLeading) {
+                PullShape(
+                    origin: model.origin,
+                    angle: shape.angle,
+                    distance: shape.distance,
+                    rootRadius: model.rootRadius,
+                    tipRadius: model.rootRadius * tuning.tipRatio,
+                    neckWidth: tuning.neckWidth,
+                    fillet: tuning.fillet,
+                    rootScale: shape.rootScale
+                )
+                .fill(model.color)
 
-            if model.isDragging, model.distance > 8 {
-                TimeLabel(seconds: model.seconds)
-                    .fixedSize()
-                    .position(labelPosition)
+                if model.isDragging, model.distance > 8 {
+                    label
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -164,11 +202,17 @@ struct DragOverlayView: View {
         .allowsHitTesting(false)
     }
 
-    /// カーソルの右に置く。画面の右端に近いときは左に置く。
-    private var labelPosition: CGPoint {
-        let offset: CGFloat = 90
-        let fitsRight = model.cursor.x + offset + 80 < model.canvas.width
-        return CGPoint(x: model.cursor.x + (fitsRight ? offset : -offset), y: model.cursor.y)
+    /// 合計時間と終了時刻。カーソルの右に置き、画面の右端に近いときは左に置く。
+    private var label: some View {
+        let gap = model.rootRadius * Tuning.shared.tipRatio + 14
+        let width: CGFloat = 160
+        let fitsRight = model.cursor.x + gap + width < model.canvas.width
+        return TimeLabel(seconds: model.seconds)
+            .frame(width: width, alignment: fitsRight ? .leading : .trailing)
+            .position(
+                x: model.cursor.x + (fitsRight ? gap + width / 2 : -(gap + width / 2)),
+                y: model.cursor.y
+            )
     }
 }
 

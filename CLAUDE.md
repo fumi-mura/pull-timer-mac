@@ -13,7 +13,8 @@
 ## フォルダ
 
 - `App/`: Mac版のコード
-- `Ported/`: Pull Timer(iOS)からコピーした水玉の形(`JellyBlobView`)とバネの動き(`BlobDynamics`)。Mac向けの変更は最小限にし、変えた所にはコメントを残す。
+- `App/Drag/PullShape.swift`: 引っ張ったときの形(根元の丸・くびれ・首・先の丸)。Mac版はiOS版のゼリーではなく、まん丸を基本にする。
+- `App/StatusBar/StatusIcon.swift`: メニューバーの丸と、動いている間の残り時間のカプセル。
 - `App/Debug/Tuning.swift`: 試作用の調整値と調整パネル。手触りが決まったら固定値にする。
 
 ## デザインのルール

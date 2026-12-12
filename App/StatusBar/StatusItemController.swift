@@ -2,13 +2,16 @@ import AppKit
 import SwiftUI
 import os
 
-/// メニューバーの水玉アイコン。
-/// 押したまま引っ張るとタイマーを設定、クリックで調整パネル、右クリックでメニュー。
+/// メニューバーの丸。
+/// 押したまま引っ張るとタイマーを設定、クリックか右クリックでメニュー(キャンセル・調整パネル・終了)。
 final class StatusItemController: NSObject {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let store: TimerStore
     private let drag: DragController
+    private let tuning = Tuning.shared
     private var tuningWindow: NSWindow?
+    /// 今メニューバーに出しているもの(nil なら待機中のまん丸)
+    private var running: StatusIcon.Running?
 
     private var mouseDownLocation: NSPoint = .zero
     private var isDragging = false
@@ -20,31 +23,65 @@ final class StatusItemController: NSObject {
         self.drag = DragController(store: store)
         super.init()
         if let button = statusItem.button {
-            button.image = StatusIcon.image
-            button.imagePosition = .imageLeading
+            button.imagePosition = .imageOnly
+            button.title = ""
             let catcher = MouseCatcherView(frame: button.bounds)
             catcher.autoresizingMask = [.width, .height]
             catcher.delegate = self
             button.addSubview(catcher)
         }
+        drag.onSettled = { [weak self] in self?.showButton() }
         store.onChange = { [weak self] in self?.refresh() }
         refresh()
+        observeTuning()
     }
 
     private func refresh() {
         guard let button = statusItem.button else { return }
-        guard let timer = store.soonest else {
-            button.attributedTitle = NSAttributedString(string: "")
-            button.alphaValue = 1
+        let diameter = tuning.iconDiameter
+        let sorted = store.timers.sorted { $0.endDate < $1.endDate }
+        guard let first = sorted.first else {
+            if running != nil || button.image == nil {
+                running = nil
+                button.image = StatusIcon.idle(diameter: diameter)
+            }
+            button.setAccessibilityLabel("Pull Timer")
+            button.toolTip = nil
             return
         }
-        let remaining = store.remaining(timer)
-        var text = " " + TimeFormat.duration(remaining)
-        if store.timers.count > 1 { text += " +\(store.timers.count - 1)" }
-        button.attributedTitle = NSAttributedString(string: text, attributes: [.font: Fonts.menuBar])
-        // 残りが減るほど薄くする(100% → 45%)
-        let ratio = timer.duration > 0 ? Double(remaining) / Double(timer.duration) : 0
-        button.alphaValue = 0.45 + 0.55 * ratio
+        let remaining = store.remaining(first)
+        let next = StatusIcon.Running(
+            text: MenuBarTime.text(remaining, style: tuning.secondsStyle),
+            remainingRatio: first.duration > 0 ? CGFloat(remaining) / CGFloat(first.duration) : 0,
+            others: sorted.count - 1
+        )
+        // 見た目が変わらないときは描き直さない(割合は 1/200 単位で丸める)
+        let rounded = { (r: StatusIcon.Running) in
+            StatusIcon.Running(text: r.text, remainingRatio: (r.remainingRatio * 200).rounded() / 200, others: r.others)
+        }
+        if let running, rounded(running) == rounded(next), button.image != nil { return }
+        running = next
+        button.image = StatusIcon.running(next, diameter: diameter, fontSize: tuning.menuBarFontSize)
+        let names = sorted.map { "\($0.name) \(TimeFormat.duration(store.remaining($0)))" }
+        button.setAccessibilityLabel(names.joined(separator: ", "))
+        button.toolTip = names.joined(separator: "\n")
+    }
+
+    /// 調整パネルで大きさや表示の仕方を変えたら、すぐに描き直す。
+    private func observeTuning() {
+        withObservationTracking {
+            _ = tuning.iconDiameter
+            _ = tuning.menuBarFontSize
+            _ = tuning.secondsUnderHour
+        } onChange: { [weak self] in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.running = nil
+                self.statusItem.button?.image = nil
+                self.refresh()
+                self.observeTuning()
+            }
+        }
     }
 
     /// アイコンの画面上の位置と、それがある画面。
@@ -64,18 +101,33 @@ final class StatusItemController: NSObject {
             Log.drag.error("anchor: no screen for \(rect.debugDescription, privacy: .public)")
             return nil
         }
-        if window.screen == nil {
-            Log.drag.debug("anchor: window.screen is nil, using \(screen.frame.debugDescription, privacy: .public)")
-        }
         return (rect, screen)
     }
 
-    private func toggleTuningPanel() {
-        if let window = tuningWindow, window.isVisible {
-            window.orderOut(nil)
-        } else {
-            showTuningPanel()
+    /// 引っ張り始める丸の中心(画面座標)。待機中はまん丸の中心、動いている間はカプセルの左端の半円の中心。
+    private func rootCenter(in rect: NSRect) -> NSPoint {
+        let diameter = tuning.iconDiameter
+        guard running != nil, let image = statusItem.button?.image else {
+            return NSPoint(x: rect.midX, y: rect.midY)
         }
+        return NSPoint(x: rect.midX - image.size.width / 2 + diameter / 2, y: rect.midY)
+    }
+
+    /// メニューバーの文字と同じ色。引っ張る形をアイコンと同じ色にするのに使う。
+    private var menuBarForeground: NSColor {
+        var color = NSColor.black
+        statusItem.button?.effectiveAppearance.performAsCurrentDrawingAppearance {
+            color = NSColor.labelColor.usingColorSpace(.sRGB) ?? .black
+        }
+        return color
+    }
+
+    private func hideButton() {
+        statusItem.button?.alphaValue = 0
+    }
+
+    private func showButton() {
+        statusItem.button?.alphaValue = 1
     }
 
     @objc private func showTuningPanel() {
@@ -94,7 +146,6 @@ final class StatusItemController: NSObject {
     }
 
     private func showMenu() {
-        guard let button = statusItem.button else { return }
         let menu = NSMenu()
         for timer in store.timers.sorted(by: { $0.endDate < $1.endDate }) {
             let title = "\(timer.name)  \(TimeFormat.duration(store.remaining(timer)))  をキャンセル"
@@ -104,13 +155,16 @@ final class StatusItemController: NSObject {
             menu.addItem(item)
         }
         if !store.timers.isEmpty { menu.addItem(.separator()) }
-        let tuning = NSMenuItem(title: "調整パネル", action: #selector(showTuningPanel), keyEquivalent: "")
-        tuning.target = self
-        menu.addItem(tuning)
+        let tuningItem = NSMenuItem(title: "調整パネル…", action: #selector(showTuningPanel), keyEquivalent: "")
+        tuningItem.target = self
+        menu.addItem(tuningItem)
         let quit = NSMenuItem(title: "終了", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quit.target = NSApp
         menu.addItem(quit)
-        _ = menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 4), in: button)
+        // ステータス項目の標準の出し方(アイコンの真下に出る)
+        statusItem.menu = menu
+        statusItem.button?.performClick(nil)
+        statusItem.menu = nil
     }
 
     @objc private func cancelTimer(_ sender: NSMenuItem) {
@@ -174,7 +228,15 @@ extension StatusItemController: MouseCatcherDelegate {
            let anchor {
             isDragging = true
             Log.drag.debug("begin drag at \(anchor.rect.debugDescription, privacy: .public) on \(anchor.screen.frame.debugDescription, privacy: .public)")
-            drag.begin(anchor: anchor.rect, screen: anchor.screen)
+            let color = tuning.useAccentColor ? NSColor(Theme.accent) : menuBarForeground
+            drag.begin(
+                root: rootCenter(in: anchor.rect),
+                radius: tuning.iconDiameter / 2,
+                color: color,
+                screen: anchor.screen
+            )
+            // 待機中はまん丸そのものを引っ張るので、本物のアイコンは隠して描いた丸に任せる
+            if running == nil { hideButton() }
         }
         if isDragging { drag.update(mouse: location) }
     }
@@ -192,7 +254,7 @@ extension StatusItemController: MouseCatcherDelegate {
             drag.end()
         } else {
             Log.drag.debug("click (moved less than 4pt)")
-            toggleTuningPanel()
+            showMenu()
         }
     }
 }
@@ -215,17 +277,4 @@ final class MouseCatcherView: NSView {
     override func mouseDragged(with event: NSEvent) { delegate?.catcherMouseDragged(event) }
     override func mouseUp(with event: NSEvent) { delegate?.catcherMouseUp(event) }
     override func rightMouseDown(with event: NSEvent) { delegate?.catcherRightMouseDown(event) }
-}
-
-/// メニューバーの水玉。システムがライト・ダークに合わせて色を付けるテンプレート画像。
-enum StatusIcon {
-    static let image: NSImage = {
-        let image = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { rect in
-            NSColor.black.setFill()
-            NSBezierPath(ovalIn: rect.insetBy(dx: 2.5, dy: 2.5)).fill()
-            return true
-        }
-        image.isTemplate = true
-        return image
-    }()
 }

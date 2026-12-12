@@ -22,7 +22,6 @@ targets:
     platform: macOS
     sources:
       - path: App
-      - path: Ported
     info:
       path: App/Info.plist
       properties:
@@ -47,6 +46,8 @@ targets:
     sources:
       - path: Tests
       - path: App/Timer/TimeMapping.swift
+      - path: App/Timer/MenuBarTime.swift
+      - path: App/Drag/PullShape.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.fumi.pulltimer.mac.tests

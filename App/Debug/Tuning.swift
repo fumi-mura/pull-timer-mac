@@ -40,9 +40,9 @@ final class Tuning {
     /// 水面のきらめき(白い細い線)の濃さ。0 でなし
     var surfaceShine: CGFloat = 0.3
     /// 白い数字の下に敷く影の濃さ。淡い水の上で数字を読めるようにする
-    var textShadow: CGFloat = 1
+    var textShadow: CGFloat = 0.5
     /// 数字の影の太さ(ぼかしの広がり)。小さいほどパキッとする
-    var textShadowBlur: CGFloat = 0.6
+    var textShadowBlur: CGFloat = 0.2
     /// 水面の揺れの大きさ(1 が標準)
     var waveStrength: CGFloat = 1
     /// 始めたとき・残り 1 分で水面を揺らすか(システムの「視差効果を減らす」がオンなら揺らさない)

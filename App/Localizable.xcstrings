@@ -12,6 +12,28 @@
         }
       }
     },
+    "%@ ended" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@が終了"
+          }
+        }
+      }
+    },
+    "%@ ended. Break in %lld seconds." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@が終了しました。%2$lld秒後に休憩が始まります。"
+          }
+        }
+      }
+    },
     "%@ started, %@" : {
       "comment" : "VoiceOver announcement: timer name, duration",
       "extractionState" : "manual",
@@ -32,6 +54,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@、残り%2$@"
+          }
+        }
+      }
+    },
+    "+5 min" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "＋5分"
           }
         }
       }
@@ -88,6 +121,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "休憩の長さ"
+          }
+        }
+      }
+    },
+    "Break in %lld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "休憩まで %lld"
           }
         }
       }
@@ -356,6 +400,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1時間未満で秒を表示"
+          }
+        }
+      }
+    },
+    "Skip Break" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "休憩しない"
           }
         }
       }

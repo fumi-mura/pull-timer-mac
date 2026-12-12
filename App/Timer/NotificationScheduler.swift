@@ -11,8 +11,18 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
 
     private var center: UNUserNotificationCenter { .current() }
 
+    /// 通知の［＋5分］が押されたとき(タイマーの ID)
+    var onExtend: ((UUID) -> Void)?
+
+    static let categoryID = "timer"
+    static let extendActionID = "extend"
+
     func activate() {
         center.delegate = self
+        let extend = UNNotificationAction(identifier: Self.extendActionID, title: String(localized: "+5 min"), options: [])
+        center.setNotificationCategories([
+            UNNotificationCategory(identifier: Self.categoryID, actions: [extend], intentIdentifiers: [], options: []),
+        ])
         center.requestAuthorization(options: [.alert, .sound]) { granted, error in
             Log.notify.debug("authorization granted: \(granted, privacy: .public) error: \(String(describing: error), privacy: .public)")
             self.refreshStatus()
@@ -51,6 +61,7 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
         // 終わったことは分かりきっているので、設定した長さだけを出す(25分 / 1時間30分 / 45秒)
         content.body = TimeFormat.spoken(timer.duration)
         content.sound = .default
+        content.categoryIdentifier = Self.categoryID
         // 集中モード中でも届ける。正式には Time Sensitive の権限が必要(試作では未設定)。
         content.interruptionLevel = .timeSensitive
         let trigger = UNTimeIntervalNotificationTrigger(
@@ -78,5 +89,12 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
     ) async -> UNNotificationPresentationOptions {
         Log.notify.debug("will present \(notification.request.content.title, privacy: .public)")
         return [.banner, .sound, .list]
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        guard response.actionIdentifier == Self.extendActionID,
+              let id = UUID(uuidString: response.notification.request.identifier) else { return }
+        Log.notify.debug("extend from notification")
+        await MainActor.run { self.onExtend?(id) }
     }
 }

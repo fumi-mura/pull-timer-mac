@@ -55,7 +55,14 @@ final class StatusItemController: NSObject {
             }
         }
         drag.onSettled = { [weak self] in self?.showButton() }
-        store.onFinish = { [weak self] _ in self?.startFinish() }
+        store.onFinish = { [weak self] timer in
+            self?.startFinish()
+            self?.scheduleFinishPrompt(for: timer)
+        }
+        NotificationScheduler.shared.onExtend = { [weak self] id in
+            self?.finishPrompt.dismiss(for: id)
+            self?.store.extend(id: id)
+        }
         store.onChange = { [weak self] in
             self?.refresh()
             self?.syncMenu()
@@ -151,6 +158,35 @@ final class StatusItemController: NSObject {
     }
 
     /// タイマーが終わったら、カプセルが丸くなって弾ける(ほかが残っていれば、しずくだけ散る)。
+    /// 終わったあとの小さなパネル(休憩までのカウントダウンと［＋5分］)
+    private let finishPrompt = FinishPromptController()
+
+    /// 弾ける演出が済んだころにパネルを出す
+    private func scheduleFinishPrompt(for timer: RunningTimer) {
+        let delay = reduceMotion ? 0.2 : StatusIcon.finishDuration * 0.8
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            self?.showFinishPrompt(for: timer)
+        }
+    }
+
+    private func showFinishPrompt(for timer: RunningTimer) {
+        let breakPending = preferences.breakEnabled && !timer.isBreak
+        guard let anchor else {
+            if breakPending { store.startBreak(after: timer) }
+            return
+        }
+        finishPrompt.show(
+            for: timer,
+            breakPending: breakPending,
+            actions: FinishPromptController.Actions(
+                extend: { [weak self] timer in self?.store.extend(timer) },
+                startBreak: { [weak self] timer in self?.store.startBreak(after: timer) }
+            ),
+            below: anchor.rect,
+            on: anchor.screen
+        )
+    }
+
     private func startFinish() {
         guard !reduceMotion, !isIconHidden else { return }
         let width = statusItem.button?.image?.size.width ?? tuning.iconDiameter
@@ -386,6 +422,8 @@ extension StatusItemController: MouseCatcherDelegate {
         // メニューが開いていれば、外を押したときと同じく閉じる(パネル側で閉じた直後なら、それを覚えておく)
         clickClosedMenu = menuPanel.isShown || Date().timeIntervalSince(menuPanel.closedAt) < 0.2
         menuPanel.close()
+        // 終わったあとのパネルが出ていたら、選ばれなかったものとして決めて閉じる
+        finishPrompt.commitDefault()
         if event.modifierFlags.contains(.control) {
             showMenu()
             return
@@ -410,6 +448,7 @@ extension StatusItemController: MouseCatcherDelegate {
     func catcherRightMouseDown(_ event: NSEvent) {
         let wasOpen = menuPanel.isShown || Date().timeIntervalSince(menuPanel.closedAt) < 0.2
         menuPanel.close()
+        finishPrompt.commitDefault()
         if !wasOpen { showMenu() }
     }
 

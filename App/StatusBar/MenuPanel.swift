@@ -41,37 +41,7 @@ final class MenuPanelController {
 
         let hosting = NSHostingView(rootView: view)
         hosting.sizingOptions = []
-        let effect = NSVisualEffectView()
-        effect.material = .menu
-        effect.blendingMode = .behindWindow
-        effect.state = .active
-        effect.wantsLayer = true
-        effect.layer?.cornerRadius = 10
-        effect.layer?.masksToBounds = true
-        hosting.translatesAutoresizingMaskIntoConstraints = false
-        effect.addSubview(hosting)
-        NSLayoutConstraint.activate([
-            hosting.leadingAnchor.constraint(equalTo: effect.leadingAnchor),
-            hosting.trailingAnchor.constraint(equalTo: effect.trailingAnchor),
-            hosting.topAnchor.constraint(equalTo: effect.topAnchor),
-            hosting.bottomAnchor.constraint(equalTo: effect.bottomAnchor),
-        ])
-
-        let panel = KeyPanel(
-            contentRect: .zero,
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-        panel.isFloatingPanel = true
-        panel.level = .popUpMenu
-        panel.backgroundColor = .clear
-        panel.isOpaque = false
-        panel.hasShadow = true
-        panel.hidesOnDeactivate = false
-        panel.isReleasedWhenClosed = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-        panel.contentView = effect
+        let panel = MenuChrome.makePanel(content: hosting)
 
         self.panel = panel
         self.hosting = hosting
@@ -86,24 +56,7 @@ final class MenuPanelController {
     func fit() {
         guard let panel, let hosting else { return }
         // sizingOptions を空にしているので fittingSize は 0 になる。SwiftUI に必要な大きさを直接たずねる
-        let measured = NSHostingController(rootView: hosting.rootView)
-            .sizeThatFits(in: NSSize(width: MenuPanelView.width, height: 2000))
-        let size = NSSize(width: ceil(measured.width), height: ceil(measured.height))
-        guard size.width > 0, size.height > 0 else {
-            Log.app.error("menu panel: empty size \(size.debugDescription, privacy: .public)")
-            return
-        }
-        Log.app.debug("menu panel: \(size.debugDescription, privacy: .public)")
-        var frame = NSRect(
-            x: anchorTop.x - size.width / 2,
-            y: anchorTop.y - size.height,
-            width: size.width,
-            height: size.height
-        )
-        if let visible = screen?.visibleFrame {
-            frame.origin.x = min(max(frame.origin.x, visible.minX + 4), visible.maxX - frame.width - 4)
-        }
-        panel.setFrame(frame, display: true)
+        MenuChrome.fit(panel, rootView: hosting.rootView, width: MenuPanelView.width, anchorTop: anchorTop, screen: screen)
     }
 
     func close() {
@@ -143,9 +96,63 @@ final class MenuPanelController {
 }
 
 /// 前面に出なくてもキー入力を受け取れるパネル
-private final class KeyPanel: NSPanel {
+final class KeyPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+}
+
+/// メニューと同じ見た目のパネル(すりガラスの角丸)。メニューと、終わったときの小さなパネルで使う
+enum MenuChrome {
+    static func makePanel(content: NSView) -> KeyPanel {
+        let effect = NSVisualEffectView()
+        effect.material = .menu
+        effect.blendingMode = .behindWindow
+        effect.state = .active
+        effect.wantsLayer = true
+        effect.layer?.cornerRadius = 10
+        effect.layer?.masksToBounds = true
+        content.translatesAutoresizingMaskIntoConstraints = false
+        effect.addSubview(content)
+        NSLayoutConstraint.activate([
+            content.leadingAnchor.constraint(equalTo: effect.leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: effect.trailingAnchor),
+            content.topAnchor.constraint(equalTo: effect.topAnchor),
+            content.bottomAnchor.constraint(equalTo: effect.bottomAnchor),
+        ])
+        let panel = KeyPanel(
+            contentRect: .zero,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isFloatingPanel = true
+        panel.level = .popUpMenu
+        panel.backgroundColor = .clear
+        panel.isOpaque = false
+        panel.hasShadow = true
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        panel.contentView = effect
+        return panel
+    }
+
+    /// 中身に合わせた大きさで、上端の中央を anchorTop にそろえて置く(画面からはみ出さない)。
+    /// NSHostingView の sizingOptions を空にしているので fittingSize は 0 になる。SwiftUI に大きさを直接たずねる
+    static func fit<V: View>(_ panel: NSPanel, rootView: V, width: CGFloat, anchorTop: NSPoint, screen: NSScreen?) {
+        let measured = NSHostingController(rootView: rootView)
+            .sizeThatFits(in: NSSize(width: width, height: 2000))
+        let size = NSSize(width: ceil(measured.width), height: ceil(measured.height))
+        guard size.width > 0, size.height > 0 else {
+            Log.app.error("panel: empty size \(size.debugDescription, privacy: .public)")
+            return
+        }
+        var frame = NSRect(x: anchorTop.x - size.width / 2, y: anchorTop.y - size.height, width: size.width, height: size.height)
+        if let visible = screen?.visibleFrame {
+            frame.origin.x = min(max(frame.origin.x, visible.minX + 4), visible.maxX - frame.width - 4)
+        }
+        panel.setFrame(frame, display: true)
+    }
 }
 
 /// パネルの中身。見出しや区切り線は付けず、余白でまとまりを分ける。
@@ -155,6 +162,7 @@ struct MenuPanelView: View {
     var actions: MenuPanelController.Actions
 
     @State private var editingID: UUID?
+    @State private var hoveredNameID: UUID?
     @State private var draft = ""
     @FocusState private var nameFocused: Bool
 
@@ -222,14 +230,26 @@ struct MenuPanelView: View {
                 Button {
                     beginRename(timer)
                 } label: {
-                    Text(verbatim: timer.name)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .foregroundStyle(finished ? .secondary : .primary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
+                    // 名前を変えられることが分かるよう、カーソルが乗ると鉛筆を出し、カーソルを文字入力の形にする
+                    HStack(spacing: 4) {
+                        Text(verbatim: timer.name)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .foregroundStyle(finished ? .secondary : .primary)
+                        Image(systemName: "pencil")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .opacity(hoveredNameID == timer.id ? 1 : 0)
+                            .accessibilityHidden(true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .onHover { inside in
+                    hoveredNameID = inside ? timer.id : (hoveredNameID == timer.id ? nil : hoveredNameID)
+                    if inside { NSCursor.iBeam.push() } else { NSCursor.pop() }
+                }
                 .help(Text("Rename Timer"))
                 .accessibilityLabel(Text(verbatim: timer.name))
                 .accessibilityHint(Text("Rename Timer"))
@@ -271,7 +291,7 @@ struct MenuPanelView: View {
 }
 
 /// メニューの項目のように、カーソルが乗ると背景がうっすら付くボタン
-private struct HoverButton<Label: View>: View {
+struct HoverButton<Label: View>: View {
     var action: () -> Void
     @ViewBuilder var label: () -> Label
     @State private var hovering = false

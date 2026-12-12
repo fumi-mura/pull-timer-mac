@@ -11,6 +11,8 @@ struct RunningTimer: Identifiable, Equatable, Codable {
     var isBreak = false
     /// あとから付けた名前。なければ「タイマー1」など
     var customName: String?
+    /// 休憩なら、その前に終わったタイマー。そのタイマーを延長したら休憩は取り消す
+    var followsID: UUID?
 
     var defaultName: String {
         isBreak ? String(localized: "Break") : String(localized: "Timer \(number)")
@@ -18,12 +20,13 @@ struct RunningTimer: Identifiable, Equatable, Codable {
 
     var name: String { customName ?? defaultName }
 
-    init(number: Int, duration: Int, endDate: Date, isBreak: Bool = false, customName: String? = nil) {
+    init(number: Int, duration: Int, endDate: Date, isBreak: Bool = false, customName: String? = nil, followsID: UUID? = nil) {
         self.number = number
         self.duration = duration
         self.endDate = endDate
         self.isBreak = isBreak
         self.customName = customName
+        self.followsID = followsID
     }
 
     // isBreak を持たない古い保存データも読めるようにする
@@ -35,6 +38,7 @@ struct RunningTimer: Identifiable, Equatable, Codable {
         endDate = try c.decode(Date.self, forKey: .endDate)
         isBreak = try c.decodeIfPresent(Bool.self, forKey: .isBreak) ?? false
         customName = try c.decodeIfPresent(String.self, forKey: .customName)
+        followsID = try c.decodeIfPresent(UUID.self, forKey: .followsID)
     }
 }
 
@@ -46,6 +50,8 @@ final class TimerStore {
     private(set) var timers: [RunningTimer] = []
     /// 終わったタイマー。endDate が終わった時刻
     private(set) var finished: [RunningTimer] = []
+    /// 最近終わったタイマー(休憩も含む)。通知の［＋5分］で延長するときに探す
+    @ObservationIgnored private var recentlyEnded: [RunningTimer] = []
     private(set) var now = Date()
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -93,6 +99,37 @@ final class TimerStore {
         }
         save()
         onChange?()
+    }
+
+    /// 終わったタイマーを延長する(休憩も延長できる)。続いて始まった休憩があれば取り消す
+    func extend(_ timer: RunningTimer, by seconds: Int = 300) {
+        finished.removeAll { $0.id == timer.id }
+        for running in timers where running.followsID == timer.id {
+            timers.removeAll { $0.id == running.id }
+            NotificationScheduler.shared.cancel(running.id)
+        }
+        let used = Set(timers.filter { !$0.isBreak }.map(\.number))
+        let extended = RunningTimer(
+            number: timer.isBreak ? 0 : (used.contains(timer.number) ? nextNumber() : timer.number),
+            duration: seconds,
+            endDate: Date().addingTimeInterval(TimeInterval(seconds)),
+            isBreak: timer.isBreak,
+            customName: timer.customName,
+            followsID: timer.followsID
+        )
+        add(extended)
+    }
+
+    /// 通知の［＋5分］から。終わったタイマーを ID で探して延長する
+    func extend(id: UUID, by seconds: Int = 300) {
+        guard let timer = finished.first(where: { $0.id == id }) ?? recentlyEnded.first(where: { $0.id == id }) else { return }
+        extend(timer, by: seconds)
+    }
+
+    /// 終わったタイマーに続けて休憩を始める(休憩前のカウントダウンが終わったとき)
+    func startBreak(after timer: RunningTimer) {
+        guard let next = breakTimer(after: timer), next.endDate > Date() else { return }
+        add(next)
     }
 
     /// 終わったタイマーを、同じ長さと名前でもう一度始める
@@ -214,9 +251,9 @@ final class TimerStore {
         if !ended.isEmpty {
             timers.removeAll { $0.endDate <= now }
             finished.append(contentsOf: ended.filter { !$0.isBreak })
+            recentlyEnded = Array((recentlyEnded + ended).suffix(20))
             save()
-            // 休憩を先に足しておくと、弾けたあとに休憩のカプセルが戻ってくる
-            ended.compactMap { breakTimer(after: $0) }.forEach(add)
+            // 休憩は、終わったあとのカウントダウン(FinishPrompt)が済んでから startBreak で始める
             ended.forEach { onFinish?($0) }
             updateSleepPrevention()
         }
@@ -236,7 +273,8 @@ final class TimerStore {
             number: 0,
             duration: seconds,
             endDate: timer.endDate.addingTimeInterval(TimeInterval(seconds)),
-            isBreak: true
+            isBreak: true,
+            followsID: timer.id
         )
     }
 

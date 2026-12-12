@@ -18,6 +18,8 @@ final class Tuning {
     var neckWidth: CGFloat = 3.5
     /// くびれのなだらかさ
     var fillet: CGFloat = 10
+    /// 明るいメニューバーでも縁を白にするか(オフなら水の色の縁。暗いメニューバーではいつも白)
+    var whiteRim = false
     /// 水面の揺れの大きさ(1 が標準)
     var waveStrength: CGFloat = 1
     /// 始めたとき・残り 1 分で水面を揺らすか(システムの「視差効果を減らす」がオンなら揺らさない)
@@ -44,6 +46,7 @@ final class Tuning {
         neckWidth: \(String(format: "%.1f", neckWidth))
         fillet: \(String(format: "%.1f", fillet))
         waveStrength: \(String(format: "%.2f", waveStrength))
+        whiteRim: \(whiteRim)
         waterMotion: \(waterMotion)
         stiffness: \(Int(stiffness))
         dampingRatio: \(String(format: "%.2f", dampingRatio))
@@ -75,6 +78,7 @@ struct TuningPanelView: View {
                 Button("25分") { addTimer(1500) }
                 Button("2時間") { addTimer(7200) }
             }
+            Toggle("明るいメニューバーでも縁を白にする", isOn: $tuning.whiteRim)
             Toggle("水面を揺らす", isOn: $tuning.waterMotion)
             row("揺れの大きさ", value: $tuning.waveStrength, range: 0.3...2.5, format: "%.2f")
             row("戻るバネの硬さ", value: $tuning.stiffness, range: 40...800, format: "%.0f")

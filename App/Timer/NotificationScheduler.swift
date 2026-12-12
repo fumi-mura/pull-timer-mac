@@ -1,15 +1,45 @@
-import Foundation
+import AppKit
 import UserNotifications
+import os
 
 /// 完了通知。開始時に OS へ予約しておくので、アプリが落ちても届く。
 final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
     static let shared = NotificationScheduler()
 
+    /// 通知が許可されているか。メニューに「通知を許可…」を出すかどうかに使う
+    private(set) var isAuthorized = true
+
     private var center: UNUserNotificationCenter { .current() }
 
     func activate() {
         center.delegate = self
-        center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        center.requestAuthorization(options: [.alert, .sound]) { granted, error in
+            Log.notify.debug("authorization granted: \(granted, privacy: .public) error: \(String(describing: error), privacy: .public)")
+            self.refreshStatus()
+        }
+    }
+
+    /// 許可の状態を読み直す。設定アプリで変えたあとにも呼ぶ。
+    func refreshStatus() {
+        center.getNotificationSettings { settings in
+            Log.notify.debug("""
+            settings: authorization \(settings.authorizationStatus.rawValue, privacy: .public), \
+            alert \(settings.alertSetting.rawValue, privacy: .public), \
+            sound \(settings.soundSetting.rawValue, privacy: .public), \
+            style \(settings.alertStyle.rawValue, privacy: .public), \
+            timeSensitive \(settings.timeSensitiveSetting.rawValue, privacy: .public)
+            """)
+            let authorized = settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional
+            DispatchQueue.main.async { self.isAuthorized = authorized }
+        }
+    }
+
+    /// システム設定の、このアプリの通知の画面を開く。
+    func openSettings() {
+        let id = Bundle.main.bundleIdentifier ?? ""
+        let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(id)")
+            ?? URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!
+        NSWorkspace.shared.open(url)
     }
 
     func schedule(_ timer: RunningTimer) {
@@ -23,7 +53,15 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
             timeInterval: max(1, timer.endDate.timeIntervalSinceNow),
             repeats: false
         )
-        center.add(UNNotificationRequest(identifier: timer.id.uuidString, content: content, trigger: trigger))
+        let request = UNNotificationRequest(identifier: timer.id.uuidString, content: content, trigger: trigger)
+        center.add(request) { error in
+            if let error {
+                Log.notify.error("schedule failed: \(String(describing: error), privacy: .public)")
+            } else {
+                Log.notify.debug("scheduled \(timer.name, privacy: .public) in \(Int(trigger.timeInterval), privacy: .public)s")
+            }
+        }
+        refreshStatus()
     }
 
     func cancel(_ id: UUID) {
@@ -34,6 +72,7 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        [.banner, .sound]
+        Log.notify.debug("will present \(notification.request.content.title, privacy: .public)")
+        return [.banner, .sound, .list]
     }
 }

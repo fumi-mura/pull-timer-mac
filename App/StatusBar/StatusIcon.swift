@@ -2,10 +2,12 @@ import AppKit
 
 /// メニューバーの表示。水の入った丸とカプセルを、グラデーションで描く。
 ///
+/// - 入れ物: 外側に細い縁(ガラスの器)があり、水はその内側に入る。水が減った所は透明
 /// - 待機中: 水で満ちたまん丸
 /// - 動いている間: 丸が横に伸びたカプセルに水が入っていて、残りの分だけ水位が下がる。数字はいつも白
 /// - タイマーが複数あるとき: タイマー 1 つにつき 1 枚の波を重ね、後ろの波が手前の水の上に少しずつ顔を出す。
 ///   手前の水と数字は、一番早く終わるタイマー
+/// - 終わったとき: カプセルが丸くなって弾け、しずくが散ってから、待機中の丸が戻る
 enum StatusIcon {
     struct Running: Equatable {
         /// 手前のタイマーの残り時間
@@ -28,65 +30,203 @@ enum StatusIcon {
         static let still = Wave()
     }
 
-    static func idle(diameter: CGFloat, dark: Bool) -> NSImage {
-        NSImage(size: NSSize(width: diameter, height: diameter), flipped: false) { rect in
-            fill(NSBezierPath(ovalIn: rect), with: Water.colors(0, dark: dark), in: rect, alpha: 1)
+    /// 縁と水の見た目
+    struct Style {
+        var diameter: CGFloat
+        var fontSize: CGFloat
+        var dark: Bool
+        /// 明るいメニューバーでも縁を白にするか(オフなら水の色の縁)
+        var whiteRim: Bool
+
+        static let rimWidth: CGFloat = 1
+        /// 縁と水のすき間
+        static let rimGap: CGFloat = 0.75
+        var waterInset: CGFloat { Self.rimWidth + Self.rimGap }
+
+        var rimColor: NSColor {
+            if dark || whiteRim { return NSColor.white.withAlphaComponent(dark ? 0.7 : 0.95) }
+            return Water.colors(0, dark: dark).bottom.withAlphaComponent(0.6)
+        }
+    }
+
+    // MARK: - 待機中
+
+    static func idle(_ style: Style) -> NSImage {
+        let d = style.diameter
+        return NSImage(size: NSSize(width: d, height: d), flipped: false) { rect in
+            drawBall(center: CGPoint(x: rect.midX, y: rect.midY), radius: d / 2, style: style)
             return true
         }
     }
 
-    static func size(for running: Running, diameter: CGFloat, fontSize: CGFloat) -> NSSize {
-        let textWidth = attributed(running.text, fontSize: fontSize, color: .black).size().width
-        return NSSize(width: max(diameter, ceil(textWidth + diameter * 0.9)), height: diameter)
+    /// 縁と、満ちた水のまん丸。
+    private static func drawBall(center: CGPoint, radius: CGFloat, style: Style, alpha: CGFloat = 1) {
+        guard radius > 0.2 else { return }
+        let outer = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
+        let inner = outer.insetBy(dx: min(style.waterInset, radius * 0.4), dy: min(style.waterInset, radius * 0.4))
+        fill(NSBezierPath(ovalIn: inner), with: Water.colors(0, dark: style.dark), in: inner, alpha: alpha)
+        stroke(NSBezierPath(ovalIn: outer.insetBy(dx: Style.rimWidth / 2, dy: Style.rimWidth / 2)), style: style, alpha: alpha)
     }
 
-    static func running(_ running: Running, wave: Wave, diameter: CGFloat, fontSize: CGFloat, dark: Bool) -> NSImage {
-        let size = size(for: running, diameter: diameter, fontSize: fontSize)
+    // MARK: - 動いている間
+
+    static func size(for running: Running, style: Style) -> NSSize {
+        let textWidth = attributed(running.text, fontSize: style.fontSize).size().width
+        let d = style.diameter
+        return NSSize(width: max(d, ceil(textWidth + d * 0.9)), height: d)
+    }
+
+    static func running(_ running: Running, wave: Wave, style: Style) -> NSImage {
+        let size = size(for: running, style: style)
         return NSImage(size: size, flipped: false) { _ in
-            draw(running, wave: wave, size: size, fontSize: fontSize, dark: dark)
+            drawCapsule(running, wave: wave, in: CGRect(origin: .zero, size: size), style: style)
             return true
         }
     }
 
-    private static func draw(_ running: Running, wave: Wave, size: NSSize, fontSize: CGFloat, dark: Bool) {
-        let rect = CGRect(origin: .zero, size: size)
-        let capsule = NSBezierPath(roundedRect: rect, xRadius: size.height / 2, yRadius: size.height / 2)
-        let colors = Water.colors(0, dark: dark)
+    private static func drawCapsule(_ running: Running, wave: Wave, in rect: CGRect, style: Style, textAlpha: CGFloat = 1) {
+        let inner = rect.insetBy(dx: style.waterInset, dy: style.waterInset)
+        let colors = Water.colors(0, dark: style.dark)
+
         NSGraphicsContext.saveGraphicsState()
-        capsule.addClip()
-
-        Water.empty(0, dark: dark).setFill()
-        rect.fill()
-
+        NSBezierPath(roundedRect: inner, xRadius: inner.height / 2, yRadius: inner.height / 2).addClip()
         let layers = max(running.layers, 1)
         // 一番早く終わるタイマーだけのときは、注がれる途中を手前の水に使う
         let frontRise = layers == 1 ? wave.pour : 1
-        let frontTop = rect.height * min(max(running.level, 0), 1) * frontRise
+        let frontTop = inner.height * min(max(running.level, 0), 1) * frontRise
         // 後ろの波が手前の水から顔を出す高さ
-        let peek = rect.height * 0.16
-
+        let peek = inner.height * 0.17
         for k in stride(from: layers - 1, through: 1, by: -1) {
             // 一番後ろの波が、新しく足したタイマー
             let rise = k == layers - 1 ? wave.pour : 1
             let top = frontTop + peek * CGFloat(k) * rise
-            let path = waterPath(top: top, in: rect, wave: wave, phaseOffset: CGFloat(k) * 2.1)
-            fill(path, with: colors, in: rect, alpha: 0.42)
+            fill(waterPath(top: top, in: inner, wave: wave, phaseOffset: CGFloat(k) * 2.1), with: colors, in: inner, alpha: 0.42)
         }
-        let front = waterPath(top: frontTop, in: rect, wave: wave, phaseOffset: 0)
-        fill(front, with: colors, in: rect, alpha: 1)
+        fill(waterPath(top: frontTop, in: inner, wave: wave, phaseOffset: 0), with: colors, in: inner, alpha: 1)
+        NSGraphicsContext.restoreGraphicsState()
 
-        // 数字はいつも白。水が少ない所でも読めるよう、ごく薄い影を敷く
-        let text = attributed(running.text, fontSize: fontSize, color: Water.text)
+        stroke(capsulePath(rect.insetBy(dx: Style.rimWidth / 2, dy: Style.rimWidth / 2)), style: style)
+
+        // 数字はいつも白。水が減って透明な所でも読めるよう、明るいメニューバーでは水の色のにじみを敷く
+        guard textAlpha > 0.01 else { return }
+        let text = attributed(running.text, fontSize: style.fontSize)
         let shadow = NSShadow()
-        shadow.shadowColor = NSColor.black.withAlphaComponent(0.22)
-        shadow.shadowBlurRadius = 1.5
         shadow.shadowOffset = .zero
+        if style.dark {
+            shadow.shadowColor = NSColor.black.withAlphaComponent(0.35)
+            shadow.shadowBlurRadius = 1.5
+        } else {
+            shadow.shadowColor = colors.bottom.withAlphaComponent(0.95)
+            shadow.shadowBlurRadius = 2
+        }
         NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current?.cgContext.setAlpha(textAlpha)
         shadow.set()
-        text.draw(at: textOrigin(text, in: rect))
+        let origin = textOrigin(text, in: rect)
+        text.draw(at: origin)
+        // にじみを濃くするため、もう一度重ねる
+        if !style.dark { text.draw(at: origin) }
         NSGraphicsContext.restoreGraphicsState()
+    }
 
-        NSGraphicsContext.restoreGraphicsState()
+    // MARK: - 終わったとき
+
+    /// 終わる演出の長さ(秒)
+    static let finishDuration: TimeInterval = 1.6
+
+    /// 最後のタイマーが終わったとき: カプセルが丸く縮みながら水で満ち、ぷるんと揺れて弾け、しずくが散ってから待機中の丸が戻る。
+    /// ほかのタイマーが残っているとき: カプセルはそのままで、しずくだけが散る。
+    static func finishing(
+        at t: TimeInterval,
+        width: CGFloat,
+        startLevel: CGFloat,
+        remaining: Running?,
+        wave: Wave,
+        style: Style
+    ) -> NSImage {
+        let d = style.diameter
+        // しずくが上下にも少し飛べるよう、高さに余白を持たせる
+        let height = d + 6
+        let size = NSSize(width: max(width, remaining.map { self.size(for: $0, style: style).width } ?? 0), height: height)
+        return NSImage(size: size, flipped: false) { _ in
+            let rect = CGRect(origin: .zero, size: size)
+            let center = CGPoint(x: rect.midX, y: rect.midY)
+            let t = CGFloat(t)
+            if let remaining {
+                let capsuleRect = CGRect(x: 0, y: (height - d) / 2, width: size.width, height: d)
+                drawCapsule(remaining, wave: wave, in: capsuleRect, style: style)
+                drawDroplets(progress: t / 0.8, center: center, spread: CGSize(width: size.width / 2 + 2, height: height / 2), style: style)
+                return true
+            }
+
+            let morphEnd: CGFloat = 0.35, wobbleEnd: CGFloat = 0.6, burstEnd: CGFloat = 1.2
+            if t < morphEnd {
+                // 丸く縮みながら水で満ちる。数字は消える
+                let u = easeInOut(t / morphEnd)
+                let w = width + (d - width) * u
+                let capsuleRect = CGRect(x: center.x - w / 2, y: center.y - d / 2, width: w, height: d)
+                let full = Running(text: "", level: startLevel + (1 - startLevel) * u, layers: 1)
+                drawCapsule(full, wave: wave, in: capsuleRect, style: style, textAlpha: 0)
+            } else if t < wobbleEnd {
+                // ぷるんと揺れる
+                let u = (t - morphEnd) / (wobbleEnd - morphEnd)
+                let squash = 0.14 * sin(u * .pi * 3) * (1 - u)
+                let w = d * (1 + squash), h = d * (1 - squash)
+                drawEllipseBall(CGRect(x: center.x - w / 2, y: center.y - h / 2, width: w, height: h), style: style)
+            } else if t < burstEnd {
+                // 弾ける: 一瞬ふくらんで消え、しずくが散る
+                let u = (t - wobbleEnd) / (burstEnd - wobbleEnd)
+                let pop = min(1, u / 0.2)
+                drawBall(center: center, radius: d / 2 * (1 + 0.25 * pop), style: style, alpha: 1 - pop)
+                drawDroplets(progress: u, center: center, spread: CGSize(width: max(width / 2, d * 1.6), height: height / 2), style: style)
+            } else {
+                // 待機中の丸が、小さな所からぷるんと戻る
+                let u = min(1, (t - burstEnd) / CGFloat(finishDuration - 1.2))
+                let scale = 1 - exp(-u * 6) * cos(u * 9)
+                drawBall(center: center, radius: d / 2 * max(0, scale), style: style)
+            }
+            return true
+        }
+    }
+
+    private static func drawEllipseBall(_ rect: CGRect, style: Style) {
+        let inner = rect.insetBy(dx: style.waterInset, dy: style.waterInset)
+        fill(NSBezierPath(ovalIn: inner), with: Water.colors(0, dark: style.dark), in: inner, alpha: 1)
+        stroke(NSBezierPath(ovalIn: rect.insetBy(dx: Style.rimWidth / 2, dy: Style.rimWidth / 2)), style: style)
+    }
+
+    /// 中心から外へ散るしずく。進むほど遠く、小さく、薄くなる。
+    private static func drawDroplets(progress: CGFloat, center: CGPoint, spread: CGSize, style: Style) {
+        let u = min(max(progress, 0), 1)
+        guard u < 1 else { return }
+        let reach = 1 - pow(1 - u, 3)
+        let colors = Water.colors(0, dark: style.dark)
+        let count = 9
+        for i in 0..<count {
+            let angle = CGFloat(i) / CGFloat(count) * 2 * .pi + 0.35 * sin(CGFloat(i) * 2.3)
+            let distance = reach * (0.75 + 0.25 * sin(CGFloat(i) * 1.7))
+            let p = CGPoint(
+                x: center.x + cos(angle) * spread.width * distance,
+                // 重さで少しずつ下に落ちる
+                y: center.y + sin(angle) * spread.height * distance - 3 * u * u
+            )
+            let r = style.diameter * 0.13 * (1 - 0.6 * u)
+            let drop = NSBezierPath(ovalIn: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2))
+            colors.bottom.withAlphaComponent(1 - u).setFill()
+            drop.fill()
+        }
+    }
+
+    // MARK: - 部品
+
+    private static func capsulePath(_ rect: CGRect) -> NSBezierPath {
+        NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2)
+    }
+
+    private static func stroke(_ path: NSBezierPath, style: Style, alpha: CGFloat = 1) {
+        style.rimColor.withAlphaComponent(style.rimColor.alphaComponent * alpha).setStroke()
+        path.lineWidth = Style.rimWidth
+        path.stroke()
     }
 
     /// 下から top の高さまでの水。水面は傾きと細かい波で動く。
@@ -97,7 +237,7 @@ enum StatusIcon {
         let steps = max(2, Int(rect.width / 1.2))
         for s in 0...steps {
             let x = rect.minX + rect.width * CGFloat(s) / CGFloat(steps)
-            let tilt = wave.tilt * (x - rect.midX) / (rect.width / 2)
+            let tilt = wave.tilt * (x - rect.midX) / max(rect.width / 2, 1)
             let ripple = wave.amplitude * sin((x - rect.minX) / 3 + wave.phase + phaseOffset)
             let y = rect.minY + top + tilt + ripple
             path.line(to: CGPoint(x: x, y: min(max(y, rect.minY), rect.maxY + 2)))
@@ -109,12 +249,17 @@ enum StatusIcon {
 
     /// 上から下へのグラデーションで塗る。
     private static func fill(_ path: NSBezierPath, with colors: Water.Colors, in rect: CGRect, alpha: CGFloat) {
-        guard !path.isEmpty, let gradient = NSGradient(starting: colors.top, ending: colors.bottom) else { return }
+        guard !path.isEmpty, alpha > 0.01, let gradient = NSGradient(starting: colors.top, ending: colors.bottom) else { return }
         NSGraphicsContext.saveGraphicsState()
         path.addClip()
         NSGraphicsContext.current?.cgContext.setAlpha(alpha)
         gradient.draw(from: CGPoint(x: rect.midX, y: rect.maxY), to: CGPoint(x: rect.midX, y: rect.minY), options: [])
         NSGraphicsContext.restoreGraphicsState()
+    }
+
+    private static func easeInOut(_ x: CGFloat) -> CGFloat {
+        let x = min(max(x, 0), 1)
+        return x * x * (3 - 2 * x)
     }
 
     private static func textOrigin(_ text: NSAttributedString, in rect: CGRect) -> CGPoint {
@@ -124,10 +269,10 @@ enum StatusIcon {
         return CGPoint(x: rect.minX + (rect.width - size.width) / 2, y: baseline + (font?.descender ?? 0))
     }
 
-    private static func attributed(_ text: String, fontSize: CGFloat, color: NSColor) -> NSAttributedString {
+    private static func attributed(_ text: String, fontSize: CGFloat) -> NSAttributedString {
         NSAttributedString(string: text, attributes: [
             .font: Fonts.roundedDigits(size: fontSize, weight: .semibold),
-            .foregroundColor: color,
+            .foregroundColor: Water.text,
         ])
     }
 }

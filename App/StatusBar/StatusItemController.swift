@@ -12,6 +12,8 @@ final class StatusItemController: NSObject {
     private var tuningWindow: NSWindow?
     /// 今メニューバーに出しているもの(nil なら待機中のまん丸)
     private var running: StatusIcon.Running?
+    /// 終わる演出。始まった時刻、そのときのカプセルの幅と水位
+    private var finish: (start: Date, width: CGFloat, level: CGFloat)?
     private var shownTimerCount = 0
 
     /// 水面の揺れ。きっかけごとに強さと始まった時刻を持ち、時間とともに収まる
@@ -47,6 +49,7 @@ final class StatusItemController: NSObject {
             }
         }
         drag.onSettled = { [weak self] in self?.showButton() }
+        store.onFinish = { [weak self] _ in self?.startFinish() }
         store.onChange = { [weak self] in
             self?.refresh()
             self?.syncMenu()
@@ -101,21 +104,44 @@ final class StatusItemController: NSObject {
         updateAnimation()
     }
 
+    private var iconStyle: StatusIcon.Style {
+        StatusIcon.Style(
+            diameter: tuning.iconDiameter,
+            fontSize: tuning.menuBarFontSize,
+            dark: isDarkMenuBar,
+            whiteRim: tuning.whiteRim
+        )
+    }
+
     /// 今の状態と水面の動きで、メニューバーの画像を作る。
     private func render() {
         guard let button = statusItem.button, !isIconHidden else { return }
-        let diameter = tuning.iconDiameter
-        guard let running else {
-            button.image = StatusIcon.idle(diameter: diameter, dark: isDarkMenuBar)
+        let style = iconStyle
+        if let finish {
+            button.image = StatusIcon.finishing(
+                at: Date().timeIntervalSince(finish.start),
+                width: finish.width,
+                startLevel: finish.level,
+                remaining: running,
+                wave: currentWave(),
+                style: style
+            )
             return
         }
-        button.image = StatusIcon.running(
-            running,
-            wave: currentWave(),
-            diameter: diameter,
-            fontSize: tuning.menuBarFontSize,
-            dark: isDarkMenuBar
-        )
+        guard let running else {
+            button.image = StatusIcon.idle(style)
+            return
+        }
+        button.image = StatusIcon.running(running, wave: currentWave(), style: style)
+    }
+
+    /// タイマーが終わったら、カプセルが丸くなって弾ける(ほかが残っていれば、しずくだけ散る)。
+    private func startFinish() {
+        guard !reduceMotion, !isIconHidden else { return }
+        let width = statusItem.button?.image?.size.width ?? tuning.iconDiameter
+        finish = (Date(), width, running?.level ?? 0)
+        startSlosh(strength: 0.8)
+        updateAnimation()
     }
 
     private func startSlosh(strength: CGFloat) {
@@ -172,9 +198,10 @@ final class StatusItemController: NSObject {
             lastMinutePulse = nil
         }
 
+        if let start = finish?.start, now.timeIntervalSince(start) > StatusIcon.finishDuration { finish = nil }
         let lastSeconds = (frontRemaining ?? 99) <= 10
-        let shouldAnimate = running != nil && !reduceMotion
-            && (!sloshes.isEmpty || pourStart != nil || lastSeconds)
+        let shouldAnimate = !reduceMotion && (finish != nil
+            || (running != nil && (!sloshes.isEmpty || pourStart != nil || lastSeconds)))
         if shouldAnimate, animationTimer == nil {
             let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
                 guard let self else { return }
@@ -197,6 +224,7 @@ final class StatusItemController: NSObject {
             _ = tuning.menuBarFontSize
             _ = tuning.secondsUnderHour
             _ = tuning.waterMotion
+            _ = tuning.whiteRim
         } onChange: { [weak self] in
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -282,6 +310,7 @@ final class StatusItemController: NSObject {
     private var openMenu: NSMenu?
 
     private func showMenu() {
+        NotificationScheduler.shared.refreshStatus()
         let menu = NSMenu()
         for timer in sortedTimers {
             let item = NSMenuItem()
@@ -294,6 +323,11 @@ final class StatusItemController: NSObject {
         let separator = NSMenuItem.separator()
         separator.isHidden = store.timers.isEmpty
         menu.addItem(separator)
+        if !NotificationScheduler.shared.isAuthorized {
+            let notifyItem = NSMenuItem(title: "通知を許可…", action: #selector(openNotificationSettings), keyEquivalent: "")
+            notifyItem.target = self
+            menu.addItem(notifyItem)
+        }
         let tuningItem = NSMenuItem(title: "調整パネル…", action: #selector(showTuningPanel), keyEquivalent: "")
         tuningItem.target = self
         menu.addItem(tuningItem)
@@ -307,6 +341,10 @@ final class StatusItemController: NSObject {
         statusItem.button?.performClick(nil)
         statusItem.menu = nil
         openMenu = nil
+    }
+
+    @objc private func openNotificationSettings() {
+        NotificationScheduler.shared.openSettings()
     }
 
     /// キャンセルされた・終わったタイマーの行を消し、残り時間を更新する。

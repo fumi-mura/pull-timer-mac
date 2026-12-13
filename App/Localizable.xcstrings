@@ -321,6 +321,17 @@
         }
       }
     },
+    "Mascot" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "マスコット"
+          }
+        }
+      }
+    },
     "My Color %lld" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -474,17 +485,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1時間未満で秒を表示"
-          }
-        }
-      }
-    },
-    "Skin" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "スキン"
           }
         }
       }

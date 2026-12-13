@@ -18,7 +18,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 22) {
             WaterColorPicker(preferences: preferences)
 
-            Picker("Skin", selection: $preferences.skin) {
+            Picker("Mascot", selection: $preferences.skin) {
                 ForEach(Skin.allCases) { skin in
                     Text(skin.title).tag(skin)
                 }

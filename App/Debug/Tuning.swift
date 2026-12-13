@@ -291,7 +291,7 @@ struct TuningPanelView: View {
     /// スキンごとの大きさと位置。スキンを選んでから値を変える
     @ViewBuilder private var skinRows: some View {
         HStack {
-            Text(verbatim: "スキン")
+            Text(verbatim: "マスコット")
             Spacer()
             Picker(selection: $skin) {
                 ForEach(Skin.animals) { item in
@@ -305,7 +305,7 @@ struct TuningPanelView: View {
             Button {
                 preferences.skin = skin
             } label: {
-                Text(verbatim: preferences.skin == skin ? "表示中" : "このスキンにする")
+                Text(verbatim: preferences.skin == skin ? "表示中" : "このマスコットにする")
             }
             .disabled(preferences.skin == skin)
         }

@@ -23,6 +23,7 @@ struct SwapColorsToggle: View {
 
 /// 水の色を選ぶ。丸い見本を並べ、選んだものは輪で示す。
 /// 1 段目は最初から入っている色、2 段目は自分で足した色と、色を作る「＋」(カスタム)。
+/// その下にカスタムの上と下の色と「プリセットとして保存」をいつも出し、カスタムを選んでいないときは薄くする。
 /// 自分で足した色は、カーソルを乗せると右上に出る × で消せる。見本を右クリックすると色をコピーできる。
 /// 設定画面と調整パネルの両方で使う。
 struct WaterColorPicker: View {
@@ -51,9 +52,9 @@ struct WaterColorPicker: View {
                     swatch(index)
                 }
             }
-            if preferences.colorPreset == preferences.customIndex {
-                customEditor
-            }
+            // 高さが変わらないよう、カスタムの色はいつも出し、カスタムを選んでいないときは薄くする
+            // (色を変えるとカスタムを選んだことになる)
+            customEditor
         }
     }
 
@@ -164,8 +165,12 @@ struct WaterColorPicker: View {
                 .selectableTitle("Bottom")
             Spacer()
             Button("Save as Preset") { preferences.addCustomAsPreset() }
+                .disabled(!customSelected)
         }
+        .opacity(customSelected ? 1 : 0.4)
     }
+
+    private var customSelected: Bool { preferences.colorPreset == preferences.customIndex }
 
     private func colorBinding(_ keyPath: ReferenceWritableKeyPath<Preferences, UInt32>) -> Binding<Color> {
         Binding(

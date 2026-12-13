@@ -13,6 +13,21 @@ struct SettingsView: View {
 
     @State private var notificationsAllowed = true
 
+    #if DEBUG
+    private var debugPurchase: Binding<Int> {
+        Binding(
+            get: {
+                switch preferences.pro.debugPurchased {
+                case nil: return 0
+                case true?: return 1
+                case false?: return 2
+                }
+            },
+            set: { preferences.pro.debugPurchased = [nil, true, false][$0] }
+        )
+    }
+    #endif
+
     static let supportURL = URL(string: "https://fumi-mura.github.io/pulltimer-mac/support/")!
     static let privacyURL = URL(string: "https://fumi-mura.github.io/pulltimer-mac/privacy/")!
 
@@ -65,6 +80,18 @@ struct SettingsView: View {
                         Button("Tuning Panel", action: openTuningPanel)
                         Button("Show Onboarding", action: showOnboarding)
                     }
+                    #if DEBUG
+                    // 購入の状態を切り替える(Debug ビルドだけ。ペイウォールや鍵の出方を試すため)
+                    Picker(selection: debugPurchase) {
+                        Text(verbatim: "ストアのとおり").tag(0)
+                        Text(verbatim: "購入済み").tag(1)
+                        Text(verbatim: "未購入").tag(2)
+                    } label: {
+                        Text(verbatim: "購入")
+                    }
+                    .pickerStyle(.segmented)
+                    .fixedSize()
+                    #endif
                 }
             }
 

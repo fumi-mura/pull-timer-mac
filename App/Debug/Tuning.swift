@@ -44,8 +44,9 @@ final class Tuning {
     var dampingRatio: CGFloat = 0.5
     /// 離したあと根元で弾む大きさ(1 が標準)
     var bounce: CGFloat = 1
-    /// 根元に戻ってから、メニューバーでタイマーが始まるまでの時間(秒)。スキンによらず同じ
-    var settleDelay: CGFloat = 0.3
+    /// 水: 根元に戻って弾んでから、メニューバーでタイマーが始まるまでの時間(秒)。
+    /// 動物は走ったままメニューバーに入るので使わない(取り消して丸に座るときだけ使う)
+    var settleDelay: CGFloat = 0.7
     /// 動物スキン: つまんだ動物の頭を引っ張った方へ向けるか(オフならアイコンの方へ向ける)
     var animalHeadsOut = true
     /// 終わったとき、メニューバーで弾ける大きさ(1 が標準)
@@ -114,7 +115,7 @@ final class Tuning {
         .number("戻るバネの硬さ", "stiffness", \.stiffness, 40...800, "%.0f"),
         .number("揺れの収まり", "dampingRatio", \.dampingRatio, 0.1...1.2, "%.2f"),
         .number("離したあとの弾み", "bounce", \.bounce, 0...2.5, "%.2f"),
-        .number("戻ってから始まるまで", "settleDelay", \.settleDelay, 0...1.2, "%.2f"),
+        .number("戻ってから始まるまで(水)", "settleDelay", \.settleDelay, 0...1.2, "%.2f"),
         .toggle("動物の頭を引っ張った方へ向ける", "animalHeadsOut", \.animalHeadsOut),
         .number("弾ける大きさ", "pop", \.pop, 0.1...2, "%.2f"),
         .number("カーブの指数", "exponent", \.exponent, 1...5, "%.2f"),

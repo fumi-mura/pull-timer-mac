@@ -37,7 +37,7 @@ final class PullAnimationTests: XCTestCase {
     }
 
     private func record(skin: Skin) -> [Sample] {
-        let style = StatusIcon.Style(tuning: Tuning.shared, dark: true, water: Water.colors(preset: 0))
+        let style = StatusIcon.Style(tuning: Tuning.shared, dark: true, water: Water.standardColors)
         let model = ProPreviewModel()
         let layout = model.layout(skin: skin, style: style, breakSeconds: 300, secondsStyle: .underHour, width: 332)
         let base = Date()
@@ -45,7 +45,7 @@ final class PullAnimationTests: XCTestCase {
         for frameIndex in 0..<(30 * 8) {
             let t = Double(frameIndex) / 30
             let now = base.addingTimeInterval(t)
-            let frame = model.frame(at: now, skin: skin, style: style, breakColors: Water.colors(preset: 3), breakEnabled: false,
+            let frame = model.frame(at: now, skin: skin, style: style, breakColors: Water.colors(builtIn: 3), breakEnabled: false,
                                     breakSeconds: 300, secondsStyle: .underHour, layout: layout, reduceMotion: false)
             guard let caption = frame.caption, caption == .pull || caption == .release else { continue }
             guard let box = drawnBox(model: model.drag, date: model.overlayTime(now), size: layout.canvas) else { continue }

@@ -4,15 +4,18 @@ import SwiftUI
 /// 水の上と下の色を入れ替える(Pro)。設定画面では色と離して置くので、色の選択とは別の部品にしている
 struct SwapColorsToggle: View {
     @Bindable var preferences: Preferences
-    var willChangeToPro: () -> Void = {}
+    var proGate: ProGate?
     var showsProMark = false
 
     var body: some View {
         SelectableToggle("Swap Top and Bottom Colors", isOn: Binding(
             get: { preferences.swapColors },
-            set: {
-                if $0 { willChangeToPro() }
-                preferences.swapColors = $0
+            set: { on in
+                if on {
+                    preferences.changePro(via: proGate) { $0.swapColors = true }
+                } else {
+                    preferences.swapColors = false
+                }
             }
         ), showsProMark: showsProMark)
     }
@@ -29,8 +32,8 @@ struct WaterColorPicker: View {
     @Bindable var preferences: Preferences
     /// 色をコピーしたときに呼ぶ(調整パネルで「コピーしました」を出すため)
     var onCopy: (String) -> Void = { _ in }
-    /// Pro の色(最初の色のほか・カスタム・入れ替え)に変える前に呼ぶ。設定画面では、Pro でなければペイウォールを開く
-    var willChangeToPro: () -> Void = {}
+    /// Pro の色(最初の色のほかと自分の色)の変え方。買っていない人の設定画面では、変えずにペイウォールを開く
+    var proGate: ProGate?
     /// Pro の色(最初の色のほかとカスタム)の見本に鍵を出すか
     var showsProMark = false
     @State private var hoveredIndex: Int?
@@ -67,21 +70,21 @@ struct WaterColorPicker: View {
         let selected = preferences.colorPreset == index
         let isAdd = index == preferences.customIndex
         return Button {
-            if index != 0 { willChangeToPro() }
-            if isAdd {
-                preferences.addPreset()
+            if index == 0 {
+                preferences.colorPreset = 0
+            } else if isAdd {
+                preferences.changePro(via: proGate) { $0.addPreset() }
             } else {
-                preferences.colorPreset = index
+                preferences.changePro(via: proGate) { $0.colorPreset = index }
             }
         } label: {
             Group {
                 if isAdd {
                     addSwatch
                 } else {
-                    gradientCircle(colors)
+                    WaterSwatch(colors: colors, diameter: 26, selected: selected)
                 }
             }
-            .overlay(Circle().stroke(Color.primary.opacity(selected ? 0.8 : 0), lineWidth: 1.5).padding(-3))
             .frame(width: 30, height: 30)
             .contentShape(Circle())
         }
@@ -131,15 +134,6 @@ struct WaterColorPicker: View {
         }
     }
 
-    private func gradientCircle(_ colors: Water.Colors) -> some View {
-        Circle()
-            .fill(LinearGradient(
-                colors: [Color(nsColor: colors.top), Color(nsColor: colors.bottom)],
-                startPoint: .top, endPoint: .bottom
-            ))
-            .frame(width: 26, height: 26)
-    }
-
     /// 自分の色を足す「＋」
     private var addSwatch: some View {
         Circle()
@@ -171,12 +165,13 @@ struct WaterColorPicker: View {
                 return Color(nsColor: NSColor(hex: top ? colors.top : colors.bottom))
             },
             set: {
-                willChangeToPro()
                 let hex = Water.hexValue(NSColor($0))
-                if top {
-                    preferences.setSelectedColor(top: hex)
-                } else {
-                    preferences.setSelectedColor(bottom: hex)
+                preferences.changePro(via: proGate) {
+                    if top {
+                        $0.setSelectedColor(top: hex)
+                    } else {
+                        $0.setSelectedColor(bottom: hex)
+                    }
                 }
             }
         )
@@ -220,14 +215,7 @@ struct BreakColorPicker: View {
     }
 
     private func circle(_ index: Int, selected: Bool) -> some View {
-        let colors = preferences.colors(preset: index)
-        return Circle()
-            .fill(LinearGradient(
-                colors: [Color(nsColor: colors.top), Color(nsColor: colors.bottom)],
-                startPoint: .top, endPoint: .bottom
-            ))
-            .frame(width: 18, height: 18)
-            .overlay(Circle().stroke(Color.primary.opacity(selected ? 0.8 : 0), lineWidth: 1.5).padding(-2.5))
+        WaterSwatch(colors: preferences.colors(preset: index), diameter: 18, selected: selected)
             .frame(width: 22, height: 22)
             .contentShape(Circle())
     }
@@ -244,5 +232,22 @@ struct BreakColorPicker: View {
         .help(Text(verbatim: preferences.presetName(index)))
         .accessibilityLabel(Text(verbatim: preferences.presetName(index)))
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// 水の色の丸い見本(上から下へのグラデーション)。選んでいれば外に輪を付ける
+struct WaterSwatch: View {
+    var colors: Water.Colors
+    var diameter: CGFloat
+    var selected = false
+
+    var body: some View {
+        Circle()
+            .fill(LinearGradient(
+                colors: [Color(nsColor: colors.top), Color(nsColor: colors.bottom)],
+                startPoint: .top, endPoint: .bottom
+            ))
+            .frame(width: diameter, height: diameter)
+            .overlay(Circle().stroke(Color.primary.opacity(selected ? 0.8 : 0), lineWidth: 1.5).padding(-diameter * 0.12))
     }
 }

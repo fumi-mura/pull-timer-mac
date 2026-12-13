@@ -153,7 +153,7 @@ struct PullDemo: View {
 
     private var style: StatusIcon.Style {
         let dark = colorScheme == .dark
-        return StatusIcon.Style(tuning: Tuning.shared, dark: dark, water: Water.colors(dark: dark))
+        return StatusIcon.Style(tuning: Tuning.shared, dark: dark, water: Preferences.shared.waterColors)
     }
 
     /// 残り時間のカプセル(メニューバーと同じ絵)

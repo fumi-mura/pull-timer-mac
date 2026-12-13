@@ -44,7 +44,7 @@ enum StatusIcon {
         /// 縁と水のすき間
         var rimGap: CGFloat = 0.75
         /// 水の色。ふだんは選んだ色、休憩の間は休憩の色(切り替わるときは混ぜた色)
-        var water: Water.Colors = Water.colors(dark: false)
+        var water: Water.Colors = Water.standardColors
         var waterInset: CGFloat { rimWidth > 0 ? rimWidth + rimGap : 0 }
 
         var rimColor: NSColor {

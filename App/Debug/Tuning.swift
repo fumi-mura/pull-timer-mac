@@ -137,7 +137,7 @@ final class Tuning {
         let prefs = Preferences.shared
         let preferences = """
         secondsUnderHour: \(prefs.secondsUnderHour)
-        colorPreset: \(prefs.colorPreset) (\(Water.name(preset: prefs.colorPreset)) \(Water.describe(Water.colors(preset: prefs.colorPreset))))
+        colorPreset: \(prefs.colorPreset) (\(prefs.presetName(prefs.colorPreset)) \(Water.describe(prefs.colors(preset: prefs.colorPreset))))
         swapColors: \(prefs.swapColors)
         customTop: \(Water.hex(prefs.customTop))
         customBottom: \(Water.hex(prefs.customBottom))
@@ -257,8 +257,8 @@ struct TuningPanelView: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(verbatim: "今の色")
                 Spacer()
-                copyableValue(Water.describe(Water.colors(preset: preferences.colorPreset)), key: "colors")
-                standardLabel(Water.describe(Water.colors(preset: 0, customTop: 0, customBottom: 0)), key: "colors")
+                copyableValue(Water.describe(preferences.colors(preset: preferences.colorPreset)), key: "colors")
+                standardLabel(Water.describe(Water.standardColors), key: "colors")
             }
             HStack(alignment: .firstTextBaseline) {
                 Text(verbatim: "カスタム")

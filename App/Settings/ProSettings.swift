@@ -4,15 +4,15 @@ import SwiftUI
 /// (ペイウォールでは下書きの設定を渡すので、本物の設定やメニューバーには効かない)。
 struct ProSettings: View {
     @Bindable var preferences: Preferences
-    /// Pro の機能に変える前に呼ぶ(設定画面では、Pro でなければペイウォールを開く)
-    var willChangeToPro: () -> Void = {}
+    /// Pro の機能の変え方。買っていない人の設定画面では、設定は変えずに、変えたものを入れたペイウォールを開く
+    var proGate: ProGate?
     /// 項目の横に鍵を出すか(買っていない人の設定画面)
     var showsProMark = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             SettingsGroup("Water Color") {
-                WaterColorPicker(preferences: preferences, willChangeToPro: willChangeToPro, showsProMark: showsProMark)
+                WaterColorPicker(preferences: preferences, proGate: proGate, showsProMark: showsProMark)
             }
 
             SettingsGroup("Pomodoro") {
@@ -20,14 +20,17 @@ struct ProSettings: View {
             }
 
             SettingsGroup("Appearance") {
-                SwapColorsToggle(preferences: preferences, willChangeToPro: willChangeToPro, showsProMark: showsProMark)
+                SwapColorsToggle(preferences: preferences, proGate: proGate, showsProMark: showsProMark)
                 RowDivider()
                 SettingRow("Mascot", showsProMark: showsProMark) {
                     Picker("Mascot", selection: Binding(
                         get: { preferences.skin },
-                        set: {
-                            if $0 != .none { willChangeToPro() }
-                            preferences.skin = $0
+                        set: { skin in
+                            if skin == .none {
+                                preferences.skin = .none
+                            } else {
+                                preferences.changePro(via: proGate) { $0.skin = skin }
+                            }
                         }
                     )) {
                         ForEach(Skin.allCases) { skin in
@@ -44,9 +47,12 @@ struct ProSettings: View {
     private var breakSettings: some View {
         SelectableToggle("Start a Break When a Timer Ends", isOn: Binding(
             get: { preferences.breakEnabled },
-            set: {
-                if $0 { willChangeToPro() }
-                preferences.breakEnabled = $0
+            set: { on in
+                if on {
+                    preferences.changePro(via: proGate) { $0.breakEnabled = true }
+                } else {
+                    preferences.breakEnabled = false
+                }
             }
         ), showsProMark: showsProMark)
         RowDivider()

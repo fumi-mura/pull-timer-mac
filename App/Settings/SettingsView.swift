@@ -8,8 +8,8 @@ struct SettingsView: View {
     var showsDeveloper: Bool
     var openTuningPanel: () -> Void
     var showOnboarding: () -> Void
-    /// ペイウォールを開く。渡すのは最初に選んでおくもの(nil なら今の設定のまま)
-    var openPaywall: (ProChoices?) -> Void
+    /// ペイウォールを開く。渡すのは、今の設定に加えて最初に選んでおく変更(nil なら今の設定のまま)
+    var openPaywall: (ProChange?) -> Void
 
     @State private var notificationsAllowed = true
 
@@ -21,7 +21,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 20) {
             ProSettings(
                 preferences: preferences,
-                willChangeToPro: willChangeToPro,
+                proGate: preferences.pro.isPurchased ? nil : ProGate { openPaywall($0) },
                 showsProMark: !preferences.pro.isPurchased
             )
 
@@ -116,18 +116,6 @@ struct SettingsView: View {
         }
     }
 
-    /// 買っていない人が Pro の項目を選んだ: 設定は今のまま(メニューバーに出ているもの)にして、
-    /// 選んだものを入れたペイウォールを開く。値が変わったあとで写すので、次の一巡で行う
-    private func willChangeToPro() {
-        guard !preferences.pro.isPurchased else { return }
-        let before = ProChoices(preferences)
-        DispatchQueue.main.async {
-            let wanted = ProChoices(preferences)
-            before.restore(to: preferences)
-            openPaywall(wanted)
-        }
-    }
-
     private func refresh() {
         preferences.refreshLaunchAtLogin()
         NotificationScheduler.shared.refreshStatus { allowed in
@@ -173,10 +161,10 @@ final class SettingsWindowController {
     private var window: NSWindow?
     private let openTuningPanel: () -> Void
     private let showOnboarding: () -> Void
-    private let openPaywall: (ProChoices?) -> Void
+    private let openPaywall: (ProChange?) -> Void
 
     init(openTuningPanel: @escaping () -> Void, showOnboarding: @escaping () -> Void,
-         openPaywall: @escaping (ProChoices?) -> Void) {
+         openPaywall: @escaping (ProChange?) -> Void) {
         self.openTuningPanel = openTuningPanel
         self.showOnboarding = showOnboarding
         self.openPaywall = openPaywall

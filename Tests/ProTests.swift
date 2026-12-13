@@ -54,7 +54,7 @@ final class ProTests: XCTestCase {
 final class ProPreviewTests: XCTestCase {
     /// 見本は一周のどの時刻でも、どのマスコットでも、休憩のあり・なしでも描ける。引っ張っている間はメニューバーの絵を出さない
     func testPreviewDrawsWholeCycle() {
-        let style = StatusIcon.Style(tuning: Tuning.shared, dark: true, water: Water.colors(preset: 0))
+        let style = StatusIcon.Style(tuning: Tuning.shared, dark: true, water: Water.standardColors)
         for skin in Skin.allCases {
             for breakEnabled in [false, true] {
                 let model = ProPreviewModel()
@@ -66,7 +66,7 @@ final class ProPreviewTests: XCTestCase {
                 for step in 0..<200 {
                     let frame = model.frame(
                         at: start.addingTimeInterval(Double(step) * 0.1), skin: skin, style: style,
-                        breakColors: Water.colors(preset: Water.breakDefaultPreset), breakEnabled: breakEnabled,
+                        breakColors: Water.colors(builtIn: Water.breakDefaultPreset), breakEnabled: breakEnabled,
                         breakSeconds: 300, secondsStyle: .underHour, layout: layout, reduceMotion: false
                     )
                     if let image = frame.image {

@@ -197,7 +197,7 @@ enum AnimalCarry {
     static func landing(
         _ animal: Animal, origin: CGPoint, rootRadius: CGFloat, offset: CGFloat, pose: Animal.Pose
     ) -> (center: CGPoint, scale: CGFloat, drop: CGFloat) {
-        let style = StatusIcon.Style(tuning: .shared, dark: false, water: Water.colors(dark: false))
+        let style = StatusIcon.Style(tuning: .shared, dark: false, water: Water.standardColors)
         let d = style.diameter
         let place = StatusIcon.animalRunPlacement(animal, pose: pose, in: CGRect(x: 0, y: 0, width: 1000, height: d), style: style)
         // 画像は丸と同じ所(左端が丸の左端)にあり、y は上向き

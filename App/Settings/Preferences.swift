@@ -139,6 +139,31 @@ final class Preferences {
     /// 休憩の長さ(秒)
     var breakSeconds: Int { breakMinutes * 60 }
 
+    /// Pro の機能で選ぶ値の一覧。設定とペイウォールの下書きの間で写すとき(`ProChoices`)はこれを使う。
+    /// Pro の機能を足したら、ここに 1 行と、上の `active…` を足す。
+    /// 自分の色は番号より先に写す(番号が自分の色を指していても、写した先で外れないように)
+    fileprivate static let proValues: [(Preferences) -> (Preferences) -> Void] = [
+        snapshot(\.userPresets),
+        snapshot(\.customTop),
+        snapshot(\.customBottom),
+        snapshot(\.colorPreset),
+        snapshot(\.swapColors),
+        snapshot(\.skin),
+        snapshot(\.breakEnabled),
+        snapshot(\.breakMinutes),
+        snapshot(\.breakColorPreset),
+    ]
+
+    /// 値を読んでおき、あとで別の設定に書く
+    private static func snapshot<Value>(
+        _ keyPath: ReferenceWritableKeyPath<Preferences, Value>
+    ) -> (Preferences) -> (Preferences) -> Void {
+        { from in
+            let value = from[keyPath: keyPath]
+            return { $0[keyPath: keyPath] = value }
+        }
+    }
+
     /// 休憩の長さとして選べる分
     static let breakChoices = [1, 3, 5, 10, 15, 20, 30]
 
@@ -157,6 +182,15 @@ final class Preferences {
     func colors(preset index: Int) -> Water.Colors {
         Water.colors(preset: index, customTop: customTop, customBottom: customBottom, swapped: swapColors, in: presets)
     }
+
+    /// 今の水の色。明るい・暗いメニューバーのどちらでも同じ色を使う。Pro でなければ最初の色(Water)
+    var waterColors: Water.Colors {
+        Water.colors(preset: activeColorPreset, customTop: customTop, customBottom: customBottom,
+                     swapped: activeSwapColors, in: presets)
+    }
+
+    /// 休憩の間の水の色
+    var breakWaterColors: Water.Colors { colors(preset: breakColorPreset) }
 
     /// 番号の色の名前
     func presetName(_ index: Int) -> String {
@@ -232,5 +266,37 @@ final class Preferences {
     func refreshLaunchAtLogin() {
         let enabled = SMAppService.mainApp.status == .enabled
         if launchAtLogin != enabled { launchAtLogin = enabled }
+    }
+}
+
+/// Pro の機能で選んだもの(`Preferences.proValues` の値)。設定とペイウォールの下書きの間で写す
+struct ProChoices {
+    private let writes: [(Preferences) -> Void]
+
+    init(_ preferences: Preferences) {
+        writes = Preferences.proValues.map { $0(preferences) }
+    }
+
+    func restore(to preferences: Preferences) {
+        writes.forEach { $0(preferences) }
+    }
+}
+
+/// Pro の項目の変え方(値を変える処理)
+typealias ProChange = (Preferences) -> Void
+
+/// 買っていない人の設定画面で Pro の項目を選んだとき、設定は変えずに、その変更を入れたペイウォールを開く
+struct ProGate {
+    var openPaywall: (@escaping ProChange) -> Void
+}
+
+extension Preferences {
+    /// Pro の項目を変える。`gate` があれば(買っていない人の設定画面)ペイウォールへ回し、なければそのまま変える
+    func changePro(via gate: ProGate?, _ change: @escaping ProChange) {
+        if let gate {
+            gate.openPaywall(change)
+        } else {
+            change(self)
+        }
     }
 }

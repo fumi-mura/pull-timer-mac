@@ -40,13 +40,8 @@ enum Water {
         Preset(name: "Neon", top: 0x615EFF, bottom: 0x00F38C),
     ]
 
-    /// 選べるプリセット。最初からあるものの後ろに、自分で足したものが続く。
-    /// その次の番号(presets.count)がカスタム
-    /// (ペイウォールの下書きのように別の設定の色を出すときは、その設定の `Preferences.presets` を渡す)
-    static var presets: [Preset] { Preferences.shared.presets }
-
-    /// 画面に出す名前
-    static func name(preset index: Int, in list: [Preset] = Water.presets) -> String {
+    /// 画面に出す名前。`list` はその設定で選べるプリセット(`Preferences.presets`。自分で足した色を含む)
+    static func name(preset index: Int, in list: [Preset]) -> String {
         if index < builtInPresets.count, index >= 0 {
             return Bundle.main.localizedString(forKey: builtInPresets[index].name, value: nil, table: nil)
         }
@@ -56,9 +51,12 @@ enum Water {
         return String(localized: "Custom")
     }
 
-    /// - Parameter swapped: 上下の色を入れ替える
+    /// 番号の色。ふつうは設定から読む(`Preferences.colors(preset:)`・`waterColors`・`breakWaterColors`)。
+    /// - Parameters:
+    ///   - swapped: 上下の色を入れ替える
+    ///   - list: その設定で選べるプリセット(番号がこの外ならカスタムの色)
     static func colors(preset index: Int, customTop: UInt32, customBottom: UInt32, swapped: Bool = false,
-                       in list: [Preset] = Water.presets) -> Colors {
+                       in list: [Preset] = builtInPresets) -> Colors {
         let pair: (UInt32, UInt32)
         if index < list.count, index >= 0 {
             pair = (list[index].top, list[index].bottom)
@@ -70,26 +68,17 @@ enum Water {
         return Colors(top: top, bottom: bottom)
     }
 
-    /// 番号の色を、選んでいる入れ替えの設定で
-    static func colors(preset index: Int) -> Colors {
-        let prefs = Preferences.shared
-        return colors(preset: index, customTop: prefs.customTop, customBottom: prefs.customBottom, swapped: prefs.swapColors)
+    /// 最初からある色(入れ替えなし)
+    static func colors(builtIn index: Int) -> Colors {
+        let preset = builtInPresets[min(max(index, 0), builtInPresets.count - 1)]
+        return Colors(top: NSColor(hex: preset.top), bottom: NSColor(hex: preset.bottom))
     }
 
-    /// 今の水の色。明るい・暗いメニューバーのどちらでも同じ色を使う。Pro でなければ最初の色(Water)
-    static func colors(dark: Bool) -> Colors {
-        let prefs = Preferences.shared
-        return colors(preset: prefs.activeColorPreset, customTop: prefs.customTop, customBottom: prefs.customBottom,
-                      swapped: prefs.activeSwapColors)
-    }
+    /// 最初の色(Water)。無料で使う色
+    static var standardColors: Colors { colors(builtIn: 0) }
 
     /// 休憩の水の色の標準(Peach)
     static let breakDefaultPreset = builtInPresets.firstIndex { $0.name == "Peach" } ?? 0
-
-    /// 休憩の間の水の色
-    static var breakColors: Colors {
-        colors(preset: Preferences.shared.breakColorPreset)
-    }
 
     /// 2 つの色を混ぜる(0 なら a、1 なら b)。色を切り替えるときの途中の色
     static func mix(_ a: Colors, _ b: Colors, _ t: CGFloat) -> Colors {

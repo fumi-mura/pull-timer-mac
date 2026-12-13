@@ -29,18 +29,19 @@ final class PaywallController {
         self.placement = placement
     }
 
-    /// - Parameter choices: 最初に選んでおくもの(設定画面で押した Pro の項目)。nil なら今の設定のまま
-    func show(choices: ProChoices? = nil) {
+    /// - Parameter change: 最初に選んでおく変更(設定画面で買っていない人が押した Pro の項目)。nil なら今の設定のまま
+    func show(applying change: ProChange? = nil) {
         if let panel, let draft {
-            choices?.restore(to: draft)
+            change?(draft)
             panel.makeKeyAndOrderFront(nil)
             return
         }
         guard let placement = placement() else { return }
         let draft = Self.makeDraft()
-        (choices ?? ProChoices(preferences)).restore(to: draft)
+        ProChoices(preferences).restore(to: draft)
         // 初めての人にも、タイマーのあとに休憩が続く流れが見えるよう、休憩はオンで開く(下書きだけ。買うとこのまま設定になる)
         draft.breakEnabled = true
+        change?(draft)
         self.draft = draft
         let view = PaywallView(
             choices: draft,
@@ -96,43 +97,6 @@ final class PaywallController {
         panel = nil
         draft = nil
         UserDefaults.standard.removePersistentDomain(forName: Self.draftSuite)
-    }
-}
-
-/// Pro の機能で選んだもの。設定とペイウォールの下書きの間で写す
-struct ProChoices {
-    var skin: Skin
-    var colorPreset: Int
-    var swapColors: Bool
-    var customTop: UInt32
-    var customBottom: UInt32
-    var userPresets: [Water.Preset]
-    var breakEnabled: Bool
-    var breakMinutes: Int
-    var breakColorPreset: Int
-
-    init(_ p: Preferences) {
-        skin = p.skin
-        colorPreset = p.colorPreset
-        swapColors = p.swapColors
-        customTop = p.customTop
-        customBottom = p.customBottom
-        userPresets = p.userPresets
-        breakEnabled = p.breakEnabled
-        breakMinutes = p.breakMinutes
-        breakColorPreset = p.breakColorPreset
-    }
-
-    func restore(to p: Preferences) {
-        p.userPresets = userPresets
-        p.skin = skin
-        p.colorPreset = colorPreset
-        p.swapColors = swapColors
-        p.customTop = customTop
-        p.customBottom = customBottom
-        p.breakEnabled = breakEnabled
-        p.breakMinutes = breakMinutes
-        p.breakColorPreset = breakColorPreset
     }
 }
 

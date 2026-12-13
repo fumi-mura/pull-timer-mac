@@ -15,7 +15,7 @@ final class StatusItemController: NSObject {
     private lazy var settings = SettingsWindowController(
         openTuningPanel: { [weak self] in self?.showTuningPanel() },
         showOnboarding: { [weak self] in self?.replayOnboarding() },
-        openPaywall: { [weak self] choices in self?.paywall.show(choices: choices) }
+        openPaywall: { [weak self] change in self?.paywall.show(applying: change) }
     )
     /// Pull Timer Pro のペイウォール(開いている間は Pro をお試しで使える)
     private lazy var paywall = PaywallController(preferences: preferences) { [weak self] in
@@ -191,7 +191,7 @@ final class StatusItemController: NSObject {
         StatusIcon.Style(
             tuning: tuning,
             dark: isDarkMenuBar,
-            water: Water.mix(Water.colors(dark: isDarkMenuBar), Water.breakColors, currentColorShift())
+            water: Water.mix(preferences.waterColors, preferences.breakWaterColors, currentColorShift())
         )
     }
 
@@ -577,7 +577,7 @@ extension StatusItemController: MouseCatcherDelegate {
             drag.begin(
                 root: rootCenter(in: anchor.rect),
                 radius: tuning.iconDiameter / 2,
-                colors: Water.colors(dark: isDarkMenuBar),
+                colors: preferences.waterColors,
                 ink: StatusIcon.inkColor(iconStyle),
                 trailColor: StatusIcon.trailColor(iconStyle),
                 screen: anchor.screen

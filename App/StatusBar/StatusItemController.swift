@@ -489,6 +489,7 @@ final class StatusItemController: NSObject {
             _ = tuning.surfaceShine
             _ = tuning.textShadow
             _ = tuning.textShadowBlur
+            _ = tuning.skins
             _ = preferences.userPresets
             _ = preferences.keepDisplayOn
         } onChange: { [weak self] in

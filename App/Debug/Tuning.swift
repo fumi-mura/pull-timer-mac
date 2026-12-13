@@ -50,6 +50,12 @@ final class Tuning {
     var bottomMargin: CGFloat = 40
     /// 何 pt 引っ張るごとに振動させるか
     var hapticSpacing: CGFloat = 19
+    /// スキンごとの大きさと位置。スキンを足したら、ここにそのスキンの初期値を足す
+    var skins: [Skin: SkinTuning] = [
+        .cat: SkinTuning(runSize: 0.9),
+    ]
+
+    func skin(_ skin: Skin) -> SkinTuning { skins[skin] ?? SkinTuning() }
 
     var summary: String {
         let prefs = Preferences.shared
@@ -79,7 +85,48 @@ final class Tuning {
         exponent: \(String(format: "%.2f", exponent))
         bottomMargin: \(Int(bottomMargin))
         hapticSpacing: \(Int(hapticSpacing))
-        """
+        """ + Skin.animals.map { "\n" + skin($0).summary(for: $0) }.joined()
+    }
+}
+
+/// 動物スキンの大きさと位置(調整パネルでスキンごとに変える)
+struct SkinTuning: Equatable {
+    /// メニューバーのカプセルの左端の、動物の場所の幅(丸の直径に対する比)
+    var zone: CGFloat = 1.22
+    /// 走っている動物の大きさ(動物の場所に収まる大きさを 1 として)
+    var runSize: CGFloat = 1
+    /// 走っている動物の位置のずれ(pt。右と上が正)
+    var runX: CGFloat = 0
+    var runY: CGFloat = 0
+    /// 待機中、丸の中に座る大きさ(足もとを丸の底に付けたまま変える)
+    var sitSize: CGFloat = 1
+    /// つまんで運ぶときの大きさ(丸から離れたときの大きさに掛ける)
+    var carrySize: CGFloat = 1
+
+    /// 調整パネルの 1 項目。key は「値をすべてコピー」の名前
+    struct Field: Identifiable {
+        var title: String
+        var key: String
+        var path: WritableKeyPath<SkinTuning, CGFloat>
+        var range: ClosedRange<CGFloat>
+        var format: String
+        var id: String { key }
+    }
+
+    static var fields: [Field] {
+        [
+            Field(title: "動物の場所の幅", key: "zone", path: \.zone, range: 0.8...2, format: "%.2f"),
+            Field(title: "走る大きさ", key: "runSize", path: \.runSize, range: 0.5...1.5, format: "%.2f"),
+            Field(title: "走る位置(横)", key: "runX", path: \.runX, range: -4...4, format: "%.1f"),
+            Field(title: "走る位置(縦)", key: "runY", path: \.runY, range: -4...4, format: "%.1f"),
+            Field(title: "座る大きさ", key: "sitSize", path: \.sitSize, range: 0.5...1.3, format: "%.2f"),
+            Field(title: "つまんだときの大きさ", key: "carrySize", path: \.carrySize, range: 0.5...1.6, format: "%.2f"),
+        ]
+    }
+
+    func summary(for skin: Skin) -> String {
+        Self.fields.map { "\(skin.rawValue).\($0.key): " + String(format: $0.format, Double(self[keyPath: $0.path])) }
+            .joined(separator: "\n")
     }
 }
 
@@ -90,6 +137,8 @@ struct TuningPanelView: View {
     var addTimer: (Int) -> Void
     /// 直前にコピーした項目。少しの間「コピーしました」と出す
     @State private var copiedKey: String?
+    /// 大きさを調整するスキン(はじめは選んでいるスキン)
+    @State private var skin: Skin = Skin.animals.contains(Preferences.shared.skin) ? Preferences.shared.skin : .cat
 
     init(tuning: Tuning, preferences: Preferences, addTimer: @escaping (Int) -> Void = { _ in }) {
         _tuning = Bindable(tuning)
@@ -161,6 +210,7 @@ struct TuningPanelView: View {
             ), standard: CGFloat(Tuning.defaults.exponent), range: 1...5, format: "%.2f")
             row("下端からの余白", \.bottomMargin, key: "bottomMargin", range: 0...200, format: "%.0f")
             row("振動の間隔", \.hapticSpacing, key: "hapticSpacing", range: 4...80, format: "%.0f")
+            skinRows
             Button {
                 copy(tuning.summary, key: "all")
             } label: {
@@ -169,6 +219,42 @@ struct TuningPanelView: View {
         }
         .font(.system(size: 13, design: .rounded))
         .padding(20)
+    }
+
+    /// スキンごとの大きさと位置。スキンを選んでから値を変える
+    @ViewBuilder private var skinRows: some View {
+        HStack {
+            Text(verbatim: "スキン")
+            Spacer()
+            Picker(selection: $skin) {
+                ForEach(Skin.animals) { item in
+                    Text(verbatim: item.rawValue).tag(item)
+                }
+            } label: {
+                EmptyView()
+            }
+            .labelsHidden()
+            .fixedSize()
+            Button {
+                preferences.skin = skin
+            } label: {
+                Text(verbatim: preferences.skin == skin ? "表示中" : "このスキンにする")
+            }
+            .disabled(preferences.skin == skin)
+        }
+        ForEach(SkinTuning.fields) { field in
+            row(
+                field.title,
+                key: "\(skin.rawValue).\(field.key)",
+                value: Binding(
+                    get: { tuning.skin(skin)[keyPath: field.path] },
+                    set: { tuning.skins[skin, default: SkinTuning()][keyPath: field.path] = $0 }
+                ),
+                standard: Tuning.defaults.skin(skin)[keyPath: field.path],
+                range: field.range,
+                format: field.format
+            )
+        }
     }
 
     // MARK: - コピー

@@ -197,6 +197,9 @@ enum Skin: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    /// 動物のスキン(調整パネルで大きさを変えられるもの)
+    static var animals: [Skin] { allCases.filter { $0 != .none } }
+
     var title: LocalizedStringKey {
         switch self {
         case .none: "None"

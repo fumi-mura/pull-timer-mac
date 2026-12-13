@@ -393,7 +393,8 @@ private struct CarriedCat: View {
                 inside.clip(to: Path(ellipseIn: CGRect(x: origin.x - metrics.inner * wobble,
                                                        y: origin.y - metrics.inner * wobble,
                                                        width: metrics.inner * 2 * wobble, height: metrics.inner * 2 * wobble)))
-                let transform = CGAffineTransform(translationX: origin.x, y: origin.y).scaledBy(x: base, y: base)
+                let seat = CatCarry.seat(origin: origin, base: base)
+                let transform = CGAffineTransform(translationX: seat.center.x, y: seat.center.y).scaledBy(x: seat.scale, y: seat.scale)
                 for part in CatFigure.parts(CatFigure.solve(CatFigure.sit)) {
                     inside.fill(Path(part).applying(transform), with: .color(ink))
                 }
@@ -457,11 +458,12 @@ private struct CarriedCat: View {
                         // 丸の縁から中へ。小さくなりながら座る向き(右)に振り返り、メニューバーの色に溶け込む
                         let e = smooth(min(1, (t - back.turn - back.run) / back.hop))
                         let from = running(at: 0)
+                        let seat = CatCarry.seat(origin: origin, base: base)
                         k = 0
-                        center = lerpPoint(from.center, origin, e)
+                        center = lerpPoint(from.center, seat.center, e)
                         angle = from.angle * (1 - e)
                         flip = from.mirror ? -cos(.pi * e) : 1
-                        scale = lerp(from.scale, base, e)
+                        scale = lerp(from.scale, seat.scale, e)
                         pivot = .zero
                         pose = CatFigure.Pose.mix(CatFigure.runPose(phase: endPhase), CatFigure.sit, e)
                         tint = 1 - e
@@ -508,8 +510,16 @@ enum CatCarry {
         StatusIcon.ringMetrics(radius: rootRadius).inner / CatFigure.ringInner
     }
 
-    /// 持ち上げると大きく見せる(丸から 70pt 離れるまでに 2.3 倍)
-    static func grow(_ distance: CGFloat) -> CGFloat { 1 + 1.3 * min(1, distance / 70) }
+    /// 待機中の丸の中に座る所と大きさ。座る大きさ(調整パネル)を変えても足もとは丸の底に付けたまま
+    static func seat(origin: CGPoint, base: CGFloat) -> (center: CGPoint, scale: CGFloat) {
+        let sit = Tuning.shared.skin(.cat).sitSize
+        return (CGPoint(x: origin.x, y: origin.y + base * CatFigure.ringInner * (1 - sit)), base * sit)
+    }
+
+    /// 持ち上げると大きく見せる(丸から 70pt 離れるまでに 2.3 倍。つまんだときの大きさは調整パネルで変える)
+    static func grow(_ distance: CGFloat) -> CGFloat {
+        1 + (2.3 * Tuning.shared.skin(.cat).carrySize - 1) * min(1, distance / 70)
+    }
 
     /// つまんでいる所(ねこの首の後ろ)の位置と大きさ。矢印の先の少し左下
     static func hang(

@@ -415,6 +415,10 @@ enum StatusIcon {
         ctx.addEllipse(in: CGRect(x: -CatFigure.ringInner, y: -CatFigure.ringInner,
                                   width: CatFigure.ringInner * 2, height: CatFigure.ringInner * 2))
         ctx.clip()
+        // 座る大きさ(調整パネル)。足もとを丸の底に付けたまま変える
+        let sit = Tuning.shared.skin(.cat).sitSize
+        ctx.translateBy(x: 0, y: CatFigure.ringInner * (1 - sit))
+        ctx.scaleBy(x: sit, y: sit)
         fillCat(ctx, CatFigure.solve(CatFigure.sit), color: color)
         ctx.restoreGState()
     }
@@ -434,7 +438,7 @@ enum StatusIcon {
     ///   - pour: 注がれる途中の水の高さの割合(0 → 1)
     ///   - width: これより狭くしない(終わって文字が消えていく間や、休憩を数える間、幅を保つ)
     /// 動物スキンの動物の場所の幅(カプセルの左端。水は入らない)。どの動物でも同じ幅で、動物の大きさをこれに合わせる
-    static func animalZone(_ style: Style) -> CGFloat { (style.diameter * 1.22).rounded() }
+    static func animalZone(_ style: Style) -> CGFloat { (style.diameter * Tuning.shared.skin(.cat).zone).rounded() }
 
     /// 動物スキンのカプセルの大きさ: 左に動物の場所、右に数字(水のカプセルより数字の左右の余白を詰める)
     static func catSize(for running: Running, style: Style) -> NSSize {
@@ -487,9 +491,11 @@ enum StatusIcon {
         // しっぽは後ろへはみ出してカプセルの端で切れてよい。座る形は背が高いので、その分だけ小さくする
         let bounds = CatFigure.runBodyBounds
         let poseBounds = CatFigure.bounds(of: [pose])
-        let k = min(zone / bounds.width, inner.height / bounds.height, inner.height * 0.96 / poseBounds.height)
+        // 大きさと位置は調整パネルでスキンごとに変える。小さくしても足もとはカプセルの底に付けたまま
+        let tune = Tuning.shared.skin(.cat)
+        let k = min(zone / bounds.width, inner.height / bounds.height, inner.height * 0.96 / poseBounds.height) * tune.runSize
         ctx.saveGState()
-        ctx.translateBy(x: zoneEnd - 0.4 - bounds.maxX * k, y: inner.midY)
+        ctx.translateBy(x: zoneEnd - 0.4 - bounds.maxX * k + tune.runX, y: inner.midY + tune.runY)
         ctx.scaleBy(x: k, y: -k)
         // ねこはメニューバーのアイコンと同じ色(暗いメニューバーなら白)。数字とは場所が分かれているので重ならない
         fillCat(ctx, CatFigure.solve(pose, floor: .flat(inner.height / 2 / k - 0.25)), color: inkColor(style))

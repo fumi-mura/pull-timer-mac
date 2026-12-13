@@ -2,7 +2,8 @@ import AppKit
 import SwiftUI
 
 /// 動物スキンの引っ張る形。動物だけをつまんで運び、器の縁(空の丸)はメニューバーの位置に残る。
-/// 動物は首の後ろをつままれてぶら下がり、動かした向きと逆に揺れる。デスクトップでは大きく見せる。
+/// 動物は首の後ろをつままれてぶら下がり、頭はいつもアイコンの方を向く(真下に引けばまっすぐぶら下がり、
+/// アイコンが右なら右向き、左なら左右を返して左向き)。動かした向きと逆に揺れる。デスクトップでは大きく見せる。
 /// 丸から動物の足もとまで薄い道が伸び、離すと動物は向きを変えて道を駆け上がり、縁の中へ飛び込む。
 struct CarriedAnimal: View {
     let animal: Animal
@@ -74,7 +75,8 @@ struct CarriedAnimal: View {
                         k = 1
                         center = lerpPoint(back.scruff, to.center, e)
                         angle = lerp(back.sway, to.angle, e)
-                        flip = to.mirror ? cos(.pi * e) : 1
+                        // 今の向きから走る向きへ。逆向きなら横幅を縮めて、くるりと振り返るように見せる
+                        flip = lerp(back.facing, to.mirror ? -1 : 1, e)
                         scale = lerp(back.scale, to.scale, e)
                         pivot = lerpPoint(animal.scruff, .zero, e)
                         pose = Animal.Pose.mix(animal.hold, animal.run[Int(animal.crouchIndex)], e)
@@ -118,7 +120,7 @@ struct CarriedAnimal: View {
             }
 
             // つまんで運ぶ。縁の近くでは座った形に近づけ、つまむ所も体の真ん中に寄せる。
-            // 離れている間は、矢印に隠れないよう矢印の先の少し左下をつまみ、体を左へ傾ける。
+            // 離れている間は、矢印に隠れないよう矢印の先の少し左下をつまみ、頭をアイコンの方へ向ける。
             // 丸から動物の足もとまで、薄い道が伸びる(離すと動物がここを駆け上がって戻る)
             let near = min(max(1 - shape.distance / 40, 0), 1)
             let blend = Easing.smooth(near)
@@ -127,8 +129,12 @@ struct CarriedAnimal: View {
             let away = 1 - blend
             let hang = AnimalCarry.hang(animal, model: model, origin: origin, distance: shape.distance, angle: shape.angle, away: away)
             let scale = hang.scale
-            let sway = model.swing(at: date) + 0.08 * CGFloat(sin(time * 3)) + AnimalCarry.lean
-            let transform = AnimalCarry.hangTransform(scruff: hang.scruff, scale: scale, sway: sway * away, anchor: anchor)
+            let sway = model.swing(at: date) + 0.08 * CGFloat(sin(time * 3))
+                + AnimalCarry.towardHome(from: hang.scruff, origin: origin)
+            // 縁の近くでは、丸の中に座る形(右向き)へ戻していく
+            let flip = 1 + (AnimalCarry.facing(model, at: date) - 1) * away
+            let transform = AnimalCarry.hangTransform(scruff: hang.scruff, scale: scale, sway: sway * away, anchor: anchor,
+                                                      flip: abs(flip) < 0.02 ? 0.02 : flip)
             if shape.distance > 14 {
                 let end = animal.holdFeet.applying(transform)
                 let start = AnimalCarry.ringPoint(center: origin, radius: model.rootRadius, toward: end)
@@ -177,8 +183,20 @@ enum AnimalCarry {
         return CGPoint(x: center.x + dx / length * r, y: center.y + dy / length * r)
     }
 
-    /// つままれた動物の傾き(ラジアン)。体を左へ傾けて、右下へ伸びる矢印に隠れないようにする
-    static let lean: CGFloat = 0.3
+    /// 頭をアイコンへ向ける回転(ラジアン。y は下向きなので正は時計回り)。
+    /// つままれた形は頭が真上なので、真下に引っ張ったときは 0(まっすぐぶら下がる)。傾きは 65° まで
+    static func towardHome(from scruff: CGPoint, origin: CGPoint) -> CGFloat {
+        var r = atan2(origin.y - scruff.y, origin.x - scruff.x) + .pi / 2
+        if r > .pi { r -= 2 * .pi }
+        return min(max(r, -1.13), 1.13)
+    }
+
+    /// 左右の向き(1: 右向き、-1: 左右を返して左向き)。向きが変わったときは 0.2 秒で振り返る(途中は横幅が縮む)
+    static func facing(_ model: DragModel, at date: Date) -> CGFloat {
+        let target: CGFloat = model.facesLeft ? -1 : 1
+        let e = Easing.smooth(CGFloat(min(1, max(0, date.timeIntervalSince(model.facingChanged)) / 0.2)))
+        return -target * cos(.pi * e)
+    }
 
     /// 道(2 次曲線)のおおよその長さ
     static func length(_ a: CGPoint, _ c: CGPoint, _ b: CGPoint) -> CGFloat {
@@ -192,11 +210,13 @@ enum AnimalCarry {
         return total
     }
 
-    /// つままれた動物を描く変換: anchor(単位)を scruff に置き、sway だけ回す
-    static func hangTransform(scruff: CGPoint, scale: CGFloat, sway: CGFloat, anchor: CGPoint) -> CGAffineTransform {
+    /// つままれた動物を描く変換: anchor(単位)を scruff に置き、sway だけ回す。flip が負なら左右を返す
+    static func hangTransform(
+        scruff: CGPoint, scale: CGFloat, sway: CGFloat, anchor: CGPoint, flip: CGFloat = 1
+    ) -> CGAffineTransform {
         CGAffineTransform(translationX: scruff.x, y: scruff.y)
             .rotated(by: sway)
-            .scaledBy(x: scale, y: scale)
+            .scaledBy(x: scale * flip, y: scale)
             .translatedBy(x: -anchor.x, y: -anchor.y)
     }
 
@@ -290,6 +310,8 @@ struct AnimalReturn {
     var scruff: CGPoint
     var scale: CGFloat
     var sway: CGFloat
+    /// 離したときの左右の向き(1: 右向き、-1: 左向き)
+    var facing: CGFloat
     /// 道の終わり(離したときの動物の後ろ足の先)
     var end: CGPoint
 }

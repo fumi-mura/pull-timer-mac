@@ -24,6 +24,9 @@ final class DragModel {
     /// 右へ動かすと体は左に残り、止めると揺れが収まる
     var swingAngle: CGFloat = 0
     var lastMove: Date = .distantPast
+    /// 動物スキン: つままれた動物が左を向いているか(頭はいつもアイコンの方へ向ける)と、向きを変えた時刻
+    var facesLeft = false
+    var facingChanged: Date = .distantPast
     /// 12 時間になる距離。真下に引っ張ったとき画面下端の少し上に来るよう画面ごとに決める
     var maxDistance: CGFloat = 600
     var isDragging = false
@@ -151,6 +154,8 @@ final class DragController {
         model.animalReturn = nil
         model.swingAngle = 0
         model.lastMove = .distantPast
+        model.facesLeft = false
+        model.facingChanged = .distantPast
         model.isDragging = true
         model.isVisible = true
         lastHapticDistance = 0
@@ -167,6 +172,12 @@ final class DragController {
         model.swingAngle = model.swing(at: now) * 0.7 + target * 0.3
         model.lastMove = now
         model.cursor = cursor
+        // 動物はアイコンの方を向く。真下あたりで向きがばたつかないよう、4pt 越えてから向きを変える
+        let home = model.origin.x - cursor.x
+        if (model.facesLeft && home > 4) || (!model.facesLeft && home < -4) {
+            model.facesLeft.toggle()
+            model.facingChanged = now
+        }
         let seconds = TimeMapping.seconds(progress: Double(model.progress), exponent: Double(Tuning.shared.exponent))
         if seconds != model.seconds { model.seconds = seconds }
         playHaptics(seconds: seconds)
@@ -177,16 +188,25 @@ final class DragController {
         if let animal = model.animal, model.distance > 30 {
             let hang = AnimalCarry.hang(animal, model: model, distance: model.distance, angle: model.angle)
             let now = Date()
-            let sway = model.swing(at: now) + 0.08 * CGFloat(sin(now.timeIntervalSinceReferenceDate * 3)) + AnimalCarry.lean
-            let hangAt = AnimalCarry.hangTransform(scruff: hang.scruff, scale: hang.scale, sway: sway, anchor: animal.scruff)
+            let sway = model.swing(at: now) + 0.08 * CGFloat(sin(now.timeIntervalSinceReferenceDate * 3))
+                + AnimalCarry.towardHome(from: hang.scruff, origin: model.origin)
+            let facing = AnimalCarry.facing(model, at: now)
+            let hangAt = AnimalCarry.hangTransform(scruff: hang.scruff, scale: hang.scale, sway: sway, anchor: animal.scruff,
+                                                   flip: facing)
+            let end = animal.holdFeet.applying(hangAt)
+            // 道を駆け上がる向きが、今向いている向きと同じなら振り返らないので、向きを変える時間は短い
+            let start = AnimalCarry.ringPoint(center: model.origin, radius: model.rootRadius, toward: end)
+            let tangent = AnimalCarry.tangent(start, AnimalCarry.control(start, end), end, 1)
+            let runsLeft = AnimalCarry.orientation(heading: atan2(-tangent.y, -tangent.x)).mirror
             model.animalReturn = AnimalReturn(
-                turn: 0.32,
+                turn: runsLeft == (facing < 0) ? 0.22 : 0.32,
                 run: min(max(0.7 + model.distance / 300, 0.8), 1.5),
                 hop: 0.3,
                 scruff: hang.scruff,
                 scale: hang.scale,
                 sway: sway,
-                end: animal.holdFeet.applying(hangAt)
+                facing: facing,
+                end: end
             )
         }
         // 根元に戻ってぷるんと収まったら、本物のアイコンに入れ替える。タイマーはそこから数え始める

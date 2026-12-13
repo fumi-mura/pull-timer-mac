@@ -112,3 +112,29 @@ final class EasingTests: XCTestCase {
         XCTAssertEqual(Easing.popIn(1), 1, accuracy: 0.01)
     }
 }
+
+final class AnimalCarryTests: XCTestCase {
+    private let origin = CGPoint(x: 100, y: 10)
+
+    /// 真下に引けばまっすぐぶら下がり、左右に引いたときは鏡写しに同じだけアイコンの方へ傾く
+    func testHeadPointsHomeSymmetrically() {
+        XCTAssertEqual(AnimalCarry.towardHome(from: CGPoint(x: 100, y: 200), origin: origin), 0, accuracy: 0.0001)
+        let left = AnimalCarry.towardHome(from: CGPoint(x: 40, y: 150), origin: origin)
+        let right = AnimalCarry.towardHome(from: CGPoint(x: 160, y: 150), origin: origin)
+        XCTAssertGreaterThan(left, 0)
+        XCTAssertEqual(left, -right, accuracy: 0.0001)
+        // 真横でも 65° まで
+        XCTAssertLessThanOrEqual(AnimalCarry.towardHome(from: CGPoint(x: -300, y: 12), origin: origin), 1.13)
+    }
+
+    func testFacingTurnsAround() {
+        let model = DragModel()
+        let now = Date()
+        XCTAssertEqual(AnimalCarry.facing(model, at: now), 1)
+        model.facesLeft = true
+        model.facingChanged = now
+        XCTAssertEqual(AnimalCarry.facing(model, at: now), 1, accuracy: 0.0001)
+        XCTAssertEqual(AnimalCarry.facing(model, at: now.addingTimeInterval(0.1)), 0, accuracy: 0.0001)
+        XCTAssertEqual(AnimalCarry.facing(model, at: now.addingTimeInterval(0.3)), -1, accuracy: 0.0001)
+    }
+}

@@ -532,17 +532,6 @@
         }
       }
     },
-    "Show Seconds Under 1 Hour" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1時間未満で秒を表示"
-          }
-        }
-      }
-    },
     "Skip Break" : {
       "extractionState" : "manual",
       "localizations" : {

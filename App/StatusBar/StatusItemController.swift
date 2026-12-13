@@ -15,7 +15,7 @@ final class StatusItemController: NSObject {
     private lazy var settings = SettingsWindowController(
         openTuningPanel: { [weak self] in self?.showTuningPanel() },
         showOnboarding: { [weak self] in self?.replayOnboarding() },
-        openPaywall: { [weak self] in self?.paywall.show() }
+        openPaywall: { [weak self] choices in self?.paywall.show(choices: choices) }
     )
     /// Pull Timer Pro のペイウォール(開いている間は Pro をお試しで使える)
     private lazy var paywall = PaywallController(preferences: preferences) { [weak self] in
@@ -55,7 +55,7 @@ final class StatusItemController: NSObject {
     private var growFrom: CGFloat?
     /// 広げている最中: 始めた時刻と、始めの幅
     private var grow: (start: Date, from: CGFloat)?
-    private static let growDuration: TimeInterval = 0.35
+    static let growDuration: TimeInterval = 0.35
 
     init(store: TimerStore) {
         self.store = store
@@ -118,13 +118,15 @@ final class StatusItemController: NSObject {
     }
 
     /// アイコンから垂らすパネル(ペイウォール)の上端の中央。アイコンが見えていないときは画面の上の真ん中
-    private var panelTop: (point: NSPoint, screen: NSScreen)? {
+    private var panelTop: PanelPlacement? {
         let anchor = self.anchor
         if let anchor, iconVisible(anchor) {
-            return (NSPoint(x: anchor.rect.midX, y: anchor.rect.minY - 4), anchor.screen)
+            return PanelPlacement(point: NSPoint(x: anchor.rect.midX, y: anchor.rect.minY - 4), screen: anchor.screen,
+                                  darkMenuBar: isDarkMenuBar)
         }
         guard let screen = anchor?.screen ?? NSScreen.main else { return nil }
-        return (NSPoint(x: screen.visibleFrame.midX, y: screen.visibleFrame.maxY - 8), screen)
+        return PanelPlacement(point: NSPoint(x: screen.visibleFrame.midX, y: screen.visibleFrame.maxY - 8), screen: screen,
+                              darkMenuBar: isDarkMenuBar)
     }
 
     /// 開発用: 案内を済ませた記録を消して、もう一度出す

@@ -1,34 +1,51 @@
 import AppKit
 import SwiftUI
 
+/// ペイウォールを出す場所: パネルの上端の中央と画面(メニューバーのアイコンの真下)、メニューバーが暗いか
+struct PanelPlacement {
+    var point: NSPoint
+    var screen: NSScreen
+    var darkMenuBar: Bool
+}
+
 /// ペイウォール。メニューバーのアイコンの真下に垂れるパネルで出す(設定のウインドウと見分けられるように)。
+/// パネルはメニューバーと同じ明るさにして、見本の白黒の絵をメニューバーと同じ色で見せる。
 /// 上に選んでいる Pro の見た目で動く見本(`ProPreview`)を置き、その下で設定画面と同じ部品(`ProSettings`)で選ぶ。
-/// 選んだものは設定に残るが、買うまではメニューバーには出ない(見本と、設定画面の鍵の付いた項目にだけ出る)。
-/// 買うとそのままメニューバーに出るので、パネルを閉じる。
+/// ここで選ぶものは設定とは別(開いたときに設定の選択を写した下書き)。買ったら、ここで選んだものを設定にして閉じる。
 final class PaywallController {
     private let preferences: Preferences
     private var pro: Pro { preferences.pro }
-    /// パネルの上端の中央と画面(メニューバーのアイコンの真下)
-    private let placement: () -> (point: NSPoint, screen: NSScreen)?
+    private let placement: () -> PanelPlacement?
     private var panel: KeyPanel?
     private var anchorTop = NSPoint.zero
     private var screen: NSScreen?
+    /// ペイウォールで選んでいるもの(設定とは別の、使い捨ての置き場)
+    private var draft: Preferences?
 
-    init(preferences: Preferences, placement: @escaping () -> (point: NSPoint, screen: NSScreen)?) {
+    private static let draftSuite = "com.fumi.pulltimer.mac.paywall"
+
+    init(preferences: Preferences, placement: @escaping () -> PanelPlacement?) {
         self.preferences = preferences
         self.placement = placement
     }
 
-    func show() {
-        if let panel {
+    /// - Parameter choices: 最初に選んでおくもの(設定画面で押した Pro の項目)。nil なら今の設定のまま
+    func show(choices: ProChoices? = nil) {
+        if let panel, let draft {
+            choices?.restore(to: draft)
             panel.makeKeyAndOrderFront(nil)
             return
         }
         guard let placement = placement() else { return }
+        let draft = Self.makeDraft()
+        (choices ?? ProChoices(preferences)).restore(to: draft)
+        self.draft = draft
         let view = PaywallView(
-            preferences: preferences,
+            choices: draft,
             pro: pro,
+            secondsStyle: preferences.secondsStyle,
             close: { [weak self] in self?.close() },
+            purchased: { [weak self] in self?.purchased() },
             resized: { [weak self] size in self?.fit(height: size.height) }
         )
         let hosting = NSHostingView(rootView: view)
@@ -36,6 +53,7 @@ final class PaywallController {
         let panel = MenuChrome.makePanel(content: hosting)
         // 色のパネルやポップアップがこの上に出るよう、メニューより低い高さにする。閉じるのは × と Esc だけ
         panel.level = .floating
+        panel.appearance = NSAppearance(named: placement.darkMenuBar ? .darkAqua : .aqua)
         self.panel = panel
         anchorTop = placement.point
         screen = placement.screen
@@ -44,7 +62,20 @@ final class PaywallController {
         panel.makeKeyAndOrderFront(nil)
     }
 
-    /// 中身の高さが変わったら(カスタムの色を開いたなど)、上端をアイコンの下にそろえたまま合わせる
+    /// 設定とは別の置き場。前に開いたときの残りは消しておく
+    private static func makeDraft() -> Preferences {
+        UserDefaults.standard.removePersistentDomain(forName: draftSuite)
+        let defaults = UserDefaults(suiteName: draftSuite) ?? UserDefaults()
+        return Preferences(defaults: defaults, pro: Pro(defaults: defaults, purchased: true))
+    }
+
+    /// 買えた(または復元できた)。ここで選んだものを設定にして閉じる
+    private func purchased() {
+        if let draft { ProChoices(draft).restore(to: preferences) }
+        close()
+    }
+
+    /// 中身の高さが変わったら、上端をアイコンの下にそろえたまま合わせる
     private func fit(height: CGFloat) {
         guard let panel, height > 0 else { return }
         let size = NSSize(width: PaywallView.width, height: ceil(height))
@@ -52,21 +83,67 @@ final class PaywallController {
         if let visible = screen?.visibleFrame {
             frame.origin.x = min(max(frame.origin.x, visible.minX + 4), visible.maxX - frame.width - 4)
         }
-        if frame != panel.frame { panel.setFrame(frame, display: true) }
+        guard frame != panel.frame else { return }
+        panel.setFrame(frame, display: true)
+        // 透明な角丸のパネルは、大きさを変えたら影を描き直さないと前の大きさの影が残る
+        panel.invalidateShadow()
     }
 
     func close() {
         panel?.orderOut(nil)
         panel = nil
+        draft = nil
+        UserDefaults.standard.removePersistentDomain(forName: Self.draftSuite)
+    }
+}
+
+/// Pro の機能で選んだもの。設定とペイウォールの下書きの間で写す
+struct ProChoices {
+    var skin: Skin
+    var colorPreset: Int
+    var swapColors: Bool
+    var customTop: UInt32
+    var customBottom: UInt32
+    var userPresets: [Water.Preset]
+    var breakEnabled: Bool
+    var breakMinutes: Int
+    var breakColorPreset: Int
+
+    init(_ p: Preferences) {
+        skin = p.skin
+        colorPreset = p.colorPreset
+        swapColors = p.swapColors
+        customTop = p.customTop
+        customBottom = p.customBottom
+        userPresets = p.userPresets
+        breakEnabled = p.breakEnabled
+        breakMinutes = p.breakMinutes
+        breakColorPreset = p.breakColorPreset
+    }
+
+    func restore(to p: Preferences) {
+        p.userPresets = userPresets
+        p.skin = skin
+        p.colorPreset = colorPreset
+        p.swapColors = swapColors
+        p.customTop = customTop
+        p.customBottom = customBottom
+        p.breakEnabled = breakEnabled
+        p.breakMinutes = breakMinutes
+        p.breakColorPreset = breakColorPreset
     }
 }
 
 /// ペイウォールの中身。設定画面と見分けられるよう、例外として大きな名前(Pull Timer Pro)を上に置き、
 /// 購入のボタンを幅いっぱいにする。見本・選ぶ部品・購入と復元だけで、説明文は付けない
 struct PaywallView: View {
-    @Bindable var preferences: Preferences
+    /// ペイウォールで選んでいるもの(設定とは別)
+    @Bindable var choices: Preferences
     var pro: Pro
+    var secondsStyle: MenuBarTime.SecondsStyle
     var close: () -> Void
+    /// 買えた(復元できた)とき
+    var purchased: () -> Void
     var resized: (CGSize) -> Void
 
     static let width: CGFloat = 380
@@ -90,9 +167,11 @@ struct PaywallView: View {
                 .accessibilityLabel(Text("Close"))
             }
 
-            ProPreview(preferences: preferences)
+            ProPreview(preferences: choices, secondsStyle: secondsStyle, width: Self.width - 48)
 
-            ProSettings(preferences: preferences)
+            // 高さが変わらないよう、カスタムの色はいつも出しておく(変えるとカスタムを選んだことになる)。
+            // 下書きなので、自分の色を足したり消したりはしない
+            ProSettings(preferences: choices, inPaywall: true)
 
             VStack(spacing: 10) {
                 if pro.isPurchased {
@@ -100,7 +179,7 @@ struct PaywallView: View {
                         .foregroundStyle(.secondary)
                 } else {
                     Button {
-                        Task { if await pro.purchase() { close() } }
+                        Task { if await pro.purchase() { purchased() } }
                     } label: {
                         Group {
                             if let product = pro.product {
@@ -119,7 +198,7 @@ struct PaywallView: View {
                     Button("Restore Purchase") {
                         Task {
                             await pro.restore()
-                            if pro.isPurchased { close() }
+                            if pro.isPurchased { purchased() }
                         }
                     }
                     .buttonStyle(.plain)

@@ -8,7 +8,8 @@ struct SettingsView: View {
     var showsDeveloper: Bool
     var openTuningPanel: () -> Void
     var showOnboarding: () -> Void
-    var openPaywall: () -> Void
+    /// ペイウォールを開く。渡すのは最初に選んでおくもの(nil なら今の設定のまま)
+    var openPaywall: (ProChoices?) -> Void
 
     @State private var notificationsAllowed = true
 
@@ -19,7 +20,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 22) {
             ProSettings(
                 preferences: preferences,
-                willChangeToPro: { if !preferences.pro.isPurchased { openPaywall() } },
+                willChangeToPro: willChangeToPro,
                 showsProMark: !preferences.pro.isPurchased
             )
 
@@ -32,7 +33,6 @@ struct SettingsView: View {
                 }
                 .fixedSize()
                 .selectableTitle("Clear Finished Timers At")
-                SelectableToggle("Show Seconds Under 1 Hour", isOn: $preferences.secondsUnderHour)
                 SelectableToggle("Haptic Feedback", isOn: $preferences.hapticsEnabled)
                 SelectableToggle("Keep Display On While a Timer Runs", isOn: $preferences.keepDisplayOn)
                 SelectableToggle("Open at Login", isOn: Binding(
@@ -49,7 +49,7 @@ struct SettingsView: View {
             // Pro を買っていなければ、ペイウォールを開くボタンと、購入の復元
             if !preferences.pro.isPurchased {
                 HStack(spacing: 10) {
-                    Button(action: openPaywall) { Text(verbatim: "Pull Timer Pro") }
+                    Button { openPaywall(nil) } label: { Text(verbatim: "Pull Timer Pro") }
                     Button("Restore Purchase") { Task { await preferences.pro.restore() } }
                         .disabled(preferences.pro.isBusy)
                 }
@@ -89,6 +89,18 @@ struct SettingsView: View {
         }
     }
 
+    /// 買っていない人が Pro の項目を選んだ: 設定は今のまま(メニューバーに出ているもの)にして、
+    /// 選んだものを入れたペイウォールを開く。値が変わったあとで写すので、次の一巡で行う
+    private func willChangeToPro() {
+        guard !preferences.pro.isPurchased else { return }
+        let before = ProChoices(preferences)
+        DispatchQueue.main.async {
+            let wanted = ProChoices(preferences)
+            before.restore(to: preferences)
+            openPaywall(wanted)
+        }
+    }
+
     private func refresh() {
         preferences.refreshLaunchAtLogin()
         NotificationScheduler.shared.refreshStatus { allowed in
@@ -109,9 +121,10 @@ final class SettingsWindowController {
     private var window: NSWindow?
     private let openTuningPanel: () -> Void
     private let showOnboarding: () -> Void
-    private let openPaywall: () -> Void
+    private let openPaywall: (ProChoices?) -> Void
 
-    init(openTuningPanel: @escaping () -> Void, showOnboarding: @escaping () -> Void, openPaywall: @escaping () -> Void) {
+    init(openTuningPanel: @escaping () -> Void, showOnboarding: @escaping () -> Void,
+         openPaywall: @escaping (ProChoices?) -> Void) {
         self.openTuningPanel = openTuningPanel
         self.showOnboarding = showOnboarding
         self.openPaywall = openPaywall

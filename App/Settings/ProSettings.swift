@@ -8,10 +8,13 @@ struct ProSettings: View {
     var willChangeToPro: () -> Void = {}
     /// 項目の横に鍵を出すか(買っていない人の設定画面)
     var showsProMark = false
+    /// ペイウォールの中か(下書きなので自分の色は足さない。高さが変わらないようカスタムの色はいつも出す)
+    var inPaywall = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            WaterColorPicker(preferences: preferences, willChangeToPro: willChangeToPro, showsProMark: showsProMark)
+            WaterColorPicker(preferences: preferences, willChangeToPro: willChangeToPro, showsProMark: showsProMark,
+                             editsPresets: !inPaywall, alwaysShowsCustom: inPaywall)
 
             breakSettings
 

@@ -72,6 +72,104 @@ final class DragModel {
         return (0, release.angle, max(0.6, stretch), shift)
     }
 
+    /// 引っ張り始め。座標はこのモデルの面(左上原点)のもの
+    func reset(origin: CGPoint, radius: CGFloat, colors: Water.Colors, animal: Animal?, ink: NSColor, trailColor: NSColor,
+               canvas: CGSize, maxDistance: CGFloat) {
+        self.canvas = canvas
+        self.origin = origin
+        cursor = origin
+        rootRadius = radius
+        topColor = Color(nsColor: colors.top)
+        bottomColor = Color(nsColor: colors.bottom)
+        self.ink = Color(nsColor: ink)
+        self.animal = animal
+        self.trailColor = trailColor
+        inkColor = ink
+        self.maxDistance = maxDistance
+        seconds = TimeMapping.minSeconds
+        release = nil
+        animalReturn = nil
+        swingAngle = 0
+        lastMove = .distantPast
+        facesLeft = false
+        facingChanged = .distantPast
+        isDragging = true
+        isVisible = true
+    }
+
+    /// カーソルが動いた。つままれた動物の揺れと向きも変える
+    func move(to cursor: CGPoint, at now: Date) {
+        let dx = cursor.x - self.cursor.x
+        let target = min(max(dx * 0.05, -0.7), 0.7)
+        swingAngle = swing(at: now) * 0.7 + target * 0.3
+        lastMove = now
+        self.cursor = cursor
+        // 動物は引っ張った方(調整パネルでオフならアイコンの方)を向く。
+        // 真下あたりで向きがばたつかないよう、アイコンの真下から 4pt 越えてから向きを変える
+        let home = origin.x - cursor.x
+        let out = Tuning.shared.animalHeadsOut
+        let toRight = out ? home < -4 : home > 4
+        let toLeft = out ? home > 4 : home < -4
+        if (facesLeft && toRight) || (!facesLeft && toLeft) {
+            facesLeft.toggle()
+            facingChanged = now
+        }
+    }
+
+    /// 離した。根元へ戻る動き(動物は道を駆け上がる)を決め、戻って収まるまでの秒を返す。
+    /// - Parameter landing: タイマーが始まるとき、動物が走ったまま入るメニューバーの画像の、絵をずらす量
+    ///   (`StatusIcon.revealed` の keep で左へずれる分。動いているカプセルに入るなら 0)。
+    ///   nil ならタイマーは始まらず、動物は丸の中に座る
+    @discardableResult
+    func letGo(landing: CGFloat?, at now: Date) -> TimeInterval {
+        // 動物は道を駆け上がって戻る。遠いほど少し長く走る
+        if let animal, distance > 30 {
+            let hang = AnimalCarry.hang(animal, model: self, distance: distance, angle: angle)
+            let sway = swing(at: now) + 0.08 * CGFloat(sin(now.timeIntervalSinceReferenceDate * 3))
+                + AnimalCarry.heading(from: hang.scruff, origin: origin, outward: Tuning.shared.animalHeadsOut)
+            let facing = AnimalCarry.facing(self, at: now)
+            let hangAt = AnimalCarry.hangTransform(scruff: hang.scruff, scale: hang.scale, sway: sway, anchor: animal.scruff,
+                                                   flip: facing)
+            let end = animal.holdFeet.applying(hangAt)
+            // 道を駆け上がる向きが、今向いている向きと同じなら振り返らないので、向きを変える時間は短い
+            let start = AnimalCarry.ringPoint(center: origin, radius: rootRadius, toward: end)
+            let control = AnimalCarry.control(start, end)
+            let runsLeft = AnimalCarry.runsLeft(from: end, to: start, facing: facing)
+            // 足は進んだ道のりに合わせて動かす。道の真ん中の大きさで、道の終わりまでに進む形の数を決める
+            let middle = AnimalCarry.point(start, control, end, 0.5)
+            let middleScale = AnimalCarry.base(animal, rootRadius: rootRadius)
+                * AnimalCarry.grow(animal, hypot(middle.x - origin.x, middle.y - origin.y))
+            let endPhase = animal.crouchIndex + AnimalCarry.length(start, control, end) / (animal.stride * middleScale)
+            let hop: CGFloat = 0.3
+            animalReturn = AnimalReturn(
+                turn: runsLeft == (facing < 0) ? 0.22 : 0.32,
+                run: min(max(0.7 + distance / 300, 0.8), 1.5),
+                hop: hop,
+                runsLeft: runsLeft,
+                endPhase: endPhase,
+                landing: landing,
+                landingPhase: endPhase + (hop + (landing == nil ? 0 : Tuning.shared.animalSettleDelay)) * AnimalReturn.hopSpeed,
+                scruff: hang.scruff,
+                scale: hang.scale,
+                sway: sway,
+                facing: facing,
+                end: end
+            )
+        }
+        release = (now, distance, angle)
+        isDragging = false
+        return settleTime
+    }
+
+    /// 根元に戻って弾みが収まるまでの時間。
+    /// 離してから、本物のアイコンに入れ替えてタイマーが始まるまで。
+    /// 水は根元に戻って弾んでから `settleDelay` だけ待つ。
+    /// 動物が走ったままメニューバーに入るときは、丸の中で `animalSettleDelay` だけ走り続けてから入れ替える
+    var settleTime: TimeInterval {
+        if animalReturn?.landing != nil { return TimeInterval(impactTime + Tuning.shared.animalSettleDelay) }
+        return TimeInterval(impactTime + Tuning.shared.settleDelay)
+    }
+
     /// ある時刻の、つままれた動物の揺れ。カーソルが止まると振れながら収まる
     func swing(at date: Date) -> CGFloat {
         let t = CGFloat(max(0, date.timeIntervalSince(lastMove)))
@@ -138,26 +236,16 @@ final class DragController {
         let panel = self.panel ?? makePanel()
         panel.setFrame(screen.frame, display: true)
 
-        model.canvas = screen.frame.size
-        model.origin = toCanvas(root)
-        model.cursor = model.origin
-        model.rootRadius = radius
-        model.topColor = Color(nsColor: colors.top)
-        model.bottomColor = Color(nsColor: colors.bottom)
-        model.ink = Color(nsColor: ink)
-        model.animal = Preferences.shared.activeSkin.animal
-        model.trailColor = trailColor
-        model.inkColor = ink
-        model.maxDistance = max(120, root.y - screen.frame.minY - Tuning.shared.bottomMargin)
-        model.seconds = TimeMapping.minSeconds
-        model.release = nil
-        model.animalReturn = nil
-        model.swingAngle = 0
-        model.lastMove = .distantPast
-        model.facesLeft = false
-        model.facingChanged = .distantPast
-        model.isDragging = true
-        model.isVisible = true
+        model.reset(
+            origin: toCanvas(root),
+            radius: radius,
+            colors: colors,
+            animal: Preferences.shared.activeSkin.animal,
+            ink: ink,
+            trailColor: trailColor,
+            canvas: screen.frame.size,
+            maxDistance: max(120, root.y - screen.frame.minY - Tuning.shared.bottomMargin)
+        )
         lastHapticDistance = 0
         lastSeconds = TimeMapping.minSeconds
         wasInCancelZone = true
@@ -165,23 +253,7 @@ final class DragController {
     }
 
     func update(mouse: NSPoint) {
-        let cursor = toCanvas(mouse)
-        let now = Date()
-        let dx = cursor.x - model.cursor.x
-        let target = min(max(dx * 0.05, -0.7), 0.7)
-        model.swingAngle = model.swing(at: now) * 0.7 + target * 0.3
-        model.lastMove = now
-        model.cursor = cursor
-        // 動物は引っ張った方(調整パネルでオフならアイコンの方)を向く。
-        // 真下あたりで向きがばたつかないよう、アイコンの真下から 4pt 越えてから向きを変える
-        let home = model.origin.x - cursor.x
-        let out = Tuning.shared.animalHeadsOut
-        let toRight = out ? home < -4 : home > 4
-        let toLeft = out ? home > 4 : home < -4
-        if (model.facesLeft && toRight) || (!model.facesLeft && toLeft) {
-            model.facesLeft.toggle()
-            model.facingChanged = now
-        }
+        model.move(to: toCanvas(mouse), at: Date())
         let seconds = TimeMapping.seconds(progress: Double(model.progress), exponent: Double(Tuning.shared.exponent))
         if seconds != model.seconds { model.seconds = seconds }
         playHaptics(seconds: seconds)
@@ -191,48 +263,12 @@ final class DragController {
     ///   (`StatusIcon.revealed` の keep で左へずれる分。動いているカプセルに入るなら 0)。
     ///   nil ならタイマーは始まらず、動物は丸の中に座る
     func end(landing: CGFloat? = nil) {
-        // 動物は道を駆け上がって戻る。遠いほど少し長く走る
-        if let animal = model.animal, model.distance > 30 {
-            let hang = AnimalCarry.hang(animal, model: model, distance: model.distance, angle: model.angle)
-            let now = Date()
-            let sway = model.swing(at: now) + 0.08 * CGFloat(sin(now.timeIntervalSinceReferenceDate * 3))
-                + AnimalCarry.heading(from: hang.scruff, origin: model.origin, outward: Tuning.shared.animalHeadsOut)
-            let facing = AnimalCarry.facing(model, at: now)
-            let hangAt = AnimalCarry.hangTransform(scruff: hang.scruff, scale: hang.scale, sway: sway, anchor: animal.scruff,
-                                                   flip: facing)
-            let end = animal.holdFeet.applying(hangAt)
-            // 道を駆け上がる向きが、今向いている向きと同じなら振り返らないので、向きを変える時間は短い
-            let start = AnimalCarry.ringPoint(center: model.origin, radius: model.rootRadius, toward: end)
-            let control = AnimalCarry.control(start, end)
-            let runsLeft = AnimalCarry.runsLeft(from: end, to: start, facing: facing)
-            // 足は進んだ道のりに合わせて動かす。道の真ん中の大きさで、道の終わりまでに進む形の数を決める
-            let middle = AnimalCarry.point(start, control, end, 0.5)
-            let middleScale = AnimalCarry.base(animal, rootRadius: model.rootRadius)
-                * AnimalCarry.grow(animal, hypot(middle.x - model.origin.x, middle.y - model.origin.y))
-            let endPhase = animal.crouchIndex + AnimalCarry.length(start, control, end) / (animal.stride * middleScale)
-            let hop: CGFloat = 0.3
-            model.animalReturn = AnimalReturn(
-                turn: runsLeft == (facing < 0) ? 0.22 : 0.32,
-                run: min(max(0.7 + model.distance / 300, 0.8), 1.5),
-                hop: hop,
-                runsLeft: runsLeft,
-                endPhase: endPhase,
-                landing: landing,
-                landingPhase: endPhase + (hop + (landing == nil ? 0 : Tuning.shared.animalSettleDelay)) * AnimalReturn.hopSpeed,
-                scruff: hang.scruff,
-                scale: hang.scale,
-                sway: sway,
-                facing: facing,
-                end: end
-            )
-        }
+        let starts = !model.isInCancelZone
+        let settle = model.letGo(landing: landing, at: Date())
         // 根元に戻ってぷるんと収まったら、本物のアイコンに入れ替える。タイマーはそこから数え始める
-        let settle = settleTime(from: model.distance)
-        if !model.isInCancelZone {
+        if starts {
             store.start(seconds: model.seconds, after: settle)
         }
-        model.release = (Date(), model.distance, model.angle)
-        model.isDragging = false
         schedule(after: settle) { [weak self] in
             guard let self else { return }
             self.model.isVisible = false
@@ -240,16 +276,6 @@ final class DragController {
             self.onSettled?()
         }
     }
-
-    /// 根元に戻って弾みが収まるまでの時間。
-    /// 離してから、本物のアイコンに入れ替えてタイマーが始まるまで。
-    /// 水は根元に戻って弾んでから `settleDelay` だけ待つ。
-    /// 動物が走ったままメニューバーに入るときは、丸の中で `animalSettleDelay` だけ走り続けてから入れ替える
-    private func settleTime(from distance: CGFloat) -> TimeInterval {
-        if model.animalReturn?.landing != nil { return TimeInterval(model.impactTime + Tuning.shared.animalSettleDelay) }
-        return TimeInterval(model.impactTime + Tuning.shared.settleDelay)
-    }
-
     /// 一定の距離ごとに軽く、1 分・10 分・1 時間の節目では少し強く振動させる。
     /// 振動するのは感圧トラックパッドだけ。
     private func playHaptics(seconds: Int) {
@@ -308,6 +334,8 @@ final class DragController {
 
 struct DragOverlayView: View {
     let model: DragModel
+    /// 引っ張っている間の時間を出すか(ペイウォールの見本では出さない)
+    var showsLabel = true
 
     var body: some View {
         TimelineView(.animation(paused: !model.isVisible)) { context in
@@ -333,7 +361,7 @@ struct DragOverlayView: View {
                 }
 
                 // 取り消しになる所では時間を出さない(離しても始まらないことが分かる)
-                if model.isDragging, !model.isInCancelZone {
+                if showsLabel, model.isDragging, !model.isInCancelZone {
                     label
                 }
             }

@@ -97,6 +97,7 @@ final class StatusItemController: NSObject {
         }
         refresh()
         observeTuning()
+        observeShortcut()
         // メニューバーに並んで位置が決まってから、初回の案内を出す
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.showOnboarding() }
     }
@@ -477,13 +478,14 @@ final class StatusItemController: NSObject {
         onboarding.finish()
         NotificationScheduler.shared.refreshStatus()
         store.removeOldFinished()
-        guard let anchor else { return }
+        // アイコンが見えていない(ノッチの後ろなど)ときは、キーで開いても見えるよう画面の上の真ん中に出す
+        guard let placement = panelPlacement else { return }
         let actions = MenuPanelController.Actions(
             cancel: { [weak self] id in self?.store.cancel(id) },
             restart: { [weak self] id in self?.store.restart(id) },
             remove: { [weak self] id in self?.store.removeFinished(id) },
             rename: { [weak self] id, name in self?.store.rename(id, to: name) },
-            start: { [weak self] seconds in self?.store.start(seconds: seconds) },
+            start: { [weak self] seconds in self?.startFromMenu(seconds: seconds) },
             openSettings: { [weak self] in self?.showSettings() },
             openNotificationSettings: { NotificationScheduler.shared.openSettings() },
             quit: { NSApp.terminate(nil) }
@@ -493,9 +495,38 @@ final class StatusItemController: NSObject {
             store: store,
             notificationsAllowed: NotificationScheduler.shared.isAuthorized,
             actions: actions,
-            below: anchor.rect,
-            on: anchor.screen
+            below: NSRect(x: placement.point.x, y: placement.point.y + 4, width: 0, height: 0),
+            on: placement.screen
         )
+    }
+
+    /// メニュー(マウスでもキーでも)から始める。待機中の丸からなら、引っ張って始めたときと同じく丸からカプセルへ広げる
+    private func startFromMenu(seconds: Int) {
+        if running == nil, !isIconHidden, !reduceMotion {
+            grow = (Date(), statusItem.button?.image?.size.width ?? iconStyle.diameter)
+        }
+        store.start(seconds: seconds)
+    }
+
+    /// メニューを開くキー(ほかのアプリを使っている間も効く)。設定で決めていなければ持たない
+    private var hotKey: GlobalHotKey?
+
+    /// キーが変わったら登録し直す。設定画面で新しいキーを記録している間は外しておく
+    private func observeShortcut() {
+        let shortcut = withObservationTracking {
+            preferences.recordingShortcut ? nil : preferences.startShortcut
+        } onChange: { [owner = WeakRef(self)] in
+            DispatchQueue.main.async { owner.value?.observeShortcut() }
+        }
+        guard shortcut != hotKeyShortcut else { return }
+        hotKey = nil
+        hotKeyShortcut = shortcut
+        hotKey = shortcut.flatMap { GlobalHotKey($0) { [weak self] in self?.shortcutPressed() } }
+    }
+    private var hotKeyShortcut: KeyShortcut?
+
+    private func shortcutPressed() {
+        if menuPanel.isShown { menuPanel.close() } else { showMenu() }
     }
 
     /// 開いているメニューの行が増えたり減ったりしたら、大きさを合わせる

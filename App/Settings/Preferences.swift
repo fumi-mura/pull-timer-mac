@@ -68,6 +68,18 @@ final class Preferences {
     var breakMinutes: Int {
         didSet { defaults.set(breakMinutes, forKey: Key.breakMinutes) }
     }
+    /// メニューを開くキー(ほかのアプリを使っている間も効く)。最初は決めていない
+    var startShortcut: KeyShortcut? {
+        didSet {
+            if let data = startShortcut.flatMap({ try? JSONEncoder().encode($0) }) {
+                defaults.set(data, forKey: Key.startShortcut)
+            } else {
+                defaults.removeObject(forKey: Key.startShortcut)
+            }
+        }
+    }
+    /// 設定画面でキーを記録している間。今のキーを押しても記録できるよう、その間はキーを外しておく(残さない)
+    var recordingShortcut = false
     /// ログイン時に起動するか。システムの登録の状態をそのまま映す
     private(set) var launchAtLogin: Bool
 
@@ -85,6 +97,7 @@ final class Preferences {
         static let breakColorPreset = "breakColorPreset"
         static let skin = "skin"
         static let historyClearHour = "historyClearHour"
+        static let startShortcut = "startShortcut"
     }
 
     init(defaults: UserDefaults = .standard, pro: Pro = .shared) {
@@ -105,6 +118,8 @@ final class Preferences {
         breakColorPreset = defaults.object(forKey: Key.breakColorPreset) as? Int ?? Water.breakDefaultPreset
         skin = defaults.string(forKey: Key.skin).flatMap(Skin.init(rawValue:)) ?? .none
         historyClearHour = defaults.object(forKey: Key.historyClearHour) as? Int ?? FinishedCleanup.defaultHour
+        startShortcut = defaults.data(forKey: Key.startShortcut)
+            .flatMap { try? JSONDecoder().decode(KeyShortcut.self, from: $0) }
         launchAtLogin = SMAppService.mainApp.status == .enabled
         // 消したプリセットを選んだまま終わっていたら、標準に戻す
         if colorPreset < 0 || colorPreset > Water.builtInPresets.count + userPresets.count {

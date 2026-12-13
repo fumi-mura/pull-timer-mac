@@ -35,6 +35,10 @@ struct SettingsView: View {
                     }
                 }
                 RowDivider()
+                SettingRow("Keyboard Shortcut") {
+                    ShortcutRecorder(preferences: preferences)
+                }
+                RowDivider()
                 SelectableToggle("Haptic Feedback", isOn: $preferences.hapticsEnabled)
                 RowDivider()
                 SelectableToggle("Keep Display On While a Timer Runs", isOn: $preferences.keepDisplayOn)

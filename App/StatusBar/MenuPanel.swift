@@ -16,11 +16,16 @@ final class MenuPanelController {
         var openSettings: () -> Void
         var openNotificationSettings: () -> Void
         var quit: () -> Void
+        /// 閉じるだけ(パネルの側で入れる)
+        var close: () -> Void = {}
     }
 
     private var panel: KeyPanel?
     private var hosting: NSHostingView<MenuPanelView>?
     private let monitors = EventMonitors()
+    /// 分の入力欄と、矢印キーで選んでいる長さ
+    private var keyboard = MenuKeyboard()
+    private var actions: Actions?
     /// パネルの上端の中央(画面座標)。大きさが変わっても、ここを基準に置き直す
     private var anchorTop = NSPoint.zero
     private var screen: NSScreen?
@@ -38,7 +43,10 @@ final class MenuPanelController {
         wrapped.openSettings = { [weak self] in self?.close(); actions.openSettings() }
         wrapped.openNotificationSettings = { [weak self] in self?.close(); actions.openNotificationSettings() }
         wrapped.quit = { [weak self] in self?.close(); actions.quit() }
-        let view = MenuPanelView(store: store, notificationsAllowed: notificationsAllowed, actions: wrapped)
+        wrapped.close = { [weak self] in self?.close() }
+        keyboard = MenuKeyboard()
+        self.actions = wrapped
+        let view = MenuPanelView(store: store, notificationsAllowed: notificationsAllowed, actions: wrapped, keyboard: keyboard)
 
         let hosting = NSHostingView(rootView: view)
         hosting.sizingOptions = []
@@ -66,20 +74,40 @@ final class MenuPanelController {
         panel?.orderOut(nil)
         panel = nil
         hosting = nil
+        actions = nil
     }
 
     private func installMonitors() {
         // ほかのアプリを押したら閉じる
         monitors.onClickElsewhere { [weak self] in self?.close() }
-        // このアプリのほかのウインドウを押したとき、Esc を押したとき(名前の入力中でなければ)閉じる
+        // このアプリのほかのウインドウを押したとき、Esc を押したとき(名前の入力中でなければ)閉じる。
+        // 名前の入力中でなければ、分を打って Return で始め、分が空なら矢印キーで長さを選んで Return で始める
         monitors.onLocal([.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] event in
             guard let self, let panel = self.panel else { return event }
             switch event.type {
             case .keyDown:
-                let editing = panel.firstResponder is NSTextView
-                if event.keyCode == 53, !editing {
+                guard event.window === panel else { return event }
+                let renaming = panel.firstResponder is NSTextView && !self.keyboard.minutesFocused
+                if renaming { return event }
+                let plain = event.modifierFlags.isDisjoint(with: [.command, .option, .control])
+                switch event.keyCode {
+                case 53:
                     self.close()
                     return nil
+                case 36, 76:
+                    guard plain else { return event }
+                    if let seconds = self.keyboard.secondsToStart {
+                        self.actions?.start(seconds)
+                    } else {
+                        NSSound.beep()
+                    }
+                    return nil
+                case 123...126 where plain && self.keyboard.minutes.isEmpty:
+                    self.keyboard.highlighted = MenuKeyboard.move(self.keyboard.highlighted, keyCode: event.keyCode,
+                                                                  count: MenuPanelView.durations.count)
+                    return nil
+                default:
+                    return event
                 }
             default:
                 if event.window !== panel { self.close() }
@@ -183,11 +211,56 @@ struct PanelPlacement {
     var darkMenuBar: Bool
 }
 
+/// メニューをキーボードで使うときの状態。分の入力欄に打った数字と、矢印キーで選んでいる長さ(`MenuPanelView.durations` の番号)
+@Observable
+final class MenuKeyboard {
+    var minutes = "" {
+        didSet { if !minutes.isEmpty { highlighted = nil } }
+    }
+    var highlighted: Int?
+    /// 分の入力欄にキー入力が向いているか(名前の入力と見分ける)
+    var minutesFocused = false
+
+    /// 打てる分の長さ(タイマーの一番長い長さまで)
+    static let maxMinutes = TimeMapping.maxSeconds / 60
+
+    /// Return で始める長さ(秒)。分が打ってあればその長さ、なければ矢印キーで選んだ長さ
+    var secondsToStart: Int? {
+        if !minutes.isEmpty { return Self.seconds(minutes: minutes) }
+        return highlighted.map { MenuPanelView.durations[$0] }
+    }
+
+    /// 打った分を秒に。数字でない・0・長すぎるなら nil
+    static func seconds(minutes text: String) -> Int? {
+        guard let value = Int(text.trimmingCharacters(in: .whitespaces)), value > 0, value <= maxMinutes else { return nil }
+        return value * 60
+    }
+
+    /// 数字だけを残す(桁は一番長い長さまで)
+    static func digits(_ text: String) -> String {
+        String(text.filter(\.isASCII).filter(\.isNumber).prefix(String(maxMinutes).count))
+    }
+
+    /// 3 列に並んだ長さのボタンを、矢印キーで動く。何も選んでいなければ最初を選ぶ
+    static func move(_ index: Int?, keyCode: UInt16, count: Int, columns: Int = 3) -> Int? {
+        guard count > 0 else { return nil }
+        guard let index else { return 0 }
+        switch keyCode {
+        case 123: return index % columns == 0 ? index : index - 1
+        case 124: return index % columns == columns - 1 || index + 1 >= count ? index : index + 1
+        case 125: return index + columns < count ? index + columns : index
+        case 126: return index - columns >= 0 ? index - columns : index
+        default: return index
+        }
+    }
+}
+
 /// パネルの中身。標準のメニューと同じく、タイマーの一覧・タイマーを始める・設定と終了の間に薄い線を引く。
 struct MenuPanelView: View {
     var store: TimerStore
     var notificationsAllowed: Bool
     var actions: MenuPanelController.Actions
+    var keyboard: MenuKeyboard
 
     @State private var editingID: UUID?
     @State private var hoveredNameID: UUID?
@@ -195,17 +268,30 @@ struct MenuPanelView: View {
     @State private var hoveredRowID: UUID?
     @State private var draft = ""
     @FocusState private var nameFocused: Bool
+    @FocusState private var minutesFocused: Bool
 
     static let width: CGFloat = 290
 
     /// メニューから始められる長さ(秒)
-    private static let durations = [60, 180, 300, 600, 900, 1500, 1800, 2700, 3600]
+    static let durations = [60, 180, 300, 600, 900, 1500, 1800, 2700, 3600]
 
     private var running: [RunningTimer] { store.timers.sorted { $0.endDate < $1.endDate } }
     private var finished: [RunningTimer] { store.finished.sorted { $0.endDate > $1.endDate } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            // 開いたらすぐ分を打てる。Return で始める(キーは MenuPanelController が受け取る)
+            TextField(text: Binding(get: { keyboard.minutes }, set: { keyboard.minutes = MenuKeyboard.digits($0) }),
+                      prompt: Text("Minutes")) {
+                Text("Minutes")
+            }
+            .textFieldStyle(.roundedBorder)
+            .font(.system(size: 13, design: .rounded).monospacedDigit())
+            .focused($minutesFocused)
+            .padding(.horizontal, 5)
+            .padding(.top, 3)
+            .padding(.bottom, 2)
+            MenuSeparator()
             if !running.isEmpty || !finished.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(running) { timerRow($0, finished: false) }
@@ -220,8 +306,8 @@ struct MenuPanelView: View {
                 .padding(.horizontal, 10)
                 .padding(.bottom, 2)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 3), spacing: 0) {
-                ForEach(Self.durations, id: \.self) { seconds in
-                    HoverButton(action: { actions.start(seconds) }) {
+                ForEach(Array(Self.durations.enumerated()), id: \.element) { index, seconds in
+                    HoverButton(highlighted: keyboard.highlighted == index, action: { actions.start(seconds) }) {
                         Text(verbatim: TimeFormat.spoken(seconds))
                             .frame(maxWidth: .infinity)
                     }
@@ -243,6 +329,11 @@ struct MenuPanelView: View {
         .onChange(of: nameFocused) { _, focused in
             // ほかの所を押して入力欄から外れたら、そこまでの名前で決める
             if !focused, editingID != nil { commitRename() }
+        }
+        .onChange(of: minutesFocused) { _, focused in keyboard.minutesFocused = focused }
+        .onAppear {
+            // パネルが前に出てからでないと、入力欄にキー入力を向けられない
+            DispatchQueue.main.async { minutesFocused = true }
         }
     }
 
@@ -367,6 +458,8 @@ private struct MenuSeparator: View {
 
 /// メニューの項目のように、カーソルが乗ると背景がうっすら付くボタン
 struct HoverButton<Label: View>: View {
+    /// キーボードで選んでいる(カーソルが乗っているのと同じに見せる)
+    var highlighted = false
     var action: () -> Void
     @ViewBuilder var label: () -> Label
     @State private var hovering = false
@@ -379,7 +472,7 @@ struct HoverButton<Label: View>: View {
                 .frame(height: 24)
                 .background(
                     RoundedRectangle(cornerRadius: 5)
-                        .fill(Theme.accent.opacity(hovering ? 0.22 : 0))
+                        .fill(Theme.accent.opacity(hovering || highlighted ? 0.22 : 0))
                 )
                 .contentShape(Rectangle())
         }

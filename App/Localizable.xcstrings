@@ -224,6 +224,17 @@
         }
       }
     },
+    "Clear Shortcut" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キーを消去"
+          }
+        }
+      }
+    },
     "Close" : {
       "localizations" : {
         "ja" : {
@@ -362,6 +373,17 @@
         }
       }
     },
+    "Keyboard Shortcut" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キーボードショートカット"
+          }
+        }
+      }
+    },
     "Lavender" : {
       "comment" : "Water color preset name",
       "extractionState" : "manual",
@@ -393,6 +415,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "マスコット"
+          }
+        }
+      }
+    },
+    "Minutes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分"
           }
         }
       }
@@ -476,6 +509,17 @@
         }
       }
     },
+    "Press Keys" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キーを押してください"
+          }
+        }
+      }
+    },
     "Privacy Policy" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -515,6 +559,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pull Timer を終了"
+          }
+        }
+      }
+    },
+    "Record Shortcut" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キーを記録"
           }
         }
       }
@@ -615,6 +670,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ソーダ"
+          }
+        }
+      }
+    },
+    "Space" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スペース"
           }
         }
       }

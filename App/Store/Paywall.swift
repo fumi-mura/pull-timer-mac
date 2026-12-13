@@ -154,7 +154,8 @@ struct PaywallView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            HStack(alignment: .firstTextBaseline) {
+            // × は名前の高さの真ん中にそろえる
+            HStack(alignment: .center) {
                 Text(verbatim: "Pull Timer Pro")
                     .font(.system(size: 24, weight: .bold, design: .rounded))
                 Spacer()

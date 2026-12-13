@@ -336,10 +336,13 @@ struct DragOverlayView: View {
     let model: DragModel
     /// 引っ張っている間の時間を出すか(ペイウォールの見本では出さない)
     var showsLabel = true
+    /// 描く時刻(ペイウォールの見本では、戻る動きが見えるよう離したあとをゆっくりにする)
+    var time: (Date) -> Date = { $0 }
 
     var body: some View {
         TimelineView(.animation(paused: !model.isVisible)) { context in
-            let shape = model.shape(at: context.date)
+            let date = time(context.date)
+            let shape = model.shape(at: date)
             let origin = model.origin
             let tuning = Tuning.shared
             let pull = PullShape(
@@ -355,7 +358,7 @@ struct DragOverlayView: View {
             )
             ZStack(alignment: .topLeading) {
                 if let animal = model.animal {
-                    CarriedAnimal(animal: animal, model: model, origin: origin, shape: shape, date: context.date)
+                    CarriedAnimal(animal: animal, model: model, origin: origin, shape: shape, date: date)
                 } else {
                     pull.fill(gradient(origin: origin, distance: shape.distance, angle: shape.angle))
                 }

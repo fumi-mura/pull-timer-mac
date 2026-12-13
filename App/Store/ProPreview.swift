@@ -5,23 +5,25 @@ import SwiftUI
 /// 終わるまでをくり返す。絵はメニューバーと同じ描き方(`SkinPainter`)、引っ張る形はメニューバーから引っ張ったときと同じ
 /// `DragModel` と `DragOverlayView` をそのまま使うので、本物を直せば見本も同じになる。本物の設定やタイマーには触れない。
 ///
-/// 一周: 待機中 → 引っ張って離す → 戻ってカプセルが開き、数える → 終わって弾ける
+/// 一周: 待機中 → ゆっくり引っ張って離す → ゆっくり戻ってカプセルが開き、数える → 終わって弾ける
 /// →(休憩がオンなら)休憩までのカウントダウン → 休憩 → 終わって弾ける。
-/// アイコンは見本の真ん中に置き、メニューバーと同じくカプセルは右端を動かさずに左へ伸びる。
+/// 見本ではメニューバーと違い、カプセルもいつも真ん中に置く(弾けている間は、そのときの形が真ん中に来るように)。
+/// 上の帯は、使っている人のメニューバーの明るさ(暗いメニューバーなら暗い帯に白い絵)。
 /// 「視差効果を減らす」がオンなら、数えている途中で止めておく。
 struct ProPreview: View {
     /// ペイウォールで選んでいるもの(設定とは別)
     var preferences: Preferences
     var secondsStyle: MenuBarTime.SecondsStyle
-    /// 見本を置く幅
+    /// 見本を置く幅と、左右の余白(帯は余白の外まで伸ばす)
     var width: CGFloat
+    var margin: CGFloat
+    /// 使っている人のメニューバーが暗いか
+    var darkMenuBar: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
     @State private var model = ProPreviewModel()
 
     var body: some View {
-        // パネルはメニューバーと同じ明るさにしてあるので、白黒の絵もメニューバーと同じ色になる
-        let style = StatusIcon.Style(tuning: Tuning.shared, dark: colorScheme == .dark, water: chosenColors)
+        let style = StatusIcon.Style(tuning: Tuning.shared, dark: darkMenuBar, water: chosenColors)
         let layout = model.layout(skin: preferences.skin, style: style, breakSeconds: breakSeconds,
                                   secondsStyle: secondsStyle, width: width)
         let k = layout.scale
@@ -38,13 +40,20 @@ struct ProPreview: View {
                 reduceMotion: reduceMotion
             )
             ZStack(alignment: .topLeading) {
+                // メニューバーの帯(メニューバーと同じ明るさ)
+                Rectangle()
+                    .fill(Theme.base)
+                    .environment(\.colorScheme, darkMenuBar ? .dark : .light)
+                    .frame(width: width + margin * 2, height: layout.bar * k)
+                    .offset(x: -margin)
                 if let image = frame.image {
                     let scaled = ProPreviewModel.scaled(image, by: k, tint: style.dark ? .white : .black)
-                    // メニューバーと同じく右端をそろえる(待機中の丸が真ん中に来る)
+                    // 右端を「真ん中 + 見せたい形の幅の半分」に置く(絵の中身は右寄せで描かれている)
                     Image(nsImage: scaled)
-                        .position(x: layout.right * k - scaled.size.width / 2, y: layout.origin.y * k)
+                        .position(x: (layout.origin.x + frame.anchorWidth / 2) * k - scaled.size.width / 2,
+                                  y: layout.origin.y * k)
                 }
-                DragOverlayView(model: model.drag, showsLabel: false)
+                DragOverlayView(model: model.drag, showsLabel: false, time: model.overlayTime)
                     .frame(width: layout.canvas.width, height: layout.canvas.height)
                     .scaleEffect(k, anchor: .topLeading)
                 Image(systemName: "cursorarrow")
@@ -84,14 +93,21 @@ final class ProPreviewModel {
     private var lastText: String?
     /// 離してから、戻って数え始めるまでの秒(離したときに決まる)
     private var settle: TimeInterval?
+    /// 離した時刻。ここから先の引っ張る形は `returnSpeed` の速さで描く
+    private var releaseDate: Date?
 
     /// 見本のタイマーの長さ(秒)
     static let timerSeconds = 4
-    private static let idle: TimeInterval = 0.8
-    private static let pull: TimeInterval = 0.9
-    private static let hold: TimeInterval = 0.3
+    private static let idle: TimeInterval = 0.9
+    /// 引っ張る時間(本物よりゆっくり)
+    private static let pull: TimeInterval = 1.6
+    private static let hold: TimeInterval = 0.5
     /// 引っ張る長さ(メニューバーの大きさで)
-    private static let reach: CGFloat = 36
+    private static let reach: CGFloat = 58
+    /// 離したあと戻る動きの速さ(本物の何倍か)。速すぎて見えないので、見本ではゆっくりにする
+    private static let returnSpeed: Double = 0.45
+    /// 何倍まで大きく見せるか
+    private static let maxScale: CGFloat = 1.75
     /// 休憩までのカウントダウンは、本物(10 秒)を速めて見せる
     private static let countdown: TimeInterval = 3.5
     private static let breakShown: TimeInterval = 2
@@ -107,14 +123,17 @@ final class ProPreviewModel {
         var scale: CGFloat
         /// 引っ張る形を描く面(メニューバーの大きさで)
         var canvas: CGSize
-        /// 待機中の丸の中心と、メニューバーの絵の右端
+        /// 待機中の丸の中心(真ん中)
         var origin: CGPoint
-        var right: CGFloat
+        /// メニューバーの帯の高さ
+        var bar: CGFloat
     }
 
     struct Frame {
         /// メニューバーの絵(引っ張っている間は nil。本物と同じく、引っ張る形が丸ごと描く)
         var image: NSImage?
+        /// 真ん中に置く形の幅(ふつうは絵の幅。弾けている間は、そのときの形の幅)
+        var anchorWidth: CGFloat = 0
         var cursor: CGPoint
         var cursorOpacity: Double
     }
@@ -131,12 +150,19 @@ final class ProPreviewModel {
     private func restart(at now: Date) {
         start = now
         settle = nil
+        releaseDate = nil
         lastStep = nil
         drag.isVisible = false
         drag.isDragging = false
     }
 
-    /// 大きさと置き場所。いちばん広い絵が左にはみ出さない大きさにする(2 倍まで)
+    /// 引っ張る形を描く時刻。離したあとはゆっくりにする
+    func overlayTime(_ date: Date) -> Date {
+        guard let releaseDate, date > releaseDate else { return date }
+        return releaseDate.addingTimeInterval(date.timeIntervalSince(releaseDate) * Self.returnSpeed)
+    }
+
+    /// 大きさと置き場所。いちばん広い絵が幅に収まる大きさにする
     func layout(skin: Skin, style: StatusIcon.Style, breakSeconds: Int, secondsStyle: MenuBarTime.SecondsStyle,
                 width: CGFloat) -> Layout {
         let painter = painter(for: skin)
@@ -145,12 +171,11 @@ final class ProPreviewModel {
         let count = StatusIcon.Running(text: "\(FinishPromptController.breakCountdown)", level: 1, layers: 1)
         let widest = [timer, rest, count].map { painter.size(for: $0, style: style).width }.max() ?? style.diameter
         let d = style.diameter
-        // 丸の中心は真ん中。カプセルは丸の右端から左へ widest だけ伸びる
-        let scale = min(2, width / 2 / max(1, widest - d / 2 + 2))
-        let top: CGFloat = 4
-        let canvas = CGSize(width: width / scale, height: top + d + Self.reach + d * 1.9)
-        let origin = CGPoint(x: canvas.width / 2, y: top + d / 2)
-        return Layout(scale: scale, canvas: canvas, origin: origin, right: origin.x + d / 2)
+        let scale = min(Self.maxScale, width / max(1, widest + 4))
+        let bar = d + 6
+        let canvas = CGSize(width: width / scale, height: bar + Self.reach + d * 1.9)
+        let origin = CGPoint(x: canvas.width / 2, y: bar / 2)
+        return Layout(scale: scale, canvas: canvas, origin: origin, bar: bar)
     }
 
     func frame(at now: Date, skin: Skin, style: StatusIcon.Style, breakColors: Water.Colors, breakEnabled: Bool,
@@ -180,7 +205,8 @@ final class ProPreviewModel {
 
         if reduceMotion {
             let remaining = running * 0.6
-            return Frame(image: draw(.running(timer(remaining, of: running))), cursor: origin, cursorOpacity: 0)
+            let image = draw(.running(timer(remaining, of: running)))
+            return Frame(image: image, anchorWidth: image.size.width, cursor: origin, cursorOpacity: 0)
         }
 
         // 待機中 → 引っ張る
@@ -188,7 +214,7 @@ final class ProPreviewModel {
         let releaseAt = pullStart + Self.pull + Self.hold
         if t < pullStart {
             enter(.idle, painter: painter)
-            return Frame(image: draw(.idle), cursor: origin, cursorOpacity: min(1, t / 0.3))
+            return Frame(image: draw(.idle), anchorWidth: d, cursor: origin, cursorOpacity: min(1, t / 0.3))
         }
         if t < releaseAt {
             if lastStep != .pulling {
@@ -198,7 +224,7 @@ final class ProPreviewModel {
                 painter.pause()
             }
             enter(.pulling, painter: painter)
-            let u = Easing.smooth(min(1, (t - pullStart) / Self.pull))
+            let u = CGFloat(Easing.smooth(min(1, (t - pullStart) / Self.pull)))
             // 少し斜めに引っ張る(動物が向きを変えるのが見えるように)
             let cursor = CGPoint(x: origin.x - 12 * u, y: origin.y + Self.reach * u)
             drag.move(to: cursor, at: now)
@@ -208,8 +234,9 @@ final class ProPreviewModel {
         if settle == nil {
             let landing = painter.revealKeep(style: style).map { min(0, d - $0) } ?? 0
             settle = drag.letGo(landing: landing, at: now)
+            releaseDate = now
         }
-        let runStart = releaseAt + (settle ?? 0)
+        let runStart = releaseAt + (settle ?? 0) / Self.returnSpeed
         let cursorOpacity = max(0, 1 - (t - releaseAt) / 0.25)
         if t < runStart {
             enter(.returning, painter: painter)
@@ -224,10 +251,11 @@ final class ProPreviewModel {
         let cycle = breakEnabled ? breakFinishStart + StatusIcon.finishDuration : countdownStart
         if t >= cycle {
             restart(at: now)
-            return Frame(image: draw(.idle), cursor: origin, cursorOpacity: 0)
+            return Frame(image: draw(.idle), anchorWidth: d, cursor: origin, cursorOpacity: 0)
         }
 
         let image: NSImage
+        var anchorWidth: CGFloat?
         if t < finishStart {
             if lastStep != .running {
                 drag.isVisible = false
@@ -250,8 +278,15 @@ final class ProPreviewModel {
         } else if t < countdownStart {
             enter(.finishing, painter: painter)
             let next: IconPhase.Next = breakEnabled ? .countdown(breakTimer) : .idle
-            image = draw(.finishing(t: t - finishStart, width: painter.size(for: timer(0, of: running), style: style).width,
-                                    level: 0, next: next))
+            let width = painter.size(for: timer(0, of: running), style: style).width
+            let tf = t - finishStart
+            image = draw(.finishing(t: tf, width: width, level: 0, next: next))
+            // 弾けるまでは縮んでいくカプセル、弾けたあとは次に出るものを真ん中に
+            if tf < StatusIcon.finishBurstEnd {
+                anchorWidth = width
+            } else {
+                anchorWidth = breakEnabled ? draw(.countdown(t: 0, next: breakTimer)).size.width : d
+            }
         } else if t < breakStart {
             enter(.countdown, painter: painter)
             style.water = Water.mix(style.water, breakColors, CGFloat(min(1, (t - countdownStart) / Self.colorShift)))
@@ -267,10 +302,12 @@ final class ProPreviewModel {
         } else {
             enter(.breakFinishing, painter: painter)
             style.water = breakColors
-            image = draw(.finishing(t: t - breakFinishStart, width: painter.size(for: breakTimer, style: style).width,
-                                    level: 1, next: .idle))
+            let width = painter.size(for: breakTimer, style: style).width
+            let tf = t - breakFinishStart
+            image = draw(.finishing(t: tf, width: width, level: 1, next: .idle))
+            anchorWidth = tf < StatusIcon.finishBurstEnd ? width : d
         }
-        return Frame(image: image, cursor: drag.cursor, cursorOpacity: 0)
+        return Frame(image: image, anchorWidth: anchorWidth ?? image.size.width, cursor: drag.cursor, cursorOpacity: 0)
     }
 
     /// 場面が変わったら、描き方へ知らせる(動物は終わったときの姿勢を覚える)

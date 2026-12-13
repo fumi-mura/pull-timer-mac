@@ -9,7 +9,7 @@ struct PanelPlacement {
 }
 
 /// ペイウォール。メニューバーのアイコンの真下に垂れるパネルで出す(設定のウインドウと見分けられるように)。
-/// パネルはメニューバーと同じ明るさにして、見本の白黒の絵をメニューバーと同じ色で見せる。
+/// パネルはアプリの地の色(`Theme.base`。明るい・暗いはシステムに合わせる)。見本の上の帯だけをメニューバーの明るさにする。
 /// 上に選んでいる Pro の見た目で動く見本(`ProPreview`)を置き、その下で設定画面と同じ部品(`ProSettings`)で選ぶ。
 /// ここで選ぶものは設定とは別(開いたときに設定の選択を写した下書き)。買ったら、ここで選んだものを設定にして閉じる。
 final class PaywallController {
@@ -44,6 +44,7 @@ final class PaywallController {
             choices: draft,
             pro: pro,
             secondsStyle: preferences.secondsStyle,
+            darkMenuBar: placement.darkMenuBar,
             close: { [weak self] in self?.close() },
             purchased: { [weak self] in self?.purchased() },
             resized: { [weak self] size in self?.fit(height: size.height) }
@@ -53,7 +54,6 @@ final class PaywallController {
         let panel = MenuChrome.makePanel(content: hosting)
         // 色のパネルやポップアップがこの上に出るよう、メニューより低い高さにする。閉じるのは × と Esc だけ
         panel.level = .floating
-        panel.appearance = NSAppearance(named: placement.darkMenuBar ? .darkAqua : .aqua)
         self.panel = panel
         anchorTop = placement.point
         screen = placement.screen
@@ -141,12 +141,14 @@ struct PaywallView: View {
     @Bindable var choices: Preferences
     var pro: Pro
     var secondsStyle: MenuBarTime.SecondsStyle
+    var darkMenuBar: Bool
     var close: () -> Void
     /// 買えた(復元できた)とき
     var purchased: () -> Void
     var resized: (CGSize) -> Void
 
     static let width: CGFloat = 380
+    static let margin: CGFloat = 24
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -167,7 +169,8 @@ struct PaywallView: View {
                 .accessibilityLabel(Text("Close"))
             }
 
-            ProPreview(preferences: choices, secondsStyle: secondsStyle, width: Self.width - 48)
+            ProPreview(preferences: choices, secondsStyle: secondsStyle, width: Self.width - Self.margin * 2,
+                       margin: Self.margin, darkMenuBar: darkMenuBar)
 
             // 高さが変わらないよう、カスタムの色はいつも出しておく(変えるとカスタムを選んだことになる)。
             // 下書きなので、自分の色を足したり消したりはしない
@@ -210,8 +213,9 @@ struct PaywallView: View {
         }
         .font(.system(size: 13, design: .rounded))
         .textSelection(.enabled)
-        .padding(24)
+        .padding(Self.margin)
         .frame(width: Self.width, alignment: .leading)
+        .background(Theme.base)
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { resized($0) }
         .task { if pro.product == nil { await pro.loadProduct() } }

@@ -645,28 +645,6 @@
         }
       }
     },
-    "Trial" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "お試し"
-          }
-        }
-      }
-    },
-    "Try with a 10-Second Timer" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "10秒のタイマーで試す"
-          }
-        }
-      }
-    },
     "Tuning Panel" : {
       "extractionState" : "manual",
       "localizations" : {

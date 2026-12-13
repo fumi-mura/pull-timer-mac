@@ -120,15 +120,14 @@ final class Preferences {
     // MARK: - Pro の機能(使えないときは無料の値)
 
     /// 今使うマスコット
-    var activeSkin: Skin { pro.isUnlocked ? skin : .none }
+    var activeSkin: Skin { pro.isPurchased ? skin : .none }
     /// 今使う水の色の番号と、上下の入れ替え。無料では最初の色(Water)だけ
-    var activeColorPreset: Int { pro.isUnlocked ? colorPreset : 0 }
-    var activeSwapColors: Bool { pro.isUnlocked && swapColors }
+    var activeColorPreset: Int { pro.isPurchased ? colorPreset : 0 }
+    var activeSwapColors: Bool { pro.isPurchased && swapColors }
     /// 終わったあとに休憩を始めるか
-    var activeBreakEnabled: Bool { pro.isUnlocked && breakEnabled }
-    /// 休憩の長さ(秒)。ペイウォールで試している間は、すぐ終わるよう短くする
-    var breakSeconds: Int { pro.isPurchased ? breakMinutes * 60 : Self.trialBreakSeconds }
-    static let trialBreakSeconds = 15
+    var activeBreakEnabled: Bool { pro.isPurchased && breakEnabled }
+    /// 休憩の長さ(秒)
+    var breakSeconds: Int { breakMinutes * 60 }
 
     /// 休憩の長さとして選べる分
     static let breakChoices = [1, 3, 5, 10, 15, 20, 30]

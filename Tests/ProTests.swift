@@ -43,32 +43,10 @@ final class ProTests: XCTestCase {
         XCTAssertEqual(preferences.breakSeconds, 300)
     }
 
-    /// お試しの間は使えるが、休憩はすぐ終わるよう短い
-    func testTrialUnlocksWithShortBreak() {
-        let preferences = makePreferences(purchased: false)
-        preferences.pro.isTrying = true
-        XCTAssertEqual(preferences.activeSkin, .cat)
-        XCTAssertTrue(preferences.activeBreakEnabled)
-        XCTAssertEqual(preferences.breakSeconds, Preferences.trialBreakSeconds)
-    }
-
     /// 購入済みかどうかは覚えておき、次に起動したときもすぐ使える
     func testPurchaseIsRemembered() {
         XCTAssertFalse(Pro(defaults: defaults).isPurchased)
         defaults.set(true, forKey: "proPurchased")
         XCTAssertTrue(Pro(defaults: defaults).isPurchased)
-    }
-
-    /// 買わずに閉じたら、開く前の選択に戻す
-    func testChoicesRestore() {
-        let preferences = makePreferences(purchased: false)
-        let saved = ProChoices(preferences)
-        preferences.skin = .none
-        preferences.colorPreset = 1
-        preferences.breakEnabled = false
-        saved.restore(to: preferences)
-        XCTAssertEqual(preferences.skin, .cat)
-        XCTAssertEqual(preferences.colorPreset, 3)
-        XCTAssertTrue(preferences.breakEnabled)
     }
 }

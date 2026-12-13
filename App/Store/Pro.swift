@@ -3,8 +3,8 @@ import Observation
 import StoreKit
 import os
 
-/// Pull Timer Pro(買い切り)。購入済みか、ペイウォールで試している間は、Pro の機能が使える。
-/// Pro の機能はどれも `isUnlocked` だけを見る(新しい Pro の機能もここを通せば、お試しの対象になる)。
+/// Pull Timer Pro(買い切り)。購入済みなら Pro の機能が使える。
+/// Pro の機能はどれも `isPurchased` だけを見る(`Preferences` の `active…` を通す)。
 /// 状態はメインスレッドでだけ変える。
 @Observable
 final class Pro: @unchecked Sendable {
@@ -16,9 +16,6 @@ final class Pro: @unchecked Sendable {
     private(set) var isPurchased: Bool {
         didSet { defaults.set(isPurchased, forKey: Self.purchasedKey) }
     }
-    /// ペイウォールを開いている間のお試し
-    var isTrying = false
-    var isUnlocked: Bool { isPurchased || isTrying }
 
     /// ストアの商品(値段の表示に使う)。読めていなければ nil
     private(set) var product: Product?

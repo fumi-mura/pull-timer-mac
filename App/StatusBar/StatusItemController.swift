@@ -18,7 +18,7 @@ final class StatusItemController: NSObject {
         openPaywall: { [weak self] in self?.paywall.show() }
     )
     /// Pull Timer Pro のペイウォール(開いている間は Pro をお試しで使える)
-    private lazy var paywall = PaywallController(store: store, preferences: preferences) { [weak self] in
+    private lazy var paywall = PaywallController(preferences: preferences) { [weak self] in
         self?.panelTop
     }
     /// 今メニューバーに出しているもの(nil なら待機中のまん丸)
@@ -366,7 +366,7 @@ final class StatusItemController: NSObject {
             _ = preferences.colorPreset
             _ = preferences.breakColorPreset
             _ = preferences.skin
-            _ = preferences.pro.isUnlocked
+            _ = preferences.pro.isPurchased
             _ = preferences.swapColors
             _ = preferences.customTop
             _ = preferences.customBottom

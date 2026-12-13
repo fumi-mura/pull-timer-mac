@@ -19,8 +19,8 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 22) {
             ProSettings(
                 preferences: preferences,
-                willChangeToPro: { if !preferences.pro.isUnlocked { openPaywall() } },
-                showsProMark: !preferences.pro.isUnlocked
+                willChangeToPro: { if !preferences.pro.isPurchased { openPaywall() } },
+                showsProMark: !preferences.pro.isPurchased
             )
 
             VStack(alignment: .leading, spacing: 10) {

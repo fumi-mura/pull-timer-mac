@@ -370,8 +370,12 @@ enum StatusIcon {
 
     // MARK: - ねこ(スキン)
 
-    /// ねこの色: 水の色を深くした色。暗いメニューバーでは少しだけ明るくする。
-    /// 数字はいつも白なので、白いねこにはしない(重なると見分けられない)
+    /// メニューバーのアイコンの色(テンプレート画像と同じ色合い)。暗いメニューバーなら白、明るいなら黒
+    static func inkColor(_ style: Style) -> NSColor {
+        style.dark ? .white : NSColor.black.withAlphaComponent(0.85)
+    }
+
+    /// 水の色を深くした色(引っ張っている間の道など)。暗いメニューバーでは少しだけ明るくする
     static func catColor(_ style: Style) -> NSColor {
         style.water.bottom.blended(withFraction: style.dark ? 0.3 : 0.45, of: .black) ?? style.water.bottom
     }
@@ -487,7 +491,8 @@ enum StatusIcon {
         ctx.saveGState()
         ctx.translateBy(x: zoneEnd - 0.4 - bounds.maxX * k, y: inner.midY)
         ctx.scaleBy(x: k, y: -k)
-        fillCat(ctx, CatFigure.solve(pose, floor: .flat(inner.height / 2 / k - 0.25)), color: catColor(style))
+        // ねこはメニューバーのアイコンと同じ色(暗いメニューバーなら白)。数字とは場所が分かれているので重ならない
+        fillCat(ctx, CatFigure.solve(pose, floor: .flat(inner.height / 2 / k - 0.25)), color: inkColor(style))
         ctx.restoreGState()
         NSGraphicsContext.restoreGraphicsState()
 

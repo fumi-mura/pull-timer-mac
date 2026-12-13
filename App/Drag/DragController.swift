@@ -186,10 +186,11 @@ final class DragController {
         // ねこは道を駆け上がって戻る。遠いほど少し長く走る
         if Preferences.shared.skin == .cat, model.distance > 30 {
             let hang = CatCarry.hang(model: model, distance: model.distance, angle: model.angle)
-            let start = CatCarry.ringPoint(center: model.origin, radius: model.rootRadius, toward: hang.scruff)
-            let run = min(max(0.22 + model.distance / 900, 0.3), 0.55)
-            model.catReturn = (run, 0.14, hang.scruff, hang.scale,
-                               CatCarry.pathEnd(scruff: hang.scruff, scale: hang.scale, from: start))
+            let run = min(max(0.45 + model.distance / 350, 0.6), 1.2)
+            let hangAt = CatCarry.hangTransform(scruff: hang.scruff, scale: hang.scale, sway: CatCarry.lean,
+                                                anchor: CatFigure.scruff)
+            let feet = CatCarry.holdFeet.applying(hangAt)
+            model.catReturn = (run, 0.16, hang.scruff, hang.scale, feet)
         }
         // 根元に戻ってぷるんと収まったら、本物のアイコンに入れ替える。タイマーはそこから数え始める
         let settle = settleTime(from: model.distance)
@@ -209,7 +210,7 @@ final class DragController {
 
     /// 根元に戻って弾みが収まるまでの時間。
     private func settleTime(from distance: CGFloat) -> TimeInterval {
-        TimeInterval(min(model.impactTime + 1.0, 2.2))
+        TimeInterval(min(model.impactTime + 1.0, 2.8))
     }
 
     /// 一定の距離ごとに軽く、1 分・10 分・1 時間の節目では少し強く振動させる。
@@ -413,16 +414,17 @@ private struct CarriedCat: View {
                         return CatCarry.orientation(heading: atan2(-tangent.y, -tangent.x))
                     }
                     if t < back.run {
+                        // 走り出しと止まる前だけ少しゆっくり。あとは同じ速さで駆け上がる
                         let u = t / back.run
-                        k = 1 - u * u * (3 - 2 * u)
+                        k = 1 - (0.6 * u + 0.4 * u * u * (3 - 2 * u))
+                        // 足が道の上に乗るよう、体は道から上(ねこの背中の側)に置く
                         let along = CatCarry.point(start, control, back.end, k)
-                        // つまんでいた所から始め、丸に近づくほど道の上に乗る
-                        position = CGPoint(x: along.x + (back.scruff.x - back.end.x) * k,
-                                           y: along.y + (back.scruff.y - back.end.y) * k)
-                        let running = CatFigure.runPose(phase: CatFigure.crouchIndex + t * 20)
-                        pose = CatFigure.Pose.mix(CatFigure.hold, running, min(1, t / 0.08))
-                        scale = base * CatCarry.grow(hypot(position.x - origin.x, position.y - origin.y))
+                        scale = base * CatCarry.grow(hypot(along.x - origin.x, along.y - origin.y))
                         orientation = heading(at: max(k, 0.02))
+                        let up = CGPoint(x: sin(orientation.angle), y: -cos(orientation.angle))
+                        position = CGPoint(x: along.x + up.x * CatCarry.runFeet * scale, y: along.y + up.y * CatCarry.runFeet * scale)
+                        let running = CatFigure.runPose(phase: CatFigure.crouchIndex + t * 12)
+                        pose = CatFigure.Pose.mix(CatFigure.hold, running, min(1, t / 0.1))
                         tint = 1
                     } else {
                         let u = min(1, (t - back.run) / back.hop)
@@ -435,7 +437,7 @@ private struct CarriedCat: View {
                         orientation = (last.angle * (1 - e), last.mirror)
                         tint = 1 - e
                     }
-                    CatCarry.drawPath(in: context, start, control, back.end, upTo: k, color: model.bottomColor)
+                    CatCarry.drawPath(in: context, start, control, back.end, upTo: k, color: Color(nsColor: model.catColor))
                     let transform = CGAffineTransform(translationX: position.x, y: position.y)
                         .rotated(by: orientation.angle)
                         .scaledBy(x: orientation.mirror ? -scale : scale, y: scale)
@@ -453,7 +455,7 @@ private struct CarriedCat: View {
 
             // つまんで運ぶ。縁の近くでは座った形に近づけ、つまむ所も体の真ん中に寄せる。
             // 離れている間は、矢印に隠れないよう矢印の先の少し左下をつまみ、体を左へ傾ける。
-            // 丸からねこの頭の少し手前まで、薄い道が伸びる(離すとねこがここを駆け上がって戻る)
+            // 丸からねこの足もとまで、薄い道が伸びる(離すとねこがここを駆け上がって戻る)
             let near = min(max(1 - shape.distance / 40, 0), 1)
             let blend = near * near * (3 - 2 * near)
             let pose = CatFigure.Pose.mix(CatFigure.hold, CatFigure.sit, blend)
@@ -461,17 +463,14 @@ private struct CarriedCat: View {
             let away = 1 - blend
             let hang = CatCarry.hang(model: model, origin: origin, distance: shape.distance, angle: shape.angle, away: away)
             let scale = hang.scale
+            let sway = model.swing(at: date) + 0.08 * CGFloat(sin(time * 3)) + CatCarry.lean
+            let transform = CatCarry.hangTransform(scruff: hang.scruff, scale: scale, sway: sway * away, anchor: anchor)
             if shape.distance > 14 {
-                let start = CatCarry.ringPoint(center: origin, radius: model.rootRadius, toward: hang.scruff)
-                let end = CatCarry.pathEnd(scruff: hang.scruff, scale: scale, from: start)
-                CatCarry.drawPath(in: context, start, CatCarry.control(start, end), end, upTo: 1, color: model.bottomColor,
-                                  opacity: min(1, (shape.distance - 14) / 20))
+                let end = CatCarry.holdFeet.applying(transform)
+                let start = CatCarry.ringPoint(center: origin, radius: model.rootRadius, toward: end)
+                CatCarry.drawPath(in: context, start, CatCarry.control(start, end), end, upTo: 1,
+                                  color: Color(nsColor: model.catColor), opacity: min(1, (shape.distance - 14) / 20))
             }
-            let sway = model.swing(at: date) + 0.08 * CGFloat(sin(time * 3)) + 0.3
-            let transform = CGAffineTransform(translationX: hang.scruff.x, y: hang.scruff.y)
-                .rotated(by: sway * away)
-                .scaledBy(x: scale, y: scale)
-                .translatedBy(x: -anchor.x, y: -anchor.y)
             // デスクトップの上では濃い色に薄い影を付けて、明るい所でも暗い所でも見えるようにする
             let color = Color(nsColor: model.inkColor.blended(withFraction: away, of: model.catColor) ?? model.catColor)
             var shadowed = context
@@ -513,13 +512,19 @@ enum CatCarry {
         return CGPoint(x: center.x + dx / length * r, y: center.y + dy / length * r)
     }
 
-    /// 道の終わり: ねこの頭の上の少し手前(ねこにはつながない)
-    static func pathEnd(scruff: CGPoint, scale: CGFloat, from start: CGPoint) -> CGPoint {
-        let head = CGPoint(x: scruff.x, y: scruff.y - 6.5 * scale)
-        let dx = head.x - start.x, dy = head.y - start.y
-        let length = max(hypot(dx, dy), 0.001)
-        let gap = min(length * 0.5, 2.5)
-        return CGPoint(x: head.x - dx / length * gap, y: head.y - dy / length * gap)
+    /// つままれたねこの傾き(ラジアン)。体を左へ傾けて、右下へ伸びる矢印に隠れないようにする
+    static let lean: CGFloat = 0.3
+    /// つままれた形の後ろ足の先(単位)。道はここで終わる
+    static let holdFeet = CGPoint(x: 0.6, y: 9.6)
+    /// 走る形で、体の真ん中から足の先までの高さ(単位)。駆け上がるとき、足が道に乗るよう体を上げる
+    static let runFeet: CGFloat = 5.4
+
+    /// つままれたねこを描く変換: anchor(単位)を scruff に置き、sway だけ回す
+    static func hangTransform(scruff: CGPoint, scale: CGFloat, sway: CGFloat, anchor: CGPoint) -> CGAffineTransform {
+        CGAffineTransform(translationX: scruff.x, y: scruff.y)
+            .rotated(by: sway)
+            .scaledBy(x: scale, y: scale)
+            .translatedBy(x: -anchor.x, y: -anchor.y)
     }
 
     /// 道を少しだけ曲げる点: 真ん中から、長さの 12% だけ下へふくらむ側へ
@@ -552,14 +557,14 @@ enum CatCarry {
         return (-min(max(reflected, -limit), limit), true)
     }
 
-    /// 丸から t までの薄い道。丸の側は細く、ねこの側は太い。水の色を薄く重ね、縁を少しぼかす
+    /// 丸から t までの薄い道。丸の側は細く、ねこの側は太い。ねこの色を薄く重ね、縁を少しぼかす
     static func drawPath(
         in context: GraphicsContext, _ a: CGPoint, _ c: CGPoint, _ b: CGPoint, upTo t: CGFloat,
         color: Color, opacity: CGFloat = 1
     ) {
         guard t > 0.01, opacity > 0.01 else { return }
         var band = context
-        band.opacity = 0.32 * opacity
+        band.opacity = 0.4 * opacity
         band.addFilter(.blur(radius: 0.35))
         let steps = max(2, Int(hypot(b.x - a.x, b.y - a.y) * t / 0.5))
         band.drawLayer { layer in

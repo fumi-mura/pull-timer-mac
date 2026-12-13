@@ -122,15 +122,16 @@ struct PullDemo: View {
                         ))
                         .opacity(pose.water)
                     }
-                    // 始まったタイマー: アイコンの真ん中から左右に開くカプセル
+                    // 始まったタイマー: アイコンから左へ開くカプセル(メニューバーと同じく右端は動かない)
                     if pose.capsule > 0 {
                         let image = capsule(remaining: pose.remaining, style: style)
-                        Image(nsImage: StatusIcon.revealed(
+                        let opened = StatusIcon.revealed(
                             image,
                             width: style.diameter + (image.size.width - style.diameter) * pose.open,
                             style: style
-                        ))
-                        .position(origin)
+                        )
+                        Image(nsImage: opened)
+                        .position(x: origin.x + radius - opened.size.width / 2, y: origin.y)
                         .opacity(pose.capsule)
                     }
                     // 引っ張っている手(カーソル)。離すとその場で消える

@@ -204,7 +204,7 @@ final class StatusItemController: NSObject {
         button.image = growing(currentImage(style: style), style: style)
     }
 
-    /// 広げている最中なら、でき上がりの画像を真ん中から開いていく
+    /// 広げている最中なら、丸の幅からでき上がりの幅まで開いていく(メニューバーの幅も一緒に広がる)
     private func growing(_ image: NSImage, style: StatusIcon.Style) -> NSImage {
         guard let grow else { return image }
         let t = Date().timeIntervalSince(grow.start) / Self.growDuration
@@ -568,20 +568,17 @@ extension StatusItemController: MouseCatcherDelegate {
         if isDragging { drag.update(mouse: location) }
     }
 
-    /// 待機中の丸から始めるとき、離した時点でアイコンの幅をカプセルの幅にしておく(隠したままの空の画像で)。
-    /// メニューバーの項目は右端が動かないので、丸の中心はカプセルの真ん中へ移る。その移る量を返す。
-    /// 引っ張った形はここへ戻り、戻ったあとカプセルが左右に同じだけ広がる
-    private func reserveRunningWidth() -> CGFloat {
-        guard running == nil, isIconHidden, !drag.model.isInCancelZone, let button = statusItem.button else { return 0 }
+    /// 待機中の丸から始めるとき、引っ張った形が丸へ戻ったところで、丸からカプセルへ広げる。
+    /// メニューバーの幅は、カプセルが膨らむのに合わせて広げる(それまでは丸の幅のまま)。
+    /// メニューバーの項目は右端が動かないので、カプセルは丸から左へ伸びる
+    private func prepareGrow() {
+        guard running == nil, isIconHidden, !drag.model.isInCancelZone, let button = statusItem.button else { return }
         let style = iconStyle
         let text = MenuBarTime.text(drag.model.seconds, style: preferences.secondsStyle)
         let next = StatusIcon.Running(text: text, level: 1, layers: 1)
-        let width = painter.size(for: next, style: style).width
-        let current = button.image?.size ?? NSSize(width: style.diameter, height: style.diameter)
-        guard width > current.width + 0.5 else { return 0 }
-        button.image = NSImage(size: NSSize(width: width, height: current.height))
-        growFrom = current.width
-        return -(width - current.width) / 2
+        let current = button.image?.size.width ?? style.diameter
+        guard painter.size(for: next, style: style).width > current + 0.5 else { return }
+        growFrom = current
     }
 
     /// ボタンが離されたのを監視で見つけたときに一度だけ呼ばれる。
@@ -594,7 +591,8 @@ extension StatusItemController: MouseCatcherDelegate {
         if isDragging {
             isDragging = false
             Log.drag.debug("end drag")
-            drag.end(homeShift: reserveRunningWidth())
+            prepareGrow()
+            drag.end()
         } else {
             Log.drag.debug("click (moved less than 4pt)")
             if !clickClosedMenu { showMenu() }

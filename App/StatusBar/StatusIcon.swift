@@ -259,17 +259,18 @@ enum StatusIcon {
         return (r, line, r - line - 0.4)
     }
 
-    /// 器が真ん中から左右に広がっていく途中(待機中の丸 → カプセル)。
-    /// でき上がりの画像を、真ん中に置いた幅 width のカプセルの内側で切り抜き、縁はその幅で描く
+    /// 器が広がっていく途中(待機中の丸 → カプセル)。画像の幅は width で、メニューバーの幅もこれに合わせて広がる。
+    /// でき上がりの画像を、その幅のカプセルの内側で(真ん中をそろえて)切り抜き、縁はその幅で描く
     static func revealed(_ image: NSImage, width: CGFloat, style: Style) -> NSImage {
-        let size = image.size
-        return NSImage(size: size, flipped: false) { rect in
-            let d = min(style.diameter, rect.height)
-            let w = min(max(width, d), rect.width)
-            let capsule = CGRect(x: rect.midX - w / 2, y: rect.midY - d / 2, width: w, height: d)
+        let full = image.size
+        let d = min(style.diameter, full.height)
+        let w = min(max(width, d), full.width)
+        return NSImage(size: NSSize(width: w, height: full.height), flipped: false) { rect in
+            let capsule = CGRect(x: 0, y: rect.midY - d / 2, width: w, height: d)
             NSGraphicsContext.saveGraphicsState()
             capsulePath(capsule.insetBy(dx: style.waterInset, dy: style.waterInset)).addClip()
-            image.draw(in: rect)
+            // でき上がりの絵の真ん中を、開いている途中のカプセルの真ん中に合わせる
+            image.draw(in: CGRect(x: (w - full.width) / 2, y: 0, width: full.width, height: full.height))
             NSGraphicsContext.restoreGraphicsState()
             stroke(capsulePath(capsule.insetBy(dx: style.rimWidth / 2, dy: style.rimWidth / 2)), style: style)
             return true

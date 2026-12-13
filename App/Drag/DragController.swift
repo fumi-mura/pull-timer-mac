@@ -31,9 +31,6 @@ final class DragModel {
     var seconds = TimeMapping.minSeconds
     /// 離した時刻と、そのときの距離・向き。ここからバネで根元に戻る
     var release: (date: Date, distance: CGFloat, angle: CGFloat)?
-    /// 離したあと、根元が横へ動く量。メニューバーのアイコンが広がるとき(待機中の丸 → カプセル)、
-    /// 先にカプセルの幅を取っておき、根元を新しい真ん中へ滑らせて、そこから左右に同じだけ広げる
-    var homeShift: CGFloat = 0
     /// 動物スキン: 離したあと、動物が向きを変え、道を駆け上がって丸へ戻る。nil なら水と同じバネで戻る
     var animalReturn: AnimalReturn?
 
@@ -48,13 +45,6 @@ final class DragModel {
         min(max(0, distance - cancelDistance) / max(1, maxDistance - cancelDistance), 1)
     }
     var angle: CGFloat { distance > 1 ? atan2(cursor.y - origin.y, cursor.x - origin.x) : .pi / 2 }
-
-    /// ある時刻の根元の位置。離したあとは、根元に届くまでに `homeShift` だけ横へ滑る
-    func rootCenter(at date: Date) -> CGPoint {
-        guard !isDragging, let release, homeShift != 0 else { return origin }
-        let u = min(1, max(0, CGFloat(date.timeIntervalSince(release.date)) / max(0.01, impactTime)))
-        return CGPoint(x: origin.x + homeShift * Easing.smooth(u), y: origin.y)
-    }
 
     /// ある時刻の形: 根元から先の丸までの距離、向き、根元の膨らみ
     func shape(at date: Date) -> (distance: CGFloat, angle: CGFloat, stretch: CGFloat, shift: CGFloat) {
@@ -158,7 +148,6 @@ final class DragController {
         model.maxDistance = max(120, root.y - screen.frame.minY - Tuning.shared.bottomMargin)
         model.seconds = TimeMapping.minSeconds
         model.release = nil
-        model.homeShift = 0
         model.animalReturn = nil
         model.swingAngle = 0
         model.lastMove = .distantPast
@@ -183,8 +172,7 @@ final class DragController {
         playHaptics(seconds: seconds)
     }
 
-    /// - Parameter homeShift: 根元に戻るまでに根元を横へ動かす量(画面のポイント。右が正)
-    func end(homeShift: CGFloat = 0) {
+    func end() {
         // 動物は道を駆け上がって戻る。遠いほど少し長く走る
         if let animal = model.animal, model.distance > 30 {
             let hang = AnimalCarry.hang(animal, model: model, distance: model.distance, angle: model.angle)
@@ -207,7 +195,6 @@ final class DragController {
             store.start(seconds: model.seconds, after: settle)
         }
         model.release = (Date(), model.distance, model.angle)
-        model.homeShift = homeShift
         model.isDragging = false
         schedule(after: settle) { [weak self] in
             guard let self else { return }
@@ -284,7 +271,7 @@ struct DragOverlayView: View {
     var body: some View {
         TimelineView(.animation(paused: !model.isVisible)) { context in
             let shape = model.shape(at: context.date)
-            let origin = model.rootCenter(at: context.date)
+            let origin = model.origin
             let tuning = Tuning.shared
             let pull = PullShape(
                 origin: origin,

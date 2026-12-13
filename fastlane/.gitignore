@@ -1,0 +1,15 @@
+*.cer
+*.mobileprovision
+*.p12
+*.p8
+*.ipa
+*.pkg
+*.xcarchive
+.env
+.env.*
+!.env.example
+api_key.json
+report.xml
+Preview.html
+.DS_Store
+vendor/bundle/

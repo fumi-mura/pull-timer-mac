@@ -1,0 +1,17 @@
+Pull the water drop down from the menu bar and let go. That's all it takes to start a timer.
+
+The farther you pull, the longer the timer. Close to the icon it moves in single seconds; farther out it reaches hours in one sweep, so anything from a 10-second tea to a long work session is one pull away.
+
+Features
+- Pull and release to start (10 seconds to 12 hours)
+- The time left stays in the menu bar, and the water level shows it at a glance
+- Run several timers at once
+- A notification when a timer ends, delivered even during Focus
+- Start a break right after a timer ends, Pomodoro style, with its own length and water color
+- Add 5 minutes, or restart a finished timer
+- Name your timers
+- Choose the water color
+- Open at login
+- English and Japanese, with VoiceOver support
+
+If pulling is hard for you, click the icon and start a common length from the menu.

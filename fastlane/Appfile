@@ -1,0 +1,11 @@
+# Loaded before the Fastfile, so the shared defaults are pulled in here too.
+# Dotenv.load never overwrites an already-set variable: app .env > shared .env.
+require "dotenv"
+shared_env = File.expand_path(ENV.fetch("FASTLANE_SHARED_ENV", "~/.config/fastlane-shared/.env"))
+Dotenv.load(shared_env) if File.exist?(shared_env)
+
+app_identifier(ENV.fetch("APP_IDENTIFIER"))
+
+apple_id(ENV["APP_STORE_CONNECT_USERNAME"]) if ENV["APP_STORE_CONNECT_USERNAME"]
+team_id(ENV.fetch("DEVELOPER_PORTAL_TEAM_ID"))
+itc_team_id(ENV["APP_STORE_CONNECT_TEAM_ID"]) if ENV["APP_STORE_CONNECT_TEAM_ID"]

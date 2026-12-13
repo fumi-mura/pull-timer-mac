@@ -23,6 +23,13 @@
 - `App/Localizable.xcstrings`: 文字列。
 - `App/Assets.xcassets/AppIcon.appiconset`: アプリのアイコン。元の画像は `Design/AppIcon/source.png`(画像生成)。macOS の角丸と影を付けて各サイズに縮めてある。
 
+## リリース
+
+- Mac App Store には iOS 版とは別のアプリとして出す(bundle ID `com.fumi.pulltimer.mac`)。
+- fastlane は共通の `fumi-mura/fastlane-shared` を読み込む。Mac のレーンは `bundle exec fastlane mac <lane>`(`build_release` で .pkg、`beta` で TestFlight、`store_listing` で掲載情報)。
+- アプリ固有の値は `fastlane/.env`(`.env.example` をコピー。コミットしない)。審査メモ(`APP_REVIEW_NOTES`)もここ。
+- 掲載の文章は `fastlane/metadata/{ja,en-US}/`。
+
 ## 文字列と言語
 
 - 画面に出す文字は英語をキーにして、日本語訳を `App/Localizable.xcstrings` に書く(開発言語は英語。日本語・英語以外の環境では英語になる)。

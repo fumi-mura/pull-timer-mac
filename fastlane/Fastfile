@@ -1,0 +1,14 @@
+# Per-app Fastfile. App-specific values live in fastlane/.env (auto-loaded by
+# fastlane's built-in dotenv before this file is evaluated); values shared by
+# every app live in ~/.config/fastlane-shared/.env. Dotenv.load never overwrites
+# what is already set, so the app's own .env always wins. All lane logic is
+# imported from the shared repo.
+require "dotenv"
+shared_env = File.expand_path(ENV.fetch("FASTLANE_SHARED_ENV", "~/.config/fastlane-shared/.env"))
+Dotenv.load(shared_env) if File.exist?(shared_env)
+
+import_from_git(
+  url: ENV.fetch("FASTLANE_SHARED_GIT_URL", "git@github.com:fumi-mura/fastlane-shared.git"),
+  branch: ENV.fetch("FASTLANE_SHARED_GIT_REF", "main"),
+  path: "fastlane/Fastfile"
+)

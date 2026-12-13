@@ -29,6 +29,8 @@ targets:
         CFBundleDisplayName: Pull Timer
         LSUIElement: true
         LSApplicationCategoryType: public.app-category.productivity
+        # 標準の暗号化(HTTPS など)以外は使っていない。審査のたびの輸出規制の質問を省く
+        ITSAppUsesNonExemptEncryption: false
     entitlements:
       path: App/PullTimerMac.entitlements
       properties:

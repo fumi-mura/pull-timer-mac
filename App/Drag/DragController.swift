@@ -32,6 +32,12 @@ final class DragModel {
     /// 離したあと、根元が横へ動く量。メニューバーのアイコンが広がるとき(待機中の丸 → カプセル)、
     /// 先にカプセルの幅を取っておき、根元を新しい真ん中へ滑らせて、そこから左右に同じだけ広げる
     var homeShift: CGFloat = 0
+    /// ねこスキン: 離したあと、ねこが道を駆け上がって丸へ戻る。走る時間、丸へ飛び込む時間、
+    /// 離したときにつまんでいた所と大きさ、道の終わり。nil なら水と同じバネで戻る
+    var catReturn: (run: CGFloat, hop: CGFloat, scruff: CGPoint, scale: CGFloat, end: CGPoint)?
+
+    /// 離してから根元に届くまでの時間
+    var impactTime: CGFloat { catReturn.map { $0.run + $0.hop } ?? ReleaseSpring().impactTime }
 
     var distance: CGFloat { hypot(cursor.x - origin.x, cursor.y - origin.y) }
     /// 根元からこの距離より近くで離すと取り消し。時間はこの外から数える(出たところが最短の時間)
@@ -45,7 +51,7 @@ final class DragModel {
     /// ある時刻の根元の位置。離したあとは、根元に届くまでに `homeShift` だけ横へ滑る
     func rootCenter(at date: Date) -> CGPoint {
         guard !isDragging, let release, homeShift != 0 else { return origin }
-        let u = min(1, max(0, CGFloat(date.timeIntervalSince(release.date)) / max(0.01, ReleaseSpring().impactTime)))
+        let u = min(1, max(0, CGFloat(date.timeIntervalSince(release.date)) / max(0.01, impactTime)))
         return CGPoint(x: origin.x + homeShift * u * u * (3 - 2 * u), y: origin.y)
     }
 
@@ -55,13 +61,16 @@ final class DragModel {
         guard let release else { return (0, angle, 1, 0) }
         let t = CGFloat(date.timeIntervalSince(release.date))
         let spring = ReleaseSpring()
-        if t < spring.impactTime {
+        let impactTime = self.impactTime
+        if t < impactTime {
+            // ねこは道を駆け上がって戻る(描くのは `CarriedCat`)。届くまでは離れているとみなす
+            if catReturn != nil { return (max(1, release.distance * (1 - t / impactTime)), release.angle, 1, 0) }
             // 初速 0 のバネで根元に吸い込まれる
             return (max(0, spring.position(at: t)) * release.distance, release.angle, 1, 0)
         }
         // 根元に戻った瞬間から、引っ張った向きに沿ってぷるぷると弾む(iOS 版と同じ)。
         // 勢いで反対側へ行き過ぎながら縦に伸び、戻りながら横に広がる、を繰り返して収まる
-        let tau = t - spring.impactTime
+        let tau = t - impactTime
         let strength = min(1, release.distance / 120) * Tuning.shared.bounce
         let wobble = sin(tau * 2 * .pi * 4) * exp(-tau / 0.28)
         let stretch = 1 + 0.38 * strength * wobble
@@ -148,6 +157,7 @@ final class DragController {
         model.seconds = TimeMapping.minSeconds
         model.release = nil
         model.homeShift = 0
+        model.catReturn = nil
         model.swingAngle = 0
         model.lastMove = .distantPast
         model.isDragging = true
@@ -173,6 +183,14 @@ final class DragController {
 
     /// - Parameter homeShift: 根元に戻るまでに根元を横へ動かす量(画面のポイント。右が正)
     func end(homeShift: CGFloat = 0) {
+        // ねこは道を駆け上がって戻る。遠いほど少し長く走る
+        if Preferences.shared.skin == .cat, model.distance > 30 {
+            let hang = CatCarry.hang(model: model, distance: model.distance, angle: model.angle)
+            let start = CatCarry.ringPoint(center: model.origin, radius: model.rootRadius, toward: hang.scruff)
+            let run = min(max(0.22 + model.distance / 900, 0.3), 0.55)
+            model.catReturn = (run, 0.14, hang.scruff, hang.scale,
+                               CatCarry.pathEnd(scruff: hang.scruff, scale: hang.scale, from: start))
+        }
         // 根元に戻ってぷるんと収まったら、本物のアイコンに入れ替える。タイマーはそこから数え始める
         let settle = settleTime(from: model.distance)
         if !model.isInCancelZone {
@@ -191,7 +209,7 @@ final class DragController {
 
     /// 根元に戻って弾みが収まるまでの時間。
     private func settleTime(from distance: CGFloat) -> TimeInterval {
-        TimeInterval(min(ReleaseSpring().impactTime + 1.0, 2.2))
+        TimeInterval(min(model.impactTime + 1.0, 2.2))
     }
 
     /// 一定の距離ごとに軽く、1 分・10 分・1 時間の節目では少し強く振動させる。
@@ -375,21 +393,82 @@ private struct CarriedCat: View {
                 return
             }
 
+            let time = date.timeIntervalSinceReferenceDate
+            // 離したあと: 道を駆け上がり、丸の縁から中へ飛び込む
+            if !model.isDragging, let release = model.release, let back = model.catReturn {
+                let t = CGFloat(date.timeIntervalSince(release.date))
+                if t < back.run + back.hop {
+                    let start = CatCarry.ringPoint(center: origin, radius: model.rootRadius, toward: back.scruff)
+                    let control = CatCarry.control(start, back.end)
+                    let k: CGFloat
+                    let position: CGPoint
+                    let pose: CatFigure.Pose
+                    let scale: CGFloat
+                    let orientation: (angle: CGFloat, mirror: Bool)
+                    /// ねこの色(1)から、メニューバーの白黒(0)へ。丸に飛び込みながら移る
+                    let tint: CGFloat
+                    // 走る向きは、道を丸へ戻る向き(飛び込む間はそのまま)
+                    func heading(at k: CGFloat) -> (angle: CGFloat, mirror: Bool) {
+                        let tangent = CatCarry.tangent(start, control, back.end, k)
+                        return CatCarry.orientation(heading: atan2(-tangent.y, -tangent.x))
+                    }
+                    if t < back.run {
+                        let u = t / back.run
+                        k = 1 - u * u * (3 - 2 * u)
+                        let along = CatCarry.point(start, control, back.end, k)
+                        // つまんでいた所から始め、丸に近づくほど道の上に乗る
+                        position = CGPoint(x: along.x + (back.scruff.x - back.end.x) * k,
+                                           y: along.y + (back.scruff.y - back.end.y) * k)
+                        let running = CatFigure.runPose(phase: CatFigure.crouchIndex + t * 20)
+                        pose = CatFigure.Pose.mix(CatFigure.hold, running, min(1, t / 0.08))
+                        scale = base * CatCarry.grow(hypot(position.x - origin.x, position.y - origin.y))
+                        orientation = heading(at: max(k, 0.02))
+                        tint = 1
+                    } else {
+                        let u = min(1, (t - back.run) / back.hop)
+                        let e = u * u * (3 - 2 * u)
+                        k = 0
+                        position = CGPoint(x: start.x + (origin.x - start.x) * e, y: start.y + (origin.y - start.y) * e)
+                        pose = CatFigure.Pose.mix(CatFigure.run[Int(CatFigure.crouchIndex)], CatFigure.sit, e)
+                        scale = base
+                        let last = heading(at: 0.02)
+                        orientation = (last.angle * (1 - e), last.mirror)
+                        tint = 1 - e
+                    }
+                    CatCarry.drawPath(in: context, start, control, back.end, upTo: k, color: model.bottomColor)
+                    let transform = CGAffineTransform(translationX: position.x, y: position.y)
+                        .rotated(by: orientation.angle)
+                        .scaledBy(x: orientation.mirror ? -scale : scale, y: scale)
+                    var shadowed = context
+                    shadowed.addFilter(.shadow(color: .black.opacity(0.35 * tint), radius: 1.6, x: 0, y: 1.6))
+                    let color = Color(nsColor: model.inkColor.blended(withFraction: tint, of: model.catColor) ?? model.catColor)
+                    shadowed.drawLayer { layer in
+                        for part in CatFigure.parts(CatFigure.solve(pose, floor: .none)) {
+                            layer.fill(Path(part).applying(transform), with: .color(color))
+                        }
+                    }
+                    return
+                }
+            }
+
             // つまんで運ぶ。縁の近くでは座った形に近づけ、つまむ所も体の真ん中に寄せる。
-            // 離れている間は、矢印に隠れないよう矢印の先の少し左下をつまみ、体を左へ傾ける
-            let direction = CGPoint(x: cos(shape.angle), y: sin(shape.angle))
-            let position = CGPoint(x: origin.x + direction.x * shape.distance,
-                                   y: origin.y + direction.y * shape.distance)
+            // 離れている間は、矢印に隠れないよう矢印の先の少し左下をつまみ、体を左へ傾ける。
+            // 丸からねこの頭の少し手前まで、薄い道が伸びる(離すとねこがここを駆け上がって戻る)
             let near = min(max(1 - shape.distance / 40, 0), 1)
             let blend = near * near * (3 - 2 * near)
             let pose = CatFigure.Pose.mix(CatFigure.hold, CatFigure.sit, blend)
             let anchor = CGPoint(x: CatFigure.scruff.x * (1 - blend), y: CatFigure.scruff.y * (1 - blend))
-            let grow = 1 + 1.3 * min(1, shape.distance / 70)
-            let time = date.timeIntervalSinceReferenceDate
-            let sway = model.swing(at: date) + 0.08 * CGFloat(sin(time * 3)) + 0.3
-            let scale = base * grow
             let away = 1 - blend
-            let transform = CGAffineTransform(translationX: position.x - 1.1 * scale * away, y: position.y + 0.6 * scale * away)
+            let hang = CatCarry.hang(model: model, origin: origin, distance: shape.distance, angle: shape.angle, away: away)
+            let scale = hang.scale
+            if shape.distance > 14 {
+                let start = CatCarry.ringPoint(center: origin, radius: model.rootRadius, toward: hang.scruff)
+                let end = CatCarry.pathEnd(scruff: hang.scruff, scale: scale, from: start)
+                CatCarry.drawPath(in: context, start, CatCarry.control(start, end), end, upTo: 1, color: model.bottomColor,
+                                  opacity: min(1, (shape.distance - 14) / 20))
+            }
+            let sway = model.swing(at: date) + 0.08 * CGFloat(sin(time * 3)) + 0.3
+            let transform = CGAffineTransform(translationX: hang.scruff.x, y: hang.scruff.y)
                 .rotated(by: sway * away)
                 .scaledBy(x: scale, y: scale)
                 .translatedBy(x: -anchor.x, y: -anchor.y)
@@ -401,6 +480,94 @@ private struct CarriedCat: View {
                 for part in CatFigure.parts(CatFigure.solve(pose, floor: .none)) {
                     layer.fill(Path(part).applying(transform), with: .color(color))
                 }
+            }
+        }
+    }
+}
+
+/// ねこスキンで、つまんだねこと道の置き方(オーバーレイの座標、y は下向き)。
+enum CatCarry {
+    /// 待機中の丸の中に座る大きさ(1 単位が何ポイントか)
+    static func base(rootRadius: CGFloat) -> CGFloat {
+        StatusIcon.ringMetrics(radius: rootRadius).inner / CatFigure.ringInner
+    }
+
+    /// 持ち上げると大きく見せる(丸から 70pt 離れるまでに 2.3 倍)
+    static func grow(_ distance: CGFloat) -> CGFloat { 1 + 1.3 * min(1, distance / 70) }
+
+    /// つまんでいる所(ねこの首の後ろ)の位置と大きさ。矢印の先の少し左下
+    static func hang(
+        model: DragModel, origin: CGPoint? = nil, distance: CGFloat, angle: CGFloat, away: CGFloat = 1
+    ) -> (scruff: CGPoint, scale: CGFloat) {
+        let origin = origin ?? model.origin
+        let scale = base(rootRadius: model.rootRadius) * grow(distance)
+        let tip = CGPoint(x: origin.x + cos(angle) * distance, y: origin.y + sin(angle) * distance)
+        return (CGPoint(x: tip.x - 1.1 * scale * away, y: tip.y + 0.6 * scale * away), scale)
+    }
+
+    /// 丸の縁の、p の方向の点
+    static func ringPoint(center: CGPoint, radius: CGFloat, toward p: CGPoint) -> CGPoint {
+        let r = StatusIcon.ringMetrics(radius: radius).ring
+        let dx = p.x - center.x, dy = p.y - center.y
+        let length = max(hypot(dx, dy), 0.001)
+        return CGPoint(x: center.x + dx / length * r, y: center.y + dy / length * r)
+    }
+
+    /// 道の終わり: ねこの頭の上の少し手前(ねこにはつながない)
+    static func pathEnd(scruff: CGPoint, scale: CGFloat, from start: CGPoint) -> CGPoint {
+        let head = CGPoint(x: scruff.x, y: scruff.y - 6.5 * scale)
+        let dx = head.x - start.x, dy = head.y - start.y
+        let length = max(hypot(dx, dy), 0.001)
+        let gap = min(length * 0.5, 2.5)
+        return CGPoint(x: head.x - dx / length * gap, y: head.y - dy / length * gap)
+    }
+
+    /// 道を少しだけ曲げる点: 真ん中から、長さの 12% だけ下へふくらむ側へ
+    static func control(_ a: CGPoint, _ b: CGPoint) -> CGPoint {
+        let dx = b.x - a.x, dy = b.y - a.y
+        let length = hypot(dx, dy)
+        guard length > 0.001 else { return a }
+        var nx = -dy / length, ny = dx / length
+        if ny < 0 { nx = -nx; ny = -ny }
+        return CGPoint(x: (a.x + b.x) / 2 + nx * length * 0.12, y: (a.y + b.y) / 2 + ny * length * 0.12)
+    }
+
+    static func point(_ a: CGPoint, _ c: CGPoint, _ b: CGPoint, _ t: CGFloat) -> CGPoint {
+        let u = 1 - t
+        return CGPoint(x: u * u * a.x + 2 * u * t * c.x + t * t * b.x, y: u * u * a.y + 2 * u * t * c.y + t * t * b.y)
+    }
+
+    static func tangent(_ a: CGPoint, _ c: CGPoint, _ b: CGPoint, _ t: CGFloat) -> CGPoint {
+        CGPoint(x: 2 * (1 - t) * (c.x - a.x) + 2 * t * (b.x - c.x), y: 2 * (1 - t) * (c.y - a.y) + 2 * t * (b.y - c.y))
+    }
+
+    /// 進む向き(ラジアン)へ走る形(右向き)を向ける回転と、左右を返すか。
+    /// 真上や真下は走っているように見えないので、傾きは 65° まで
+    static func orientation(heading: CGFloat) -> (angle: CGFloat, mirror: Bool) {
+        let limit: CGFloat = 1.13
+        if cos(heading) >= 0 {
+            return (min(max(heading, -limit), limit), false)
+        }
+        let reflected = atan2(sin(heading), -cos(heading))
+        return (-min(max(reflected, -limit), limit), true)
+    }
+
+    /// 丸から t までの薄い道。丸の側は細く、ねこの側は太い。水の色を薄く重ね、縁を少しぼかす
+    static func drawPath(
+        in context: GraphicsContext, _ a: CGPoint, _ c: CGPoint, _ b: CGPoint, upTo t: CGFloat,
+        color: Color, opacity: CGFloat = 1
+    ) {
+        guard t > 0.01, opacity > 0.01 else { return }
+        var band = context
+        band.opacity = 0.32 * opacity
+        band.addFilter(.blur(radius: 0.35))
+        let steps = max(2, Int(hypot(b.x - a.x, b.y - a.y) * t / 0.5))
+        band.drawLayer { layer in
+            for i in 0...steps {
+                let s = t * CGFloat(i) / CGFloat(steps)
+                let p = point(a, c, b, s)
+                let r = 0.7 + 1.3 * s
+                layer.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)), with: .color(color))
             }
         }
     }

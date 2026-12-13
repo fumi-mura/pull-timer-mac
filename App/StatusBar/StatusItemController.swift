@@ -226,32 +226,40 @@ final class StatusItemController: NSObject {
         return StatusIcon.revealed(image, width: grow.from + (image.size.width - grow.from) * u, style: style)
     }
 
+    /// 今メニューバーに出すもの(スキンによらない)
+    private var phase: IconPhase {
+        IconPhase.decide(
+            now: Date(),
+            running: running,
+            finish: finish.map { ($0.start, $0.width, $0.level) },
+            countdownStart: finishPrompt.countdownStart,
+            countdownNext: countdownNext
+        )
+    }
+
     private func currentImage(style: StatusIcon.Style) -> NSImage {
-        if let animal { return animalImage(animal, style: style) }
-        // 休憩までの数秒は、アイコンが数字を数える(弾け終わったところから。ほかのタイマーより先に出す)
-        if let start = finishPrompt.countdownStart, Date() >= start, let next = countdownNext {
+        let phase = self.phase
+        if let animal { return animalImage(animal, phase: phase, style: style) }
+        switch phase {
+        case .countdown(let t, let next):
             return StatusIcon.countdown(
-                elapsed: Date().timeIntervalSince(start),
+                elapsed: t,
                 total: FinishPromptController.breakCountdown,
                 next: next,
                 wave: currentWave(),
                 style: style,
                 animated: !reduceMotion
             )
-        }
-        if let finish {
+        case .finishing(let t, let width, let level, let next):
             return StatusIcon.finishing(
-                at: Date().timeIntervalSince(finish.start),
-                width: finish.width,
-                startLevel: finish.level,
-                remaining: finishPrompt.countdownStart != nil ? countdownNext : running,
-                wave: currentWave(),
-                style: style,
-                pop: tuning.pop
+                at: t, width: width, startLevel: level, remaining: next.capsule,
+                wave: currentWave(), style: style, pop: tuning.pop
             )
+        case .running(let running):
+            return StatusIcon.running(running, wave: currentWave(), style: style)
+        case .idle:
+            return StatusIcon.idle(style)
         }
-        guard let running else { return StatusIcon.idle(style) }
-        return StatusIcon.running(running, wave: currentWave(), style: style)
     }
 
     // MARK: - 動物スキン
@@ -262,58 +270,56 @@ final class StatusItemController: NSObject {
     /// 残りが半分を切ると速くなり、残り 1 割で倍近く、最後の 10 秒は全力。
     /// 終わったとき: 水のスキンと同じ流れ(座って縮み、ふくらんで弾け、次の表示がぷるんと出る)。
     /// 休憩を待つ間は、座った動物の右に水が満ちていき、数字が数える
-    private func animalImage(_ animal: Animal, style: StatusIcon.Style) -> NSImage {
-        let now = Date()
-        // 休憩までの数秒は、座った動物の右に水が満ちていき、数字が数える(ほかのタイマーより先に出す)。
-        // 水のスキンと同じく、弾け終わったところから小さくぷるんと出る
-        if let start = finishPrompt.countdownStart, now >= start, let next = countdownNext {
-            runner.pause()
-            let t = now.timeIntervalSince(start)
-            let total = FinishPromptController.breakCountdown
-            let number = max(1, total - Int(t))
-            let text = t > Double(total) - 0.35 ? next.text : "\(number)"
-            let image = StatusIcon.animalRunning(
-                animal,
-                StatusIcon.Running(text: text, level: 1, layers: 1),
-                progress: 0, pose: animal.sit, pour: Easing.smooth(CGFloat(t / max(0.1, Double(total) - 0.35))),
-                width: animalCountdownWidth(animal, next: next, style: style), style: style
-            )
-            return reduceMotion ? image : StatusIcon.popIn(image, at: t)
+    private func animalImage(_ animal: Animal, phase: IconPhase, style: StatusIcon.Style) -> NSImage {
+        if case .running(let running) = phase {
+            // 座っていたあとは、かがんでから走り直す(`AnimalRunner`)
+            let pose = runner.pose(animal, at: Date(), speed: animalSpeed, reduceMotion: reduceMotion)
+            return StatusIcon.animalRunning(animal, running, progress: 1 - running.level, pose: pose,
+                                            pour: currentWave().pour, style: style)
         }
-        // 終わったとき: 座って縮み、ふくらんで弾け、次の表示がぷるんと出る。
-        // ほかのタイマーが動いていても、それまでは終わったタイマーのまま
-        if let finish {
-            runner.pause()
-            let t = now.timeIntervalSince(finish.start)
+        runner.pause()
+        switch phase {
+        case .countdown(let t, let next):
+            // 水のスキンと同じく、弾け終わったところから小さくぷるんと出る
+            let image = animalCountdown(animal, at: t, next: next, style: style)
+            return reduceMotion ? image : StatusIcon.popIn(image, at: t)
+        case .finishing(let t, let width, _, let next):
             if t < StatusIcon.finishBurstEnd {
                 let nextWidth: CGFloat
-                if finishPrompt.countdownStart != nil, let next = countdownNext {
-                    nextWidth = animalCountdownWidth(animal, next: next, style: style)
-                } else if let running {
-                    nextWidth = StatusIcon.animalSize(animal, for: running, style: style).width
-                } else {
-                    nextWidth = style.diameter
+                switch next {
+                case .countdown(let running): nextWidth = animalCountdownWidth(animal, next: running, style: style)
+                case .running(let running): nextWidth = StatusIcon.animalSize(animal, for: running, style: style).width
+                case .idle: nextWidth = style.diameter
                 }
                 return StatusIcon.animalFinishing(
-                    animal, at: t, width: finish.width, next: nextWidth,
+                    animal, at: t, width: width, next: nextWidth,
                     stopPose: runner.stop?.pose ?? animal.sit, text: runner.stop?.text, style: style, pop: tuning.pop
                 )
             }
-            if finishPrompt.countdownStart == nil {
-                let image = running.map {
-                    StatusIcon.animalRunning(animal, $0, progress: 1 - $0.level, pose: animal.sit, style: style)
-                } ?? StatusIcon.animalIdle(animal, style: style)
-                return StatusIcon.popIn(image, at: t - StatusIcon.finishBurstEnd)
+            // 弾けたあと、次の表示がぷるんと出る
+            let image: NSImage
+            switch next {
+            case .countdown(let running): image = animalCountdown(animal, at: 0, next: running, style: style)
+            case .running(let running):
+                image = StatusIcon.animalRunning(animal, running, progress: 1 - running.level, pose: animal.sit, style: style)
+            case .idle: image = StatusIcon.animalIdle(animal, style: style)
             }
-        }
-        guard let running else {
-            runner.pause()
+            return StatusIcon.popIn(image, at: t - StatusIcon.finishBurstEnd)
+        case .running, .idle:
             return StatusIcon.animalIdle(animal, style: style)
         }
-        // 座っていたあとは、かがんでから走り直す(`AnimalRunner`)
-        let pose = runner.pose(animal, at: now, speed: animalSpeed, reduceMotion: reduceMotion)
-        return StatusIcon.animalRunning(animal, running, progress: 1 - running.level, pose: pose,
-                                        pour: currentWave().pour, style: style)
+    }
+
+    /// 休憩までのカウントダウン: 座った動物の右に水が満ちていき、数字が数える。最後に数え終わったあとの文字へ入れ替える
+    private func animalCountdown(_ animal: Animal, at t: TimeInterval, next: StatusIcon.Running, style: StatusIcon.Style) -> NSImage {
+        let total = FinishPromptController.breakCountdown
+        let text = t > Double(total) - 0.35 ? next.text : "\(max(1, total - Int(t)))"
+        return StatusIcon.animalRunning(
+            animal,
+            StatusIcon.Running(text: text, level: 1, layers: 1),
+            progress: 0, pose: animal.sit, pour: Easing.smooth(CGFloat(t / max(0.1, Double(total) - 0.35))),
+            width: animalCountdownWidth(animal, next: next, style: style), style: style
+        )
     }
 
     /// 休憩までのカウントダウンの器の幅。数える数字(10 から)でも、数え終わったあとの表示でも変わらない幅

@@ -276,10 +276,10 @@ final class StatusItemController: NSObject {
 
     /// ねこスキンのメニューバー。
     /// 待機中: 器の縁の中に座ったねこ。
-    /// 走っている間: 水のカプセルの中を左から右へ走り、ねこの前(右)に残った水が残り時間。
+    /// 走っている間: カプセルの左端の場所でその場で走り、右に残った水が残り時間(ねこの側から減る)。
     /// 残りが半分を切ると速くなり、残り 1 割で倍近く、最後の 10 秒は全力。
-    /// 終わったとき: 右端で座り、数字が消え、カプセルが縮んで待機中の丸に戻る。
-    /// 休憩を待つ間は、左端に座ったねこの前に水が満ちていき、数字が数える
+    /// 終わったとき: その場で座り、数字が消え、カプセルが縮んで待機中の丸に戻る。
+    /// 休憩を待つ間は、座ったねこの右に水が満ちていき、数字が数える
     private func catImage(style: StatusIcon.Style) -> NSImage {
         let now = Date()
         if let start = finishPrompt.countdownStart, now >= start, let next = countdownNext {
@@ -291,7 +291,7 @@ final class StatusItemController: NSObject {
             return StatusIcon.catRunning(
                 StatusIcon.Running(text: text, level: 1, layers: 1),
                 progress: 0, pose: CatFigure.sit, pour: u * u * (3 - 2 * u),
-                width: StatusIcon.size(for: next, style: style).width, style: style
+                width: StatusIcon.catSize(for: next, style: style).width, style: style
             )
         }
         if let finish, running == nil {
@@ -699,6 +699,7 @@ extension StatusItemController: MouseCatcherDelegate {
                 radius: tuning.iconDiameter / 2,
                 colors: Water.colors(dark: isDarkMenuBar),
                 ink: isDarkMenuBar ? .white : NSColor.black.withAlphaComponent(0.85),
+                catColor: StatusIcon.catColor(iconStyle),
                 screen: anchor.screen
             )
             timerCountAtDragStart = store.timers.count
@@ -716,7 +717,8 @@ extension StatusItemController: MouseCatcherDelegate {
         guard running == nil, isIconHidden, !drag.model.isInCancelZone, let button = statusItem.button else { return 0 }
         let style = iconStyle
         let text = MenuBarTime.text(drag.model.seconds, style: preferences.secondsStyle)
-        let width = StatusIcon.size(for: StatusIcon.Running(text: text, level: 1, layers: 1), style: style).width
+        let next = StatusIcon.Running(text: text, level: 1, layers: 1)
+        let width = (isCat ? StatusIcon.catSize(for: next, style: style) : StatusIcon.size(for: next, style: style)).width
         let current = button.image?.size ?? NSSize(width: style.diameter, height: style.diameter)
         guard width > current.width + 0.5 else { return 0 }
         button.image = NSImage(size: NSSize(width: width, height: current.height))

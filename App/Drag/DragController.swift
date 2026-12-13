@@ -14,6 +14,10 @@ final class DragModel {
     var bottomColor: Color = .blue
     /// ねこスキンの色。メニューバーの白黒のアイコンと同じ(明るいメニューバーなら黒、暗いなら白)
     var ink: Color = .black
+    /// ねこスキン: つまんで運ぶねこの色。走るときと同じ濃い水の色(白いウィンドウの上でも暗い上でも見える)
+    var catColor: NSColor = .systemBlue
+    /// `ink` と同じ色(ねこの色と混ぜるのに使う)
+    var inkColor: NSColor = .black
     /// ねこスキン: つままれたねこの揺れ(回転、ラジアン)と、最後にカーソルが動いた時刻。
     /// 右へ動かすと体は左に残り、止めると揺れが収まる
     var swingAngle: CGFloat = 0
@@ -124,7 +128,7 @@ final class DragController {
     /// - Parameters:
     ///   - root: 根元の丸の中心(画面座標)
     ///   - radius: 根元の丸の半径(メニューバーの丸と同じ)
-    func begin(root: NSPoint, radius: CGFloat, colors: Water.Colors, ink: NSColor, screen: NSScreen) {
+    func begin(root: NSPoint, radius: CGFloat, colors: Water.Colors, ink: NSColor, catColor: NSColor, screen: NSScreen) {
         pending.forEach { $0.cancel() }
         pending = []
         screenFrame = screen.frame
@@ -138,6 +142,8 @@ final class DragController {
         model.topColor = Color(nsColor: colors.top)
         model.bottomColor = Color(nsColor: colors.bottom)
         model.ink = Color(nsColor: ink)
+        model.catColor = catColor
+        model.inkColor = ink
         model.maxDistance = max(120, root.y - screen.frame.minY - Tuning.shared.bottomMargin)
         model.seconds = TimeMapping.minSeconds
         model.release = nil
@@ -356,11 +362,6 @@ private struct CarriedCat: View {
             context.stroke(ring, with: .color(ink), lineWidth: metrics.line)
 
             let base = metrics.inner / CatFigure.ringInner * wobble
-            func fill(_ parts: [CGPath], _ transform: CGAffineTransform) {
-                for part in parts {
-                    context.fill(Path(part).applying(transform), with: .color(ink))
-                }
-            }
             if landed {
                 // 縁の中に座る。メニューバーの待機中のアイコンと同じ形
                 var inside = context
@@ -374,7 +375,8 @@ private struct CarriedCat: View {
                 return
             }
 
-            // つまんで運ぶ。縁の近くでは座った形に近づけ、つまむ所も体の真ん中に寄せる
+            // つまんで運ぶ。縁の近くでは座った形に近づけ、つまむ所も体の真ん中に寄せる。
+            // 離れている間は、矢印に隠れないよう矢印の先の少し左下をつまみ、体を左へ傾ける
             let direction = CGPoint(x: cos(shape.angle), y: sin(shape.angle))
             let position = CGPoint(x: origin.x + direction.x * shape.distance,
                                    y: origin.y + direction.y * shape.distance)
@@ -384,12 +386,22 @@ private struct CarriedCat: View {
             let anchor = CGPoint(x: CatFigure.scruff.x * (1 - blend), y: CatFigure.scruff.y * (1 - blend))
             let grow = 1 + 1.3 * min(1, shape.distance / 70)
             let time = date.timeIntervalSinceReferenceDate
-            let sway = model.swing(at: date) + 0.08 * CGFloat(sin(time * 3)) * (1 - blend)
-            let transform = CGAffineTransform(translationX: position.x, y: position.y)
-                .rotated(by: sway * (1 - blend))
-                .scaledBy(x: base * grow, y: base * grow)
+            let sway = model.swing(at: date) + 0.08 * CGFloat(sin(time * 3)) + 0.3
+            let scale = base * grow
+            let away = 1 - blend
+            let transform = CGAffineTransform(translationX: position.x - 1.1 * scale * away, y: position.y + 0.6 * scale * away)
+                .rotated(by: sway * away)
+                .scaledBy(x: scale, y: scale)
                 .translatedBy(x: -anchor.x, y: -anchor.y)
-            fill(CatFigure.parts(CatFigure.solve(pose, floor: .none)), transform)
+            // デスクトップの上では濃い色に薄い影を付けて、明るい所でも暗い所でも見えるようにする
+            let color = Color(nsColor: model.inkColor.blended(withFraction: away, of: model.catColor) ?? model.catColor)
+            var shadowed = context
+            shadowed.addFilter(.shadow(color: .black.opacity(0.35 * away), radius: 1.6, x: 0, y: 1.6))
+            shadowed.drawLayer { layer in
+                for part in CatFigure.parts(CatFigure.solve(pose, floor: .none)) {
+                    layer.fill(Path(part).applying(transform), with: .color(color))
+                }
+            }
         }
     }
 }

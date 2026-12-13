@@ -423,12 +423,22 @@ enum StatusIcon {
         }
     }
 
-    /// 走っている間(ねこ): 今の水のカプセル(幅も同じ)。ねこが左から右へ走り、ねこの前(右)に残った水が残り時間。
-    /// 数字は真ん中に白で、ねこはその後ろを通る。
+    /// 走っている間(ねこ): 水のカプセルの左端に動物の場所があり、ねこはそこでその場で走る。
+    /// 右に残った水が残り時間で、ねこの側から減っていく。数字は水の部分の真ん中に白で。
     /// - Parameters:
     ///   - progress: 経った割合(0 → 1)。水はここから右に残る
     ///   - pour: 注がれる途中の水の高さの割合(0 → 1)
     ///   - width: これより狭くしない(終わって文字が消えていく間や、休憩を数える間、幅を保つ)
+    /// 動物スキンの動物の場所の幅(カプセルの左端。水は入らない)。どの動物でも同じ幅で、動物の大きさをこれに合わせる
+    static func animalZone(_ style: Style) -> CGFloat { (style.diameter * 1.22).rounded() }
+
+    /// 動物スキンのカプセルの大きさ: 左に動物の場所、右に数字(水のカプセルより数字の左右の余白を詰める)
+    static func catSize(for running: Running, style: Style) -> NSSize {
+        let textWidth = attributed(running.text, fontSize: style.fontSize).size().width
+        let d = style.diameter
+        return NSSize(width: max(d, ceil(style.waterInset * 2 + animalZone(style) + textWidth + d * 0.35)), height: d)
+    }
+
     static func catRunning(
         _ running: Running,
         progress: CGFloat,
@@ -438,7 +448,7 @@ enum StatusIcon {
         width: CGFloat = 0,
         style: Style
     ) -> NSImage {
-        let size = NSSize(width: max(self.size(for: running, style: style).width, width), height: style.diameter)
+        let size = NSSize(width: max(catSize(for: running, style: style).width, width), height: style.diameter)
         return NSImage(size: size, flipped: false) { rect in
             drawCatCapsule(running.text, progress: progress, pose: pose, pour: pour, textAlpha: textAlpha, in: rect, style: style)
             return true
@@ -456,23 +466,24 @@ enum StatusIcon {
     ) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         let inner = rect.insetBy(dx: style.waterInset, dy: style.waterInset)
+        guard inner.width > 0, inner.height > 0 else { return }
         NSGraphicsContext.saveGraphicsState()
         NSBezierPath(roundedRect: inner, xRadius: inner.height / 2, yRadius: inner.height / 2).addClip()
+        // 左が動物の場所(水なし)、右が水。水は動物の側から減っていき、動物から遠ざかる
+        let zone = min(animalZone(style), inner.width)
+        let zoneEnd = inner.minX + zone
         let p = min(max(progress, 0), 1)
-        let boundary = inner.minX + inner.width * p
+        let boundary = zoneEnd + (inner.maxX - zoneEnd) * p
         let water = CGRect(x: boundary, y: inner.minY, width: inner.maxX - boundary,
                            height: inner.height * min(max(pour, 0), 1.2))
         if water.width > 0.05, water.height > 0.05 {
             fill(NSBezierPath(rect: water), with: style.water, in: inner, alpha: 1)
         }
-        // ねこはカプセルの高さいっぱい。鼻先が水の端に来るよう置き、カプセルの中から出ないようにする
-        let k = inner.height / 14.5
-        let half = 6.4 * k
-        let x = inner.maxX - half > inner.minX + half
-            ? min(max(boundary - 4 * k, inner.minX + half), inner.maxX - half)
-            : inner.midX
+        // 動物は場所の幅いっぱい(高さからはみ出さない大きさ)。場所の真ん中でその場で走る
+        let bounds = CatFigure.runBounds
+        let k = min(zone / bounds.width, inner.height * 0.92 / bounds.height)
         ctx.saveGState()
-        ctx.translateBy(x: x, y: inner.midY)
+        ctx.translateBy(x: inner.minX + zone / 2 - bounds.midX * k, y: inner.midY)
         ctx.scaleBy(x: k, y: -k)
         fillCat(ctx, CatFigure.solve(pose, floor: .flat(inner.height / 2 / k - 0.25)), color: catColor(style))
         ctx.restoreGState()
@@ -480,11 +491,12 @@ enum StatusIcon {
 
         stroke(capsulePath(rect.insetBy(dx: style.rimWidth / 2, dy: style.rimWidth / 2)), style: style)
         if textAlpha > 0.01, !text.isEmpty {
-            drawLabel(text, in: rect, fontSize: style.fontSize, colors: style.water, style: style, alpha: textAlpha)
+            let textRect = CGRect(x: zoneEnd, y: rect.minY, width: max(0, rect.maxX - style.waterInset - zoneEnd), height: rect.height)
+            drawLabel(text, in: textRect, fontSize: style.fontSize, colors: style.water, style: style, alpha: textAlpha)
         }
     }
 
-    /// 終わったとき(ねこ): 右端で止まって座り、数字は消える。カプセルが真ん中へ縮んで丸になり、
+    /// 終わったとき(ねこ): その場で座り、数字は消える。カプセルが真ん中へ縮んで丸になり、
     /// 右の元の位置(待機中の丸の位置。メニューバーの項目は右端が動かない)へ滑って、待機中の丸(縁と座ったねこ)にぷるんと戻る
     static func catFinishing(at t: TimeInterval, width: CGFloat, stopPose: CatFigure.Pose, text: String?, style: Style) -> NSImage {
         let d = style.diameter

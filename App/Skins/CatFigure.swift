@@ -72,6 +72,17 @@ enum CatFigure {
     /// 走り始める前にかがむ形(縮んで宙に浮く形)。走りはこの番号から数え始める
     static let crouchIndex: CGFloat = 3
 
+    /// 走る形と座る形が収まる範囲(単位、床なし)。メニューバーではこの幅を動物の場所の幅に合わせて大きさを決める
+    static let runBounds: CGRect = {
+        var box = CGRect.null
+        for pose in run + [sit] {
+            for part in parts(solve(pose, floor: .none)) {
+                box = box.union(part.boundingBoxOfPath)
+            }
+        }
+        return box
+    }()
+
     /// phase(0, 1, 2, … と進む)の所の走りの形。整数の間は補間する
     static func runPose(phase: CGFloat) -> Pose {
         let base = floor(phase)

@@ -13,20 +13,6 @@ struct SettingsView: View {
 
     @State private var notificationsAllowed = true
 
-    #if DEBUG
-    private var debugPurchase: Binding<Int> {
-        Binding(
-            get: {
-                switch preferences.pro.debugPurchased {
-                case nil: return 0
-                case true?: return 1
-                case false?: return 2
-                }
-            },
-            set: { preferences.pro.debugPurchased = [nil, true, false][$0] }
-        )
-    }
-    #endif
 
     static let supportURL = URL(string: "https://fumi-mura.github.io/pulltimer-mac/support/")!
     static let privacyURL = URL(string: "https://fumi-mura.github.io/pulltimer-mac/privacy/")!
@@ -70,8 +56,9 @@ struct SettingsView: View {
                 }
             }
 
-            // 開発用の項目は製品の設定と見分けられるよう、例外として見出しを付ける
-            if showsDeveloper {
+            // 開発用の項目は製品の設定と見分けられるよう、例外として見出しを付ける。
+            // Xcode や TestFlight で動いているときも、無料と Pro を切り替えられるように出す
+            if showsDeveloper || preferences.pro.canTry {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Developer")
                         .font(.system(size: 11, weight: .semibold, design: .rounded))
@@ -80,18 +67,18 @@ struct SettingsView: View {
                         Button("Tuning Panel", action: openTuningPanel)
                         Button("Show Onboarding", action: showOnboarding)
                     }
-                    #if DEBUG
-                    // 購入の状態を切り替える(Debug ビルドだけ。ペイウォールや鍵の出方を試すため)
-                    Picker(selection: debugPurchase) {
-                        Text(verbatim: "ストアのとおり").tag(0)
-                        Text(verbatim: "購入済み").tag(1)
-                        Text(verbatim: "未購入").tag(2)
-                    } label: {
-                        Text(verbatim: "購入")
+                    if preferences.pro.canTry {
+                        // 無料と Pro を切り替えて、ペイウォールや鍵の出方を試す(Xcode・TestFlight・Debug ビルドだけ)
+                        SettingRow("Plan") {
+                            Picker("Plan", selection: Binding(
+                                get: { preferences.pro.isPurchased },
+                                set: { preferences.pro.tryPurchased = $0 }
+                            )) {
+                                Text("Free").tag(false)
+                                Text(verbatim: "Pro").tag(true)
+                            }
+                        }
                     }
-                    .pickerStyle(.segmented)
-                    .fixedSize()
-                    #endif
                 }
             }
 

@@ -172,11 +172,14 @@ struct PaywallView: View {
                 .accessibilityLabel(Text("Close"))
             }
 
-            ProPreview(preferences: choices, secondsStyle: secondsStyle, width: Self.width - Self.margin * 2,
-                       margin: Self.margin, darkMenuBar: darkMenuBar)
+            // 見本の下は、引っ張った形の下に余白があるので、設定の部品を詰めて置く
+            VStack(alignment: .leading, spacing: 4) {
+                ProPreview(preferences: choices, secondsStyle: secondsStyle, width: Self.width - Self.margin * 2,
+                           margin: Self.margin, darkMenuBar: darkMenuBar)
 
-            // 設定画面と同じ部品(下書きなので、自分の色を足したり消したりしても、買うまで設定には効かない)
-            ProSettings(preferences: choices)
+                // 設定画面と同じ部品(下書きなので、自分の色を足したり消したりしても、買うまで設定には効かない)
+                ProSettings(preferences: choices)
+            }
 
             VStack(spacing: 10) {
                 if pro.isPurchased {

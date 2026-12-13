@@ -121,14 +121,13 @@ final class ProPreviewModel {
     static let timerSeconds = 4
     private static let idle: TimeInterval = 0.9
     /// 引っ張る時間(本物よりゆっくり)
-    private static let pull: TimeInterval = 1.4
+    private static let pull: TimeInterval = 0.8
     private static let hold: TimeInterval = 0.6
     /// 引っ張る先: 下へ(メニューバーの大きさで)と、横へ(見本の幅の割合。左へ斜めに引っ張って幅を使う)
-    private static let pullDown: CGFloat = 56
-    private static let pullAcross: CGFloat = 0.42
-    /// 離したあと根元に届くまでの速さ(本物の何倍か)。水のバネは本物だと一瞬で見えないので、見本では少しゆっくりにする。
-    /// 動物は本物でも道を駆け上がるのが見えるので、本物と同じ速さ。届いたあと(弾む・待つ)はどちらも本物と同じ
-    private static let waterReturnSpeed: Double = 0.6
+    private static let pullDown: CGFloat = 72
+    private static let pullAcross: CGFloat = 0.46
+    /// 離したあと根元に届くまでの速さ(本物の何倍か)。今はどちらも本物と同じ。届いたあと(弾む・待つ)はいつも本物と同じ
+    private static let waterReturnSpeed: Double = 1
     private static let animalReturnSpeed: Double = 1
     /// 何倍まで大きく見せるか
     private static let maxScale: CGFloat = 1.75

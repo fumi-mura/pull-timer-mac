@@ -307,6 +307,17 @@
         }
       }
     },
+    "Free" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無料"
+          }
+        }
+      }
+    },
     "Haptic Feedback" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -417,6 +428,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ピーチ"
+          }
+        }
+      }
+    },
+    "Plan" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プラン"
           }
         }
       }

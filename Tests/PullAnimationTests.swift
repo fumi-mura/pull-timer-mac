@@ -27,12 +27,12 @@ final class PullAnimationTests: XCTestCase {
             for sample in samples where Int(sample.t * 30) % 6 == 0 {
                 print(String(format: "PullAnimation %@ t=%.2f %@ bottom=%.0f left=%.0f", "\(skin)", sample.t, sample.step, sample.bottom, sample.left))
             }
-            // 引っ張る間: 1.5 秒以上かけて、大きく伸び、1 コマの動きは伸びた長さの 2 割未満
-            XCTAssertGreaterThan(pulling.count, 45, "\(skin)")
+            // 引っ張る間: 1 秒以上かけて(止まっている間も含む)、大きく伸び、1 コマの動きは伸びた長さの 3.5 割未満
+            XCTAssertGreaterThan(pulling.count, 30, "\(skin)")
             XCTAssertGreaterThan(reach, 40, "\(skin)")
-            XCTAssertLessThan(biggest, reach * 0.2, "\(skin)")
-            // 戻る間: 0.5 秒以上かけて戻る
-            XCTAssertGreaterThan(returning.count, 15, "\(skin)")
+            XCTAssertLessThan(biggest, reach * 0.35, "\(skin)")
+            // 戻る間: 0.3 秒以上かけて戻る
+            XCTAssertGreaterThan(returning.count, 9, "\(skin)")
         }
     }
 
@@ -108,14 +108,14 @@ final class LivePreviewTests: XCTestCase {
             host.cacheDisplay(in: host.bounds, to: rep)
             counts.append((Date().timeIntervalSince(start), waterPixels(rep)))
         }
-        let pulling = counts.filter { $0.t > 0.9 && $0.t < 2.4 }
+        let pulling = counts.filter { $0.t > 0.9 && $0.t < 1.8 }
         let distinct = Set(pulling.map(\.water)).count
         print("LivePreview frames \(counts.count), distinct water sizes while pulling \(distinct)")
         for sample in counts where sample.water > 0 || Int(sample.t * 10) % 5 == 0 {
             print(String(format: "LivePreview t=%.2f water=%d", sample.t, sample.water))
         }
-        // 引っ張る 1.4 秒の間に、形の大きさが何段階にも変わる(一瞬で伸びていない)
-        XCTAssertGreaterThan(distinct, 8)
+        // 引っ張る 0.8 秒の間に、形の大きさが何段階にも変わる(一瞬で伸びていない)
+        XCTAssertGreaterThan(distinct, 4)
     }
 
     /// 水の色(青み)の点の数

@@ -12,11 +12,9 @@ final class Pro: @unchecked Sendable {
     /// App Store Connect の商品 ID(非消耗型)
     static let productID = "com.fumi.pulltimer.mac.pro"
 
-    /// 購入済みか(Debug ビルドで開発用の切り替えを決めていれば、そちら)
+    /// 購入済みか(試しの切り替えで決めていれば、そちら)
     var isPurchased: Bool {
-        #if DEBUG
-        if let debugPurchased { return debugPurchased }
-        #endif
+        if canTry, let tryPurchased { return tryPurchased }
         return storePurchased
     }
 
@@ -25,20 +23,22 @@ final class Pro: @unchecked Sendable {
         didSet { defaults.set(storePurchased, forKey: Self.purchasedKey) }
     }
 
-    #if DEBUG
-    /// 開発用: 購入の状態をこの値にする(nil ならストアのとおり)。ペイウォールなどを試すため。
-    /// Debug ビルドにだけあり、配布版では誰も Pro を開けられない
-    var debugPurchased: Bool? {
+    /// 試しの切り替え: 購入の状態をこの値にする(nil ならストアのとおり)。ペイウォールや鍵の出方を試すため。
+    /// 効くのは `canTry` のときだけ
+    var tryPurchased: Bool? {
         didSet {
-            if let debugPurchased {
-                defaults.set(debugPurchased, forKey: Self.debugPurchasedKey)
+            if let tryPurchased {
+                defaults.set(tryPurchased, forKey: Self.tryPurchasedKey)
             } else {
-                defaults.removeObject(forKey: Self.debugPurchasedKey)
+                defaults.removeObject(forKey: Self.tryPurchasedKey)
             }
         }
     }
-    private static let debugPurchasedKey = "debugProPurchased"
-    #endif
+    private static let tryPurchasedKey = "debugProPurchased"
+
+    /// 試しの切り替えが使えるか。Debug ビルドと、Xcode や TestFlight(本物のお金が動かない所)で動いているときだけ。
+    /// App Store から入れたアプリでは使えないので、誰も無料で Pro を開けられない
+    private(set) var canTry: Bool
 
     /// ストアの商品(値段の表示に使う)。読めていなければ nil
     private(set) var product: Product?
@@ -53,11 +53,14 @@ final class Pro: @unchecked Sendable {
         self.defaults = defaults
         storePurchased = purchased ?? defaults.bool(forKey: Self.purchasedKey)
         #if DEBUG
-        // 状態を決めて作ったとき(テスト)は、開発用の切り替えを読まない
-        if purchased == nil, defaults.object(forKey: Self.debugPurchasedKey) != nil {
-            debugPurchased = defaults.bool(forKey: Self.debugPurchasedKey)
-        }
+        canTry = true
+        #else
+        canTry = false
         #endif
+        // 状態を決めて作ったとき(テスト)は、試しの切り替えを読まない
+        if purchased == nil, defaults.object(forKey: Self.tryPurchasedKey) != nil {
+            tryPurchased = defaults.bool(forKey: Self.tryPurchasedKey)
+        }
     }
 
     /// 起動時に呼ぶ。今の権利を確かめ、ほかの Mac での購入や返金の知らせを待つ
@@ -69,8 +72,18 @@ final class Pro: @unchecked Sendable {
             }
         }
         Task { @MainActor [weak self] in
+            await self?.checkCanTry()
             await self?.refresh()
             await self?.loadProduct()
+        }
+    }
+
+    /// Xcode や TestFlight で動いているなら、試しの切り替えを使えるようにする
+    @MainActor
+    private func checkCanTry() async {
+        guard !canTry else { return }
+        if case .verified(let app) = try? await AppTransaction.shared, app.environment != .production {
+            canTry = true
         }
     }
 
@@ -111,10 +124,8 @@ final class Pro: @unchecked Sendable {
                case .verified(let transaction) = verification {
                 await transaction.finish()
                 storePurchased = true
-                #if DEBUG
-                // 開発用の切り替えで「買っていない」にしていても、買えたら買った流れを見せる
-                debugPurchased = nil
-                #endif
+                // 試しの切り替えで「無料」にしていても、買えたら買った流れを見せる
+                tryPurchased = nil
             }
         } catch {
             Log.app.error("purchase: \(String(describing: error), privacy: .public)")

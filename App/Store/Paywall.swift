@@ -175,9 +175,8 @@ struct PaywallView: View {
             ProPreview(preferences: choices, secondsStyle: secondsStyle, width: Self.width - Self.margin * 2,
                        margin: Self.margin, darkMenuBar: darkMenuBar)
 
-            // 高さが変わらないよう、カスタムの色はいつも出しておく(変えるとカスタムを選んだことになる)。
-            // 下書きなので、自分の色を足したり消したりはしない
-            ProSettings(preferences: choices, inPaywall: true)
+            // 設定画面と同じ部品(下書きなので、自分の色を足したり消したりしても、買うまで設定には効かない)
+            ProSettings(preferences: choices)
 
             VStack(spacing: 10) {
                 if pro.isPurchased {

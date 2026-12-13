@@ -1,20 +1,17 @@
 import SwiftUI
 
-/// Pro の機能の設定(水の色・休憩・色の入れ替え・マスコット)。設定画面とペイウォールで同じものを使う。
-/// ペイウォールを開いている間はお試しで本物のメニューバーに効くので、ここで選んだものがそのまま見える。
+/// Pro の機能の設定(水の色・休憩・色の入れ替え・マスコット)。設定画面とペイウォールで同じものを使う
+/// (ペイウォールでは下書きの設定を渡すので、本物の設定やメニューバーには効かない)。
 struct ProSettings: View {
     @Bindable var preferences: Preferences
     /// Pro の機能に変える前に呼ぶ(設定画面では、Pro でなければペイウォールを開く)
     var willChangeToPro: () -> Void = {}
     /// 項目の横に鍵を出すか(買っていない人の設定画面)
     var showsProMark = false
-    /// ペイウォールの中か(下書きなので自分の色は足さない。高さが変わらないようカスタムの色はいつも出す)
-    var inPaywall = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            WaterColorPicker(preferences: preferences, willChangeToPro: willChangeToPro, showsProMark: showsProMark,
-                             editsPresets: !inPaywall, alwaysShowsCustom: inPaywall)
+            WaterColorPicker(preferences: preferences, willChangeToPro: willChangeToPro, showsProMark: showsProMark)
 
             breakSettings
 

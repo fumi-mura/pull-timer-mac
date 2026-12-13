@@ -103,4 +103,28 @@ final class ProChoicesTests: XCTestCase {
         XCTAssertTrue(to.breakEnabled)
         XCTAssertEqual(to.breakColorPreset, 4)
     }
+
+    /// 下書きで足した自分の色は下書きの中だけで見え、買うと設定に移る
+    func testDraftPresetsStayInDraft() {
+        let a = UserDefaults(suiteName: "ProChoicesTests.c")!, b = UserDefaults(suiteName: "ProChoicesTests.d")!
+        defer {
+            a.removePersistentDomain(forName: "ProChoicesTests.c")
+            b.removePersistentDomain(forName: "ProChoicesTests.d")
+        }
+        let draft = Preferences(defaults: a, pro: Pro(defaults: a, purchased: false))
+        let settings = Preferences(defaults: b, pro: Pro(defaults: b, purchased: false))
+        draft.customTop = 0x112233
+        draft.customBottom = 0x445566
+        draft.addCustomAsPreset()
+        let index = Water.builtInPresets.count
+        XCTAssertEqual(draft.colorPreset, index)
+        XCTAssertTrue(draft.isUserPreset(index))
+        XCTAssertEqual(Water.describe(draft.colors(preset: index)),
+                       Water.describe(Water.colors(preset: -1, customTop: 0x112233, customBottom: 0x445566)))
+        XCTAssertFalse(settings.isUserPreset(index))
+        XCTAssertEqual(settings.customIndex, index)
+        ProChoices(draft).restore(to: settings)
+        XCTAssertTrue(settings.isUserPreset(index))
+        XCTAssertEqual(settings.colorPreset, index)
+    }
 }

@@ -42,27 +42,23 @@ enum Water {
 
     /// 選べるプリセット。最初からあるものの後ろに、自分で足したものが続く。
     /// その次の番号(presets.count)がカスタム
-    static var presets: [Preset] { builtInPresets + Preferences.shared.userPresets }
-
-    /// 番号が自分で足したプリセットか
-    static func isUserPreset(_ index: Int) -> Bool {
-        index >= builtInPresets.count && index < presets.count
-    }
+    /// (ペイウォールの下書きのように別の設定の色を出すときは、その設定の `Preferences.presets` を渡す)
+    static var presets: [Preset] { Preferences.shared.presets }
 
     /// 画面に出す名前
-    static func name(preset index: Int) -> String {
+    static func name(preset index: Int, in list: [Preset] = Water.presets) -> String {
         if index < builtInPresets.count, index >= 0 {
             return Bundle.main.localizedString(forKey: builtInPresets[index].name, value: nil, table: nil)
         }
-        if index < presets.count, index >= 0 {
-            return presets[index].name
+        if index < list.count, index >= 0 {
+            return list[index].name
         }
         return String(localized: "Custom")
     }
 
     /// - Parameter swapped: 上下の色を入れ替える
-    static func colors(preset index: Int, customTop: UInt32, customBottom: UInt32, swapped: Bool = false) -> Colors {
-        let list = presets
+    static func colors(preset index: Int, customTop: UInt32, customBottom: UInt32, swapped: Bool = false,
+                       in list: [Preset] = Water.presets) -> Colors {
         let pair: (UInt32, UInt32)
         if index < list.count, index >= 0 {
             pair = (list[index].top, list[index].bottom)

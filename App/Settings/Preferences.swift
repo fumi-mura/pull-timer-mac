@@ -13,7 +13,7 @@ final class Preferences {
     /// Pro の機能が使えるか。選んだ値はそのまま残し、使うときに `active…` で Pro を確かめる
     @ObservationIgnored let pro: Pro
 
-    /// 水の色。Water.presets の番号。最後(presets.count)はカスタム
+    /// 水の色。`presets` の番号。最後(presets.count)はカスタム
     var colorPreset: Int {
         didSet { defaults.set(colorPreset, forKey: Key.colorPreset) }
     }
@@ -52,7 +52,7 @@ final class Preferences {
     var breakEnabled: Bool {
         didSet { defaults.set(breakEnabled, forKey: Key.breakEnabled) }
     }
-    /// 休憩の間の水の色。Water.presets の番号(カスタムは選べない)
+    /// 休憩の間の水の色。`presets` の番号(カスタムは選べない)
     var breakColorPreset: Int {
         didSet { defaults.set(breakColorPreset, forKey: Key.breakColorPreset) }
     }
@@ -138,6 +138,24 @@ final class Preferences {
     /// 選べるプリセットの数。この番号がカスタム
     var customIndex: Int { Water.builtInPresets.count + userPresets.count }
 
+    /// 選べるプリセット(最初からあるものの後ろに、この設定で足したもの)
+    var presets: [Water.Preset] { Water.builtInPresets + userPresets }
+
+    /// 番号が自分で足したプリセットか
+    func isUserPreset(_ index: Int) -> Bool {
+        index >= Water.builtInPresets.count && index < customIndex
+    }
+
+    /// 番号の色(この設定のカスタムの色・入れ替え・自分の色で)
+    func colors(preset index: Int) -> Water.Colors {
+        Water.colors(preset: index, customTop: customTop, customBottom: customBottom, swapped: swapColors, in: presets)
+    }
+
+    /// 番号の色の名前
+    func presetName(_ index: Int) -> String {
+        Water.name(preset: index, in: presets)
+    }
+
     /// 今のカスタムの色を新しいプリセットとして足し、それを選ぶ
     func addCustomAsPreset() {
         let used = Set(userPresets.map(\.name))
@@ -153,7 +171,7 @@ final class Preferences {
 
     /// 自分で足したプリセットを消す。選んでいた番号がずれないように直す
     func removePreset(at index: Int) {
-        guard Water.isUserPreset(index) else { return }
+        guard isUserPreset(index) else { return }
         userPresets.remove(at: index - Water.builtInPresets.count)
         if colorPreset == index {
             colorPreset = 0

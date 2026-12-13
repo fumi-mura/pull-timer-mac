@@ -89,13 +89,11 @@ struct ProPreview: View {
 
     /// 選んでいる水の色
     private var chosenColors: Water.Colors {
-        Water.colors(preset: preferences.colorPreset, customTop: preferences.customTop,
-                     customBottom: preferences.customBottom, swapped: preferences.swapColors)
+        preferences.colors(preset: preferences.colorPreset)
     }
 
     private var breakColors: Water.Colors {
-        Water.colors(preset: preferences.breakColorPreset, customTop: preferences.customTop,
-                     customBottom: preferences.customBottom, swapped: preferences.swapColors)
+        preferences.colors(preset: preferences.breakColorPreset)
     }
 }
 

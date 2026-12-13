@@ -33,10 +33,6 @@ struct WaterColorPicker: View {
     var willChangeToPro: () -> Void = {}
     /// Pro の色(最初の色のほかとカスタム)の見本に鍵を出すか
     var showsProMark = false
-    /// 自分の色を足したり消したりできるか(ペイウォールの下書きではしない)
-    var editsPresets = true
-    /// カスタムの上と下の色をいつも出すか(ペイウォールで高さを変えないため。変えるとカスタムを選んだことになる)
-    var alwaysShowsCustom = false
     @State private var hoveredIndex: Int?
 
     private var grid: [GridItem] {
@@ -55,16 +51,15 @@ struct WaterColorPicker: View {
                     swatch(index)
                 }
             }
-            if alwaysShowsCustom || preferences.colorPreset == preferences.customIndex {
+            if preferences.colorPreset == preferences.customIndex {
                 customEditor
             }
         }
     }
 
     private func swatch(_ index: Int) -> some View {
-        let colors = Water.colors(preset: index, customTop: preferences.customTop, customBottom: preferences.customBottom,
-                                  swapped: preferences.swapColors)
-        let name = Water.name(preset: index)
+        let colors = preferences.colors(preset: index)
+        let name = preferences.presetName(index)
         let description = Water.describe(colors)
         let selected = preferences.colorPreset == index
         let isCustom = index == preferences.customIndex
@@ -97,7 +92,7 @@ struct WaterColorPicker: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            if editsPresets, Water.isUserPreset(index), hoveredIndex == index {
+            if preferences.isUserPreset(index), hoveredIndex == index {
                 Button {
                     preferences.removePreset(at: index)
                 } label: {
@@ -116,14 +111,14 @@ struct WaterColorPicker: View {
             if inside { hoveredIndex = index } else if hoveredIndex == index { hoveredIndex = nil }
         }
         .accessibilityAction(named: Text("Delete")) {
-            if editsPresets, Water.isUserPreset(index) { preferences.removePreset(at: index) }
+            if preferences.isUserPreset(index) { preferences.removePreset(at: index) }
         }
         .help(Text(verbatim: "\(name)  \(description)"))
         .accessibilityLabel(isCustom ? Text("Custom Color") : Text(verbatim: name))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .contextMenu {
             Button("Copy Colors") { copy("\(name): \(description)") }
-            if editsPresets, Water.isUserPreset(index) {
+            if preferences.isUserPreset(index) {
                 Button("Delete", role: .destructive) { preferences.removePreset(at: index) }
             }
         }
@@ -168,9 +163,7 @@ struct WaterColorPicker: View {
             ColorPicker("Bottom", selection: colorBinding(\.customBottom), supportsOpacity: false)
                 .selectableTitle("Bottom")
             Spacer()
-            if editsPresets {
-                Button("Save as Preset") { preferences.addCustomAsPreset() }
-            }
+            Button("Save as Preset") { preferences.addCustomAsPreset() }
         }
     }
 
@@ -201,7 +194,7 @@ struct BreakColorPicker: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Break Color")
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 22), spacing: 4, alignment: .leading)], alignment: .leading, spacing: 6) {
-                ForEach(0..<Water.presets.count, id: \.self) { index in
+                ForEach(0..<preferences.presets.count, id: \.self) { index in
                     swatch(index)
                 }
             }
@@ -209,8 +202,7 @@ struct BreakColorPicker: View {
     }
 
     private func swatch(_ index: Int) -> some View {
-        let colors = Water.colors(preset: index, customTop: preferences.customTop, customBottom: preferences.customBottom,
-                                  swapped: preferences.swapColors)
+        let colors = preferences.colors(preset: index)
         let selected = preferences.breakColorPreset == index
         return Button {
             preferences.breakColorPreset = index
@@ -226,8 +218,8 @@ struct BreakColorPicker: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .help(Text(verbatim: Water.name(preset: index)))
-        .accessibilityLabel(Text(verbatim: Water.name(preset: index)))
+        .help(Text(verbatim: preferences.presetName(index)))
+        .accessibilityLabel(Text(verbatim: preferences.presetName(index)))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

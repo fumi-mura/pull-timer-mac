@@ -218,7 +218,7 @@ final class DragController {
                 runsLeft: runsLeft,
                 endPhase: endPhase,
                 landing: landing,
-                landingPhase: endPhase + hop * AnimalReturn.hopSpeed,
+                landingPhase: endPhase + (hop + (landing == nil ? 0 : Tuning.shared.animalSettleDelay)) * AnimalReturn.hopSpeed,
                 scruff: hang.scruff,
                 scale: hang.scale,
                 sway: sway,
@@ -244,9 +244,9 @@ final class DragController {
     /// 根元に戻って弾みが収まるまでの時間。
     /// 離してから、本物のアイコンに入れ替えてタイマーが始まるまで。
     /// 水は根元に戻って弾んでから `settleDelay` だけ待つ。
-    /// 動物が走ったままメニューバーに入るときは、待たずにそのまま入れ替える
+    /// 動物が走ったままメニューバーに入るときは、丸の中で `animalSettleDelay` だけ走り続けてから入れ替える
     private func settleTime(from distance: CGFloat) -> TimeInterval {
-        if model.animalReturn?.landing != nil { return TimeInterval(model.impactTime) }
+        if model.animalReturn?.landing != nil { return TimeInterval(model.impactTime + Tuning.shared.animalSettleDelay) }
         return TimeInterval(model.impactTime + Tuning.shared.settleDelay)
     }
 

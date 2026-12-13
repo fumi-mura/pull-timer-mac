@@ -47,6 +47,9 @@ final class Tuning {
     /// 水: 根元に戻って弾んでから、メニューバーでタイマーが始まるまでの時間(秒)。
     /// 動物は走ったままメニューバーに入るので使わない(取り消して丸に座るときだけ使う)
     var settleDelay: CGFloat = 0.7
+    /// 動物: 走ったまま丸に入ってから、メニューバーでタイマーが始まる(カプセルが開く)までの時間(秒)。
+    /// その間は丸の中でその場で走り続ける
+    var animalSettleDelay: CGFloat = 0
     /// 動物スキン: つまんだ動物の頭を引っ張った方へ向けるか(オフならアイコンの方へ向ける)
     var animalHeadsOut = true
     /// 終わったとき、メニューバーで弾ける大きさ(1 が標準)
@@ -116,6 +119,7 @@ final class Tuning {
         .number("揺れの収まり", "dampingRatio", \.dampingRatio, 0.1...1.2, "%.2f"),
         .number("離したあとの弾み", "bounce", \.bounce, 0...2.5, "%.2f"),
         .number("戻ってから始まるまで(水)", "settleDelay", \.settleDelay, 0...1.2, "%.2f"),
+        .number("戻ってから始まるまで(動物)", "animalSettleDelay", \.animalSettleDelay, 0...1.2, "%.2f"),
         .toggle("動物の頭を引っ張った方へ向ける", "animalHeadsOut", \.animalHeadsOut),
         .number("弾ける大きさ", "pop", \.pop, 0.1...2, "%.2f"),
         .number("カーブの指数", "exponent", \.exponent, 1...5, "%.2f"),

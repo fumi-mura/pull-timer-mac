@@ -14,7 +14,7 @@
 ## フォルダ
 
 - `App/`: Mac版のコード
-- `App/Drag/DragController.swift`: 引っ張る間と離したあと。水は根元に戻って弾んでから `Tuning.settleDelay` だけ待って本物のアイコンに入れ替え、タイマーを始める。動物は走ったままメニューバーに入るので、入った瞬間に入れ替える。
+- `App/Drag/DragController.swift`: 引っ張る間と離したあと。水は根元に戻って弾んでから `Tuning.settleDelay` だけ待って本物のアイコンに入れ替え、タイマーを始める。動物は走ったまま丸に入り、`Tuning.animalSettleDelay` の間その場で走り続けてから入れ替える(初期値 0 で、入った瞬間)。
 - `App/Drag/PullShape.swift`: 引っ張ったときの形(根元の丸・くびれ・首・先の丸)。Mac版はiOS版のゼリーではなく、まん丸を基本にする。
 - `App/StatusBar/StatusIcon.swift`(終わったときの演出は `StatusIcon+Finish.swift`): メニューバーの水の丸と、動いている間の残り時間のカプセル(水位で残りを表す)。メニューバーの項目は右端が動かず、幅を変えると左にだけ伸び縮みする。始めるときは、引っ張った形が丸へ戻ってから、カプセルが膨らむのに合わせてメニューバーの幅を広げる(右端が動かないので、丸から左へ伸びる。`revealed`)。離した時点で先に幅を取っておくことはしない。終わるときは真ん中へ縮めてふくらみ、弾けたあと、次の表示が止まる位置にぷるんと出る(弾ける部分は動物スキンと共通)。
 - `App/StatusBar/StatusItemController.swift`: メニューバーの項目。何を出すかは `IconPhase`(`IconPhase.swift`)が決める: 休憩までのカウントダウン → 終わったタイマーが弾け終わるまで → 動いているタイマー → 待機中、の順。それをどう描くかはスキンごとの描き方(`SkinPainter.swift`。スキンなしは `WaterPainter`、動物は `AnimalPainter`)。水の揺れ・注ぐ・色の切り替えは `WaterMotion.swift`、クリックと引っ張りを受け取る透明な面は `MouseCatcherView.swift`。

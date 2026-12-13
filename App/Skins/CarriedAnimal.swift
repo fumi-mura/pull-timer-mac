@@ -18,7 +18,8 @@ struct CarriedAnimal: View {
             let ink = model.ink
             let metrics = StatusIcon.ringMetrics(radius: model.rootRadius)
             guard metrics.inner > 0 else { return }
-            let landed = !model.isDragging && model.release != nil && shape.distance <= 0.5
+            // 走ったままメニューバーに入るときは座らない(入れ替えるまで、丸の中で走り続ける)
+            let landed = !model.isDragging && model.release != nil && shape.distance <= 0.5 && model.animalReturn?.landing == nil
             // 縁。飛び込んだあとは引っ張った向きに沿って弾む
             let wobble = landed ? 1 + (shape.stretch - 1) * 0.3 : 1
             let ringRadius = (metrics.ring - metrics.line / 2) * wobble
@@ -45,7 +46,7 @@ struct CarriedAnimal: View {
             // 離したあと: その場で向きを変え、道を駆け上がり、丸の縁から中へ飛び込む
             if !model.isDragging, let release = model.release, let back = model.animalReturn {
                 let t = CGFloat(date.timeIntervalSince(release.date))
-                if t < back.turn + back.run + back.hop {
+                if t < back.turn + back.run + back.hop || back.landing != nil {
                     let start = AnimalCarry.ringPoint(center: origin, radius: model.rootRadius, toward: back.end)
                     let control = AnimalCarry.control(start, back.end)
                     // 道の上の k の所を走るときの置き方(足が道に乗るよう、体は道から背中の側へ上げる)

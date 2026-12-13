@@ -315,12 +315,7 @@ final class StatusItemController: NSObject {
     /// 1 秒に進む形の数。残りが減るほど速い
     private var animalSpeed: CGFloat {
         guard let front = sortedTimers.first else { return 0 }
-        let remaining = store.remaining(front)
-        if remaining <= 10 { return 22 }
-        let ratio = front.duration > 0 ? CGFloat(remaining) / CGFloat(front.duration) : 0
-        if ratio >= 0.5 { return 8 }
-        if ratio <= 0.1 { return 14 }
-        return 8 + (0.5 - ratio) / 0.4 * 6
+        return AnimalRunner.speed(remaining: store.remaining(front), duration: front.duration)
     }
 
     /// タイマーが終わったら、カプセルが丸くなって弾ける(ほかが残っていれば、しずくだけ散る)。

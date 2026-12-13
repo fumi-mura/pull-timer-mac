@@ -64,6 +64,21 @@ final class AnimalRunnerTests: XCTestCase {
         XCTAssertEqual(runner.pose(animal, at: start.addingTimeInterval(3), speed: 10, reduceMotion: false), animal.sit)
     }
 
+    /// 半分までは一定、そこから残り 1 割まで少しずつ速く、最後の 10 秒は全力
+    func testSpeedRisesAsTimeRunsOut() {
+        XCTAssertEqual(AnimalRunner.speed(remaining: 600, duration: 600), 8)
+        XCTAssertEqual(AnimalRunner.speed(remaining: 300, duration: 600), 8)
+        XCTAssertEqual(AnimalRunner.speed(remaining: 180, duration: 600), 11, accuracy: 0.001)
+        XCTAssertEqual(AnimalRunner.speed(remaining: 60, duration: 600), 14)
+        XCTAssertEqual(AnimalRunner.speed(remaining: 10, duration: 600), 22)
+        var last: CGFloat = 0
+        for remaining in stride(from: 600, through: 0, by: -5) {
+            let speed = AnimalRunner.speed(remaining: remaining, duration: 600)
+            XCTAssertGreaterThanOrEqual(speed, last)
+            last = speed
+        }
+    }
+
     func testFinishRemembersText() {
         let runner = AnimalRunner()
         _ = runner.pose(animal, at: start, speed: 10, reduceMotion: false)

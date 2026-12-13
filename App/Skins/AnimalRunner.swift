@@ -9,6 +9,16 @@ final class AnimalRunner {
     static let crouch: TimeInterval = 0.22
     static let ramp: TimeInterval = 0.5
 
+    /// 1 秒に進む形の数。残りが減るほど速い:
+    /// 半分までは 8、そこから残り 1 割で 14 まで速くなり、最後の 10 秒は全力(22)
+    static func speed(remaining: Int, duration: Int) -> CGFloat {
+        if remaining <= 10 { return 22 }
+        let ratio = duration > 0 ? CGFloat(remaining) / CGFloat(duration) : 0
+        if ratio >= 0.5 { return 8 }
+        if ratio <= 0.1 { return 14 }
+        return 8 + (0.5 - ratio) / 0.4 * 6
+    }
+
     /// 走りの進み具合(形の番号。1 つ進むと次の形)と、最後に進めた時刻
     private var phase: CGFloat = 0
     private var tick: Date?

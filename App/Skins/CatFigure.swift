@@ -13,7 +13,7 @@ enum CatFigure {
     static let ringInner: CGFloat = 8.2
     static let paw: CGFloat = 0.72
 
-    struct Pose {
+    struct Pose: Equatable {
         enum Key: Int, CaseIterable {
             case x, cx, cy, crx, cry, hx, hy, hrx, hry, headX, headY, headR
             case lf, f1, f2, lt, ls, t1, s1, t2, s2, tail0, curl, lift

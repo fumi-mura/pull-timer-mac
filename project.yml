@@ -41,6 +41,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.fumi.pulltimer.mac
         PRODUCT_NAME: Pull Timer
+        # 名前(Pull Timer)に空白があるので、テストから読むモジュール名を決めておく
+        PRODUCT_MODULE_NAME: PullTimerMac
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # 文字列カタログは手で書く。ビルドのたびに Xcode がカタログを書き換えないようにする
         SWIFT_EMIT_LOC_STRINGS: NO
@@ -51,12 +53,11 @@ targets:
   PullTimerMacTests:
     type: bundle.unit-test
     platform: macOS
+    # アプリの中で動かし、アプリのコードを @testable import PullTimerMac で読む
     sources:
       - path: Tests
-      - path: App/Timer/TimeMapping.swift
-      - path: App/Timer/MenuBarTime.swift
-      - path: App/Drag/PullShape.swift
-      - path: App/Timer/FinishedCleanup.swift
+    dependencies:
+      - target: PullTimerMac
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.fumi.pulltimer.mac.tests

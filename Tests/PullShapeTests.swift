@@ -1,4 +1,5 @@
 import XCTest
+@testable import PullTimerMac
 
 final class PullShapeTests: XCTestCase {
     private func geometry(_ d: CGFloat) -> PullGeometry {

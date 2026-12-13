@@ -15,6 +15,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusController: StatusItemController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // テストはこのアプリの中で動く。そのときはメニューバーの項目や通知を用意しない
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
         NotificationScheduler.shared.activate()
         statusController = StatusItemController(store: store)
     }

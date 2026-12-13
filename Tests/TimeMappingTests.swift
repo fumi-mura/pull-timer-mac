@@ -1,4 +1,5 @@
 import XCTest
+@testable import PullTimerMac
 
 final class TimeMappingTests: XCTestCase {
     func testRangeIsTenSecondsToTwelveHours() {

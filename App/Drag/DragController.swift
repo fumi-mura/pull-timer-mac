@@ -341,37 +341,48 @@ struct DragOverlayView: View {
 
     var body: some View {
         TimelineView(.animation(paused: !model.isVisible)) { context in
-            let date = time(context.date)
-            let shape = model.shape(at: date)
-            let origin = model.origin
-            let tuning = Tuning.shared
-            let pull = PullShape(
-                origin: origin,
-                angle: shape.angle,
-                distance: shape.distance,
-                rootRadius: model.rootRadius,
-                tipRadius: model.rootRadius * tuning.tipRatio,
-                neckWidth: tuning.neckWidth,
-                fillet: tuning.fillet,
-                rootStretch: shape.stretch,
-                rootShift: shape.shift
-            )
-            ZStack(alignment: .topLeading) {
-                if let animal = model.animal {
-                    CarriedAnimal(animal: animal, model: model, origin: origin, shape: shape, date: date)
-                } else {
-                    pull.fill(gradient(origin: origin, distance: shape.distance, angle: shape.angle))
-                }
-
-                // 取り消しになる所では時間を出さない(離しても始まらないことが分かる)
-                if showsLabel, model.isDragging, !model.isInCancelZone {
-                    label
-                }
-            }
+            DragOverlayFrame(model: model, date: time(context.date), showsLabel: showsLabel)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .opacity(model.isVisible ? 1 : 0)
         .allowsHitTesting(false)
+    }
+}
+
+/// ある時刻の、引っ張る形の 1 コマ(テストで、コマごとの形を描いて確かめられるよう分けてある)
+struct DragOverlayFrame: View {
+    let model: DragModel
+    let date: Date
+    var showsLabel = true
+
+    var body: some View {
+        let shape = model.shape(at: date)
+        let origin = model.origin
+        let tuning = Tuning.shared
+        let pull = PullShape(
+            origin: origin,
+            angle: shape.angle,
+            distance: shape.distance,
+            rootRadius: model.rootRadius,
+            tipRadius: model.rootRadius * tuning.tipRatio,
+            neckWidth: tuning.neckWidth,
+            fillet: tuning.fillet,
+            rootStretch: shape.stretch,
+            rootShift: shape.shift
+        )
+        ZStack(alignment: .topLeading) {
+            if let animal = model.animal {
+                CarriedAnimal(animal: animal, model: model, origin: origin, shape: shape, date: date)
+            } else {
+                pull.fill(gradient(origin: origin, distance: shape.distance, angle: shape.angle))
+            }
+
+            // 取り消しになる所では時間を出さない(離しても始まらないことが分かる)
+            if showsLabel, model.isDragging, !model.isInCancelZone {
+                label
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     /// 根元の端から先の丸の端まで、引っ張る向きに沿った水のグラデーション。

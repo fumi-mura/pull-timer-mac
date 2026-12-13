@@ -123,9 +123,9 @@ final class ProPreviewModel {
     /// 引っ張る時間(本物よりゆっくり)
     private static let pull: TimeInterval = 0.8
     private static let hold: TimeInterval = 0.6
-    /// 引っ張る先: 下へ(メニューバーの大きさで)と、横へ(見本の幅の割合。左へ斜めに引っ張って幅を使う)
+    /// 引っ張る先: 下へと左へ(メニューバーの大きさで。左へ斜めに引っ張って幅を使う)
     private static let pullDown: CGFloat = 72
-    private static let pullAcross: CGFloat = 0.46
+    private static let pullAcross: CGFloat = 87
     /// 離したあと根元に届くまでの速さ(本物の何倍か)。今はどちらも本物と同じ。届いたあと(弾む・待つ)はいつも本物と同じ
     private static let waterReturnSpeed: Double = 1
     private static let animalReturnSpeed: Double = 1
@@ -273,7 +273,7 @@ final class ProPreviewModel {
             let p = min(1, (t - pullStart) / Self.pull)
             let u = CGFloat((1 - cos(p * .pi)) / 2)
             // 左下へ斜めに引っ張る(幅を使い、動物が向きを変えるのも見えるように)
-            let cursor = CGPoint(x: origin.x - layout.canvas.width * Self.pullAcross * u, y: origin.y + Self.pullDown * u)
+            let cursor = CGPoint(x: origin.x - Self.pullAcross * u, y: origin.y + Self.pullDown * u)
             if lastMove != now {
                 drag.move(to: cursor, at: now)
                 lastMove = now

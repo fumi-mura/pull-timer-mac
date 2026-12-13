@@ -52,18 +52,23 @@ struct SettingsView: View {
                 }
             }
 
-            // Pro を買っていなければ、ペイウォールを開くボタンと、購入の復元
+            // Pro を買っていなければ、ペイウォールと同じ形で、色の付いたボタン(ペイウォールを開く)と、その下に薄く購入の復元
             if !preferences.pro.isPurchased {
-                SettingsGroup {
-                    HStack(spacing: 8) {
+                VStack(spacing: 10) {
+                    Button { openPaywall(nil) } label: {
                         Text(verbatim: "Pull Timer Pro")
-                        Spacer(minLength: 12)
-                        Button("Restore Purchase") { Task { await preferences.pro.restore() } }
-                            .disabled(preferences.pro.isBusy)
-                        Button("Buy") { openPaywall(nil) }
+                            .font(.system(size: 15, weight: .semibold, design: .rounded))
+                            .frame(maxWidth: .infinity)
                     }
-                    .settingRowPadding()
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .tint(Theme.accent)
+                    Button("Restore Purchase") { Task { await preferences.pro.restore() } }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.secondary)
                 }
+                .frame(maxWidth: .infinity)
+                .disabled(preferences.pro.isBusy)
             }
 
             // 開発用の項目。Xcode や TestFlight で動いているときも、無料と Pro を切り替えられるように出す
@@ -104,7 +109,7 @@ struct SettingsView: View {
         // 設定の名前や版を選んでコピーできるように(`SettingRow`・`SelectableToggle`)
         .textSelection(.enabled)
         .padding(24)
-        .frame(width: 380, alignment: .leading)
+        .frame(width: 440, alignment: .leading)
         .onAppear(perform: refresh)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refresh()

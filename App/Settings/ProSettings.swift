@@ -15,7 +15,7 @@ struct ProSettings: View {
                 WaterColorPicker(preferences: preferences, willChangeToPro: willChangeToPro, showsProMark: showsProMark)
             }
 
-            SettingsGroup("Break") {
+            SettingsGroup("Pomodoro") {
                 breakSettings
             }
 

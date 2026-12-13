@@ -149,7 +149,7 @@ struct PaywallView: View {
     var purchased: () -> Void
     var resized: (CGSize) -> Void
 
-    static let width: CGFloat = 380
+    static let width: CGFloat = 420
     static let margin: CGFloat = 24
 
     var body: some View {

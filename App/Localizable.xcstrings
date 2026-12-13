@@ -180,6 +180,17 @@
         }
       }
     },
+    "Clear Finished Timers At" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "終わったタイマーを消す時刻"
+          }
+        }
+      }
+    },
     "Copy Colors" : {
       "extractionState" : "manual",
       "localizations" : {

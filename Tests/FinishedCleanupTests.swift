@@ -24,6 +24,11 @@ final class FinishedCleanupTests: XCTestCase {
         XCTAssertTrue(FinishedCleanup.shouldKeep(finishedAt: date(11, 23, 50), now: date(12, 0, 30), calendar: calendar))
     }
 
+    func testMidnightSettingClearsAtMidnight() {
+        XCTAssertEqual(FinishedCleanup.cutoff(before: date(12, 15), hour: 0, calendar: calendar), date(12, 0))
+        XCTAssertFalse(FinishedCleanup.shouldKeep(finishedAt: date(11, 23, 50), now: date(12, 0, 30), hour: 0, calendar: calendar))
+    }
+
     func testTimerIsClearedAtThree() {
         XCTAssertFalse(FinishedCleanup.shouldKeep(finishedAt: date(11, 23, 50), now: date(12, 3, 1), calendar: calendar))
     }

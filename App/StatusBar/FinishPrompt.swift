@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// タイマーが終わって弾けたあと、アイコンの下に出る小さなパネル。
-/// - 休憩がオンなら、メニューバーのアイコンが 5 から数え(水が注がれて満ちていく)、何もしなければ満ちたところで休憩が始まる。
+/// - 休憩がオンなら、メニューバーのアイコンが 10 から数え(水が注がれて満ちていく)、何もしなければ満ちたところで休憩が始まる。
 ///   パネルでは［＋5分］［休憩しない］を選べる(数字はパネルには出さない)
 /// - 休憩がオフ(または終わったのが休憩)なら、［＋5分］だけを少しの間出して消える
 /// アプリを前面に出さないので、ほかの作業の邪魔をしない。うっかり押して休憩が消えないよう、
@@ -13,7 +13,7 @@ final class FinishPromptController {
         var startBreak: (RunningTimer) -> Void
     }
 
-    static let breakCountdown = 5
+    static let breakCountdown = 10
     /// 休憩がないとき［＋5分］を出しておく秒数
     static let extendOnlyDuration: TimeInterval = 6
 

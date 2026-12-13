@@ -54,6 +54,10 @@ final class Preferences {
     var breakColorPreset: Int {
         didSet { defaults.set(breakColorPreset, forKey: Key.breakColorPreset) }
     }
+    /// 終わったタイマーをメニューから消す時刻(時)
+    var historyClearHour: Int {
+        didSet { defaults.set(historyClearHour, forKey: Key.historyClearHour) }
+    }
     /// 水の見た目の飾り(試作)
     var skin: Skin {
         didSet { defaults.set(skin.rawValue, forKey: Key.skin) }
@@ -78,6 +82,7 @@ final class Preferences {
         static let breakMinutes = "breakMinutes"
         static let breakColorPreset = "breakColorPreset"
         static let skin = "skin"
+        static let historyClearHour = "historyClearHour"
     }
 
     init(defaults: UserDefaults = .standard) {
@@ -96,6 +101,7 @@ final class Preferences {
         breakMinutes = defaults.object(forKey: Key.breakMinutes) as? Int ?? 5
         breakColorPreset = defaults.object(forKey: Key.breakColorPreset) as? Int ?? Water.breakDefaultPreset
         skin = defaults.string(forKey: Key.skin).flatMap(Skin.init(rawValue:)) ?? .none
+        historyClearHour = defaults.object(forKey: Key.historyClearHour) as? Int ?? FinishedCleanup.defaultHour
         launchAtLogin = SMAppService.mainApp.status == .enabled
         // 消したプリセットを選んだまま終わっていたら、標準に戻す
         if colorPreset < 0 || colorPreset > Water.builtInPresets.count + userPresets.count {

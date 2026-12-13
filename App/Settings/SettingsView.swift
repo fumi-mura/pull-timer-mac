@@ -47,6 +47,13 @@ struct SettingsView: View {
                         .disabled(!preferences.breakEnabled)
                         .opacity(preferences.breakEnabled ? 1 : 0.4)
                 }
+                // 終わったタイマーをメニューから消す時刻
+                Picker("Clear Finished Timers At", selection: $preferences.historyClearHour) {
+                    ForEach(FinishedCleanup.hourChoices, id: \.self) { hour in
+                        Text(verbatim: String(format: "%d:00", hour)).tag(hour)
+                    }
+                }
+                .fixedSize()
                 Toggle("Open at Login", isOn: Binding(
                     get: { preferences.launchAtLogin },
                     set: { preferences.setLaunchAtLogin($0) }

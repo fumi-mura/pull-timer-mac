@@ -153,7 +153,8 @@ final class TimerStore {
 
     func removeOldFinished() {
         let now = Date()
-        let kept = finished.filter { FinishedCleanup.shouldKeep(finishedAt: $0.endDate, now: now) }
+        let hour = Preferences.shared.historyClearHour
+        let kept = finished.filter { FinishedCleanup.shouldKeep(finishedAt: $0.endDate, now: now, hour: hour) }
         if kept.count != finished.count {
             finished = kept
             save()

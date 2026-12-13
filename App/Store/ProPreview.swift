@@ -9,7 +9,7 @@ import SwiftUI
 /// →(休憩がオンなら)休憩までのカウントダウン → 休憩 → 終わって弾ける。
 /// 見本ではメニューバーと違い、カプセルもいつも真ん中に置く(弾けている間は、そのときの形が真ん中に来るように)。
 /// 上の帯は、使っている人のメニューバーの明るさ(暗いメニューバーなら暗い帯に白い絵)。
-/// 下には今していることを短く出す(引っ張る・離す・タイマー・休憩)。
+/// 上には今していることを短く出す(引っ張る・離す・タイマー・休憩)。
 /// 「視差効果を減らす」がオンなら、数えている途中で止めておく。
 struct ProPreview: View {
     /// ペイウォールで選んでいるもの(設定とは別)
@@ -40,31 +40,7 @@ struct ProPreview: View {
                 layout: layout,
                 reduceMotion: reduceMotion
             )
-            ZStack(alignment: .topLeading) {
-                // メニューバーの帯(メニューバーと同じ明るさ)
-                Rectangle()
-                    .fill(Theme.base)
-                    .environment(\.colorScheme, darkMenuBar ? .dark : .light)
-                    .frame(width: width + margin * 2, height: layout.bar * k)
-                    .offset(x: -margin)
-                if let image = frame.image {
-                    let scaled = ProPreviewModel.scaled(image, by: k, tint: style.dark ? .white : .black)
-                    // 右端を「真ん中 + 見せたい形の幅の半分」に置く(絵の中身は右寄せで描かれている)
-                    Image(nsImage: scaled)
-                        .position(x: (layout.origin.x + frame.anchorWidth / 2) * k - scaled.size.width / 2,
-                                  y: layout.origin.y * k)
-                }
-                DragOverlayView(model: model.drag, showsLabel: false, time: model.overlayTime)
-                    .frame(width: layout.canvas.width, height: layout.canvas.height)
-                    .scaleEffect(k, anchor: .topLeading)
-                Image(systemName: "cursorarrow")
-                    .font(.system(size: 20))
-                    .foregroundStyle(.primary)
-                    .position(x: frame.cursor.x * k + 9, y: frame.cursor.y * k + 12)
-                    .opacity(frame.cursorOpacity)
-            }
-            .frame(width: width, height: layout.canvas.height * k, alignment: .topLeading)
-            .overlay(alignment: .bottom) {
+            VStack(spacing: 6) {
                 // 今していること(引っ張る・離す・タイマー・休憩)。待機中は出さない
                 Text(frame.caption?.title ?? "Timer")
                     .font(.system(size: 12, weight: .medium, design: .rounded))
@@ -73,6 +49,30 @@ struct ProPreview: View {
                     .id(frame.caption)
                     .transition(.opacity)
                     .animation(.easeInOut(duration: 0.25), value: frame.caption)
+                ZStack(alignment: .topLeading) {
+                    // メニューバーの帯(メニューバーと同じ明るさ)
+                    Rectangle()
+                        .fill(Theme.base)
+                        .environment(\.colorScheme, darkMenuBar ? .dark : .light)
+                        .frame(width: width + margin * 2, height: layout.bar * k)
+                        .offset(x: -margin)
+                    if let image = frame.image {
+                        let scaled = ProPreviewModel.scaled(image, by: k, tint: style.dark ? .white : .black)
+                        // 右端を「真ん中 + 見せたい形の幅の半分」に置く(絵の中身は右寄せで描かれている)
+                        Image(nsImage: scaled)
+                            .position(x: (layout.origin.x + frame.anchorWidth / 2) * k - scaled.size.width / 2,
+                                      y: layout.origin.y * k)
+                    }
+                    DragOverlayView(model: model.drag, showsLabel: false, time: model.overlayTime)
+                        .frame(width: layout.canvas.width, height: layout.canvas.height)
+                        .scaleEffect(k, anchor: .topLeading)
+                    Image(systemName: "cursorarrow")
+                        .font(.system(size: 20))
+                        .foregroundStyle(.primary)
+                        .position(x: frame.cursor.x * k + 9, y: frame.cursor.y * k + 12)
+                        .opacity(frame.cursorOpacity)
+                }
+                .frame(width: width, height: layout.canvas.height * k, alignment: .topLeading)
             }
         }
         .accessibilityHidden(true)
@@ -111,10 +111,11 @@ final class ProPreviewModel {
     static let timerSeconds = 4
     private static let idle: TimeInterval = 0.9
     /// 引っ張る時間(本物よりゆっくり)
-    private static let pull: TimeInterval = 1.6
-    private static let hold: TimeInterval = 0.5
-    /// 引っ張る長さ(メニューバーの大きさで)
-    private static let reach: CGFloat = 58
+    private static let pull: TimeInterval = 2.8
+    private static let hold: TimeInterval = 0.6
+    /// 引っ張る先: 下へ(メニューバーの大きさで)と、横へ(見本の幅の割合。左へ斜めに引っ張って幅を使う)
+    private static let pullDown: CGFloat = 40
+    private static let pullAcross: CGFloat = 0.3
     /// 離したあと戻る動きの速さ(本物の何倍か)。速すぎて見えないので、見本ではゆっくりにする
     private static let returnSpeed: Double = 0.45
     /// 何倍まで大きく見せるか
@@ -200,7 +201,7 @@ final class ProPreviewModel {
         let d = style.diameter
         let scale = min(Self.maxScale, width / max(1, widest + 4))
         let bar = d + 6
-        let canvas = CGSize(width: width / scale, height: bar + Self.reach + d * 1.9)
+        let canvas = CGSize(width: width / scale, height: bar + Self.pullDown + d * 1.6)
         let origin = CGPoint(x: canvas.width / 2, y: bar / 2)
         return Layout(scale: scale, canvas: canvas, origin: origin, bar: bar)
     }
@@ -251,9 +252,11 @@ final class ProPreviewModel {
                 painter.pause()
             }
             enter(.pulling, painter: painter)
-            let u = CGFloat(Easing.smooth(min(1, (t - pullStart) / Self.pull)))
-            // 少し斜めに引っ張る(動物が向きを変えるのが見えるように)
-            let cursor = CGPoint(x: origin.x - 12 * u, y: origin.y + Self.reach * u)
+            // ゆっくり動き出して、ゆっくり止まる
+            let p = min(1, (t - pullStart) / Self.pull)
+            let u = CGFloat((1 - cos(p * .pi)) / 2)
+            // 左下へ斜めに引っ張る(幅を使い、動物が向きを変えるのも見えるように)
+            let cursor = CGPoint(x: origin.x - layout.canvas.width * Self.pullAcross * u, y: origin.y + Self.pullDown * u)
             drag.move(to: cursor, at: now)
             return Frame(image: nil, cursor: cursor, cursorOpacity: 1, caption: .pull)
         }

@@ -35,8 +35,15 @@ final class StatusItemController: NSObject {
     private var timerCountAtDragStart = 0
 
     /// 動物スキンの動物(水のスキンなら nil)と、メニューバーで走る動きの進み具合
-    private var animal: Animal? { preferences.skin.animal }
-    private let runner = AnimalRunner()
+    /// 今のスキンの描き方。スキンを変えたら作り直す
+    private var painter: SkinPainter {
+        let skin = preferences.skin
+        if let cached = cachedPainter, cached.skin == skin { return cached.painter }
+        let painter = skin.makePainter()
+        cachedPainter = (skin, painter)
+        return painter
+    }
+    private var cachedPainter: (skin: Skin, painter: SkinPainter)?
     /// 待機中の丸から始めたとき、離した時点でアイコンの幅をカプセルの幅にしておく。そのときの丸の幅。
     /// 戻ったらここから真ん中を中心に左右へ広げる(メニューバーの項目は右端が動かないので、
     /// 幅をそのまま変えると左にだけ伸びて見える)
@@ -221,101 +228,10 @@ final class StatusItemController: NSObject {
     }
 
     private func currentImage(style: StatusIcon.Style) -> NSImage {
-        let phase = self.phase
-        if let animal { return animalImage(animal, phase: phase, style: style) }
-        switch phase {
-        case .countdown(let t, let next):
-            return StatusIcon.countdown(
-                elapsed: t,
-                total: FinishPromptController.breakCountdown,
-                next: next,
-                wave: currentWave(),
-                style: style,
-                animated: !reduceMotion
-            )
-        case .finishing(let t, let width, let level, let next):
-            return StatusIcon.finishing(
-                at: t, width: width, startLevel: level, remaining: next.capsule,
-                wave: currentWave(), style: style, pop: tuning.pop
-            )
-        case .running(let running):
-            return StatusIcon.running(running, wave: currentWave(), style: style)
-        case .idle:
-            return StatusIcon.idle(style)
-        }
-    }
-
-    // MARK: - 動物スキン
-
-    /// 動物スキンのメニューバー(描き方は `StatusIcon+Animal`)。
-    /// 待機中: 器の縁の中に座った動物。
-    /// 走っている間: カプセルの左端の場所でその場で走り、右に残った水が残り時間(動物の側から減る)。
-    /// 残りが半分を切ると速くなり、残り 1 割で倍近く、最後の 10 秒は全力。
-    /// 終わったとき: 水のスキンと同じ流れ(座って縮み、ふくらんで弾け、次の表示がぷるんと出る)。
-    /// 休憩を待つ間は、座った動物の右に水が満ちていき、数字が数える
-    private func animalImage(_ animal: Animal, phase: IconPhase, style: StatusIcon.Style) -> NSImage {
-        if case .running(let running) = phase {
-            // 座っていたあとは、かがんでから走り直す(`AnimalRunner`)
-            let pose = runner.pose(animal, at: Date(), speed: animalSpeed, reduceMotion: reduceMotion)
-            return StatusIcon.animalRunning(animal, running, progress: 1 - running.level, pose: pose,
-                                            pour: currentWave().pour, style: style)
-        }
-        runner.pause()
-        switch phase {
-        case .countdown(let t, let next):
-            // 水のスキンと同じく、弾け終わったところから小さくぷるんと出る
-            let image = animalCountdown(animal, at: t, next: next, style: style)
-            return reduceMotion ? image : StatusIcon.popIn(image, at: t)
-        case .finishing(let t, let width, _, let next):
-            if t < StatusIcon.finishBurstEnd {
-                let nextWidth: CGFloat
-                switch next {
-                case .countdown(let running): nextWidth = animalCountdownWidth(animal, next: running, style: style)
-                case .running(let running): nextWidth = StatusIcon.animalSize(animal, for: running, style: style).width
-                case .idle: nextWidth = style.diameter
-                }
-                return StatusIcon.animalFinishing(
-                    animal, at: t, width: width, next: nextWidth,
-                    stopPose: runner.stop?.pose ?? animal.sit, text: runner.stop?.text, style: style, pop: tuning.pop
-                )
-            }
-            // 弾けたあと、次の表示がぷるんと出る
-            let image: NSImage
-            switch next {
-            case .countdown(let running): image = animalCountdown(animal, at: 0, next: running, style: style)
-            case .running(let running):
-                image = StatusIcon.animalRunning(animal, running, progress: 1 - running.level, pose: animal.sit, style: style)
-            case .idle: image = StatusIcon.animalIdle(animal, style: style)
-            }
-            return StatusIcon.popIn(image, at: t - StatusIcon.finishBurstEnd)
-        case .running, .idle:
-            return StatusIcon.animalIdle(animal, style: style)
-        }
-    }
-
-    /// 休憩までのカウントダウン: 座った動物の右に水が満ちていき、数字が数える。最後に数え終わったあとの文字へ入れ替える
-    private func animalCountdown(_ animal: Animal, at t: TimeInterval, next: StatusIcon.Running, style: StatusIcon.Style) -> NSImage {
-        let total = FinishPromptController.breakCountdown
-        let text = t > Double(total) - 0.35 ? next.text : "\(max(1, total - Int(t)))"
-        return StatusIcon.animalRunning(
-            animal,
-            StatusIcon.Running(text: text, level: 1, layers: 1),
-            progress: 0, pose: animal.sit, pour: Easing.smooth(CGFloat(t / max(0.1, Double(total) - 0.35))),
-            width: animalCountdownWidth(animal, next: next, style: style), style: style
-        )
-    }
-
-    /// 休憩までのカウントダウンの器の幅。数える数字(10 から)でも、数え終わったあとの表示でも変わらない幅
-    private func animalCountdownWidth(_ animal: Animal, next: StatusIcon.Running, style: StatusIcon.Style) -> CGFloat {
-        let count = StatusIcon.Running(text: "\(FinishPromptController.breakCountdown)", level: 1, layers: 1)
-        return max(StatusIcon.animalSize(animal, for: next, style: style).width,
-                   StatusIcon.animalSize(animal, for: count, style: style).width)
-    }
-
-    /// 1 秒に進む形の数。残りが減るほど速い
-    private var animalSpeed: CGFloat {
-        guard let front = sortedTimers.first else { return 0 }
-        return AnimalRunner.speed(remaining: store.remaining(front), duration: front.duration)
+        let front = sortedTimers.first.map { (store.remaining($0), $0.duration) }
+        let frame = IconFrame(now: Date(), style: style, wave: currentWave(), reduceMotion: reduceMotion,
+                              pop: tuning.pop, front: front)
+        return painter.image(for: phase, frame: frame)
     }
 
     /// タイマーが終わったら、カプセルが丸くなって弾ける(ほかが残っていれば、しずくだけ散る)。
@@ -379,7 +295,7 @@ final class StatusItemController: NSObject {
     private func startFinish(isBreak: Bool) {
         guard !reduceMotion, !isIconHidden else { return }
         let width = statusItem.button?.image?.size.width ?? tuning.iconDiameter
-        if let animal { runner.finish(animal, text: running?.text) }
+        painter.didFinish(text: running?.text)
         finish = (Date(), width, running?.level ?? 0, isBreak)
 
         startSlosh(strength: 0.8)
@@ -409,7 +325,7 @@ final class StatusItemController: NSObject {
         if let start = finish?.start, now.timeIntervalSince(start) > StatusIcon.finishDuration { finish = nil }
         let lastSeconds = (frontRemaining ?? 99) <= 10
         let shouldAnimate = !reduceMotion && (finish != nil || finishPrompt.countdownStart != nil || water.isShiftingColor(at: now)
-            || grow != nil || (running != nil && (water.isSloshing || water.isPouring || lastSeconds || animal != nil)))
+            || grow != nil || (running != nil && (water.isSloshing || water.isPouring || lastSeconds || painter.animatesWhileRunning)))
         if shouldAnimate, animationTimer == nil {
             let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
                 guard let self else { return }
@@ -488,7 +404,7 @@ final class StatusItemController: NSObject {
         button.image = NSImage(size: size)
         isIconHidden = true
         // 動物は引っ張られて止まるので、戻ったらかがむ所から走り直す
-        runner.pause()
+        painter.pause()
         Log.drag.debug("icon hidden")
     }
 
@@ -647,7 +563,7 @@ extension StatusItemController: MouseCatcherDelegate {
             timerCountAtDragStart = store.timers.count
             // 待機中はまん丸そのものを引っ張るので、本物のアイコンは隠して描いた丸に任せる。
             // ねこは走っていても止まって引っ張られるので、いつも隠す
-            if running == nil || animal != nil { hideButton() }
+            if running == nil || painter.hidesWhileCarried { hideButton() }
         }
         if isDragging { drag.update(mouse: location) }
     }
@@ -660,7 +576,7 @@ extension StatusItemController: MouseCatcherDelegate {
         let style = iconStyle
         let text = MenuBarTime.text(drag.model.seconds, style: preferences.secondsStyle)
         let next = StatusIcon.Running(text: text, level: 1, layers: 1)
-        let width = (animal.map { StatusIcon.animalSize($0, for: next, style: style) } ?? StatusIcon.size(for: next, style: style)).width
+        let width = painter.size(for: next, style: style).width
         let current = button.image?.size ?? NSSize(width: style.diameter, height: style.diameter)
         guard width > current.width + 0.5 else { return 0 }
         button.image = NSImage(size: NSSize(width: width, height: current.height))

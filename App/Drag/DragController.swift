@@ -32,12 +32,11 @@ final class DragModel {
     /// 離したあと、根元が横へ動く量。メニューバーのアイコンが広がるとき(待機中の丸 → カプセル)、
     /// 先にカプセルの幅を取っておき、根元を新しい真ん中へ滑らせて、そこから左右に同じだけ広げる
     var homeShift: CGFloat = 0
-    /// ねこスキン: 離したあと、ねこが道を駆け上がって丸へ戻る。走る時間、丸へ飛び込む時間、
-    /// 離したときにつまんでいた所と大きさ、道の終わり。nil なら水と同じバネで戻る
-    var catReturn: (run: CGFloat, hop: CGFloat, scruff: CGPoint, scale: CGFloat, end: CGPoint)?
+    /// ねこスキン: 離したあと、ねこが向きを変え、道を駆け上がって丸へ戻る。nil なら水と同じバネで戻る
+    var catReturn: CatReturn?
 
     /// 離してから根元に届くまでの時間
-    var impactTime: CGFloat { catReturn.map { $0.run + $0.hop } ?? ReleaseSpring().impactTime }
+    var impactTime: CGFloat { catReturn.map { $0.turn + $0.run + $0.hop } ?? ReleaseSpring().impactTime }
 
     var distance: CGFloat { hypot(cursor.x - origin.x, cursor.y - origin.y) }
     /// 根元からこの距離より近くで離すと取り消し。時間はこの外から数える(出たところが最短の時間)
@@ -186,11 +185,18 @@ final class DragController {
         // ねこは道を駆け上がって戻る。遠いほど少し長く走る
         if Preferences.shared.skin == .cat, model.distance > 30 {
             let hang = CatCarry.hang(model: model, distance: model.distance, angle: model.angle)
-            let run = min(max(0.45 + model.distance / 350, 0.6), 1.2)
-            let hangAt = CatCarry.hangTransform(scruff: hang.scruff, scale: hang.scale, sway: CatCarry.lean,
-                                                anchor: CatFigure.scruff)
-            let feet = CatCarry.holdFeet.applying(hangAt)
-            model.catReturn = (run, 0.16, hang.scruff, hang.scale, feet)
+            let now = Date()
+            let sway = model.swing(at: now) + 0.08 * CGFloat(sin(now.timeIntervalSinceReferenceDate * 3)) + CatCarry.lean
+            let hangAt = CatCarry.hangTransform(scruff: hang.scruff, scale: hang.scale, sway: sway, anchor: CatFigure.scruff)
+            model.catReturn = CatReturn(
+                turn: 0.32,
+                run: min(max(0.7 + model.distance / 300, 0.8), 1.5),
+                hop: 0.3,
+                scruff: hang.scruff,
+                scale: hang.scale,
+                sway: sway,
+                end: CatCarry.holdFeet.applying(hangAt)
+            )
         }
         // 根元に戻ってぷるんと収まったら、本物のアイコンに入れ替える。タイマーはそこから数え始める
         let settle = settleTime(from: model.distance)
@@ -210,7 +216,7 @@ final class DragController {
 
     /// 根元に戻って弾みが収まるまでの時間。
     private func settleTime(from distance: CGFloat) -> TimeInterval {
-        TimeInterval(min(model.impactTime + 1.0, 2.8))
+        TimeInterval(min(model.impactTime + 1.0, 3.2))
     }
 
     /// 一定の距離ごとに軽く、1 分・10 分・1 時間の節目では少し強く振動させる。
@@ -395,52 +401,76 @@ private struct CarriedCat: View {
             }
 
             let time = date.timeIntervalSinceReferenceDate
-            // 離したあと: 道を駆け上がり、丸の縁から中へ飛び込む
+            // 離したあと: その場で向きを変え、道を駆け上がり、丸の縁から中へ飛び込む
             if !model.isDragging, let release = model.release, let back = model.catReturn {
                 let t = CGFloat(date.timeIntervalSince(release.date))
-                if t < back.run + back.hop {
-                    let start = CatCarry.ringPoint(center: origin, radius: model.rootRadius, toward: back.scruff)
+                if t < back.turn + back.run + back.hop {
+                    let start = CatCarry.ringPoint(center: origin, radius: model.rootRadius, toward: back.end)
                     let control = CatCarry.control(start, back.end)
-                    let k: CGFloat
-                    let position: CGPoint
-                    let pose: CatFigure.Pose
-                    let scale: CGFloat
-                    let orientation: (angle: CGFloat, mirror: Bool)
-                    /// ねこの色(1)から、メニューバーの白黒(0)へ。丸に飛び込みながら移る
-                    let tint: CGFloat
-                    // 走る向きは、道を丸へ戻る向き(飛び込む間はそのまま)
-                    func heading(at k: CGFloat) -> (angle: CGFloat, mirror: Bool) {
-                        let tangent = CatCarry.tangent(start, control, back.end, k)
-                        return CatCarry.orientation(heading: atan2(-tangent.y, -tangent.x))
-                    }
-                    if t < back.run {
-                        // 走り出しと止まる前だけ少しゆっくり。あとは同じ速さで駆け上がる
-                        let u = t / back.run
-                        k = 1 - (0.6 * u + 0.4 * u * u * (3 - 2 * u))
-                        // 足が道の上に乗るよう、体は道から上(ねこの背中の側)に置く
+                    let length = CatCarry.length(start, control, back.end)
+                    // 道の上の k の所を走るときの置き方(足が道に乗るよう、体は道から背中の側へ上げる)
+                    func running(at k: CGFloat) -> (center: CGPoint, angle: CGFloat, mirror: Bool, scale: CGFloat) {
                         let along = CatCarry.point(start, control, back.end, k)
-                        scale = base * CatCarry.grow(hypot(along.x - origin.x, along.y - origin.y))
-                        orientation = heading(at: max(k, 0.02))
-                        let up = CGPoint(x: sin(orientation.angle), y: -cos(orientation.angle))
-                        position = CGPoint(x: along.x + up.x * CatCarry.runFeet * scale, y: along.y + up.y * CatCarry.runFeet * scale)
-                        let running = CatFigure.runPose(phase: CatFigure.crouchIndex + t * 12)
-                        pose = CatFigure.Pose.mix(CatFigure.hold, running, min(1, t / 0.1))
+                        let scale = base * CatCarry.grow(hypot(along.x - origin.x, along.y - origin.y))
+                        let tangent = CatCarry.tangent(start, control, back.end, max(k, 0.02))
+                        let o = CatCarry.orientation(heading: atan2(-tangent.y, -tangent.x))
+                        let lift = CatCarry.runFeet * scale
+                        return (CGPoint(x: along.x + sin(o.angle) * lift, y: along.y - cos(o.angle) * lift), o.angle, o.mirror, scale)
+                    }
+                    func lerp(_ a: CGFloat, _ b: CGFloat, _ e: CGFloat) -> CGFloat { a + (b - a) * e }
+                    func lerpPoint(_ a: CGPoint, _ b: CGPoint, _ e: CGFloat) -> CGPoint {
+                        CGPoint(x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e)
+                    }
+                    func smooth(_ u: CGFloat) -> CGFloat { u * u * (3 - 2 * u) }
+                    let endPhase = CatFigure.crouchIndex + length / (CatCarry.stride * running(at: 0.5).scale)
+                    let k: CGFloat, center: CGPoint, angle: CGFloat, flip: CGFloat, scale: CGFloat
+                    let pivot: CGPoint, pose: CatFigure.Pose
+                    /// ねこの色(1)から、メニューバーの白黒(0)へ。丸に溶け込みながら移る
+                    let tint: CGFloat
+                    if t < back.turn {
+                        // ぶら下がった形から、足を道に下ろし、走る向きへ体を回す。
+                        // 左へ走るときは、横幅を 1 → 0 → -1 と縮めて、くるりと振り返るように見せる
+                        let e = smooth(t / back.turn)
+                        let to = running(at: 1)
+                        k = 1
+                        center = lerpPoint(back.scruff, to.center, e)
+                        angle = lerp(back.sway, to.angle, e)
+                        flip = to.mirror ? cos(.pi * e) : 1
+                        scale = lerp(back.scale, to.scale, e)
+                        pivot = lerpPoint(CatFigure.scruff, .zero, e)
+                        pose = CatFigure.Pose.mix(CatFigure.hold, CatFigure.run[Int(CatFigure.crouchIndex)], e)
+                        tint = 1
+                    } else if t < back.turn + back.run {
+                        // 走り出しと丸の手前はゆっくり、途中は速く。足は進んだ道のりに合わせて動かす
+                        let u = (t - back.turn) / back.run
+                        let s = (1 - cos(.pi * u)) / 2
+                        k = 1 - s
+                        let at = running(at: k)
+                        center = at.center
+                        angle = at.angle
+                        flip = at.mirror ? -1 : 1
+                        scale = at.scale
+                        pivot = .zero
+                        pose = CatFigure.runPose(phase: CatFigure.crouchIndex + s * (endPhase - CatFigure.crouchIndex))
                         tint = 1
                     } else {
-                        let u = min(1, (t - back.run) / back.hop)
-                        let e = u * u * (3 - 2 * u)
+                        // 丸の縁から中へ。小さくなりながら座る向き(右)に振り返り、メニューバーの色に溶け込む
+                        let e = smooth(min(1, (t - back.turn - back.run) / back.hop))
+                        let from = running(at: 0)
                         k = 0
-                        position = CGPoint(x: start.x + (origin.x - start.x) * e, y: start.y + (origin.y - start.y) * e)
-                        pose = CatFigure.Pose.mix(CatFigure.run[Int(CatFigure.crouchIndex)], CatFigure.sit, e)
-                        scale = base
-                        let last = heading(at: 0.02)
-                        orientation = (last.angle * (1 - e), last.mirror)
+                        center = lerpPoint(from.center, origin, e)
+                        angle = from.angle * (1 - e)
+                        flip = from.mirror ? -cos(.pi * e) : 1
+                        scale = lerp(from.scale, base, e)
+                        pivot = .zero
+                        pose = CatFigure.Pose.mix(CatFigure.runPose(phase: endPhase), CatFigure.sit, e)
                         tint = 1 - e
                     }
                     CatCarry.drawPath(in: context, start, control, back.end, upTo: k, color: Color(nsColor: model.catColor))
-                    let transform = CGAffineTransform(translationX: position.x, y: position.y)
-                        .rotated(by: orientation.angle)
-                        .scaledBy(x: orientation.mirror ? -scale : scale, y: scale)
+                    let transform = CGAffineTransform(translationX: center.x, y: center.y)
+                        .rotated(by: angle)
+                        .scaledBy(x: scale * (abs(flip) < 0.02 ? 0.02 : flip), y: scale)
+                        .translatedBy(x: -pivot.x, y: -pivot.y)
                     var shadowed = context
                     shadowed.addFilter(.shadow(color: .black.opacity(0.35 * tint), radius: 1.6, x: 0, y: 1.6))
                     let color = Color(nsColor: model.inkColor.blended(withFraction: tint, of: model.catColor) ?? model.catColor)
@@ -518,6 +548,20 @@ enum CatCarry {
     static let holdFeet = CGPoint(x: 0.6, y: 9.6)
     /// 走る形で、体の真ん中から足の先までの高さ(単位)。駆け上がるとき、足が道に乗るよう体を上げる
     static let runFeet: CGFloat = 5.4
+    /// 走る形が 1 つ進む間に進む道のり(単位)。足の速さを進む速さに合わせる
+    static let stride: CGFloat = 4
+
+    /// 道(2 次曲線)のおおよその長さ
+    static func length(_ a: CGPoint, _ c: CGPoint, _ b: CGPoint) -> CGFloat {
+        var total: CGFloat = 0
+        var previous = a
+        for i in 1...12 {
+            let p = point(a, c, b, CGFloat(i) / 12)
+            total += hypot(p.x - previous.x, p.y - previous.y)
+            previous = p
+        }
+        return total
+    }
 
     /// つままれたねこを描く変換: anchor(単位)を scruff に置き、sway だけ回す
     static func hangTransform(scruff: CGPoint, scale: CGFloat, sway: CGFloat, anchor: CGPoint) -> CGAffineTransform {
@@ -576,4 +620,18 @@ enum CatCarry {
             }
         }
     }
+}
+
+/// ねこスキンで、離したあとねこが丸へ戻る動きの値。
+struct CatReturn {
+    /// 向きを変える時間、道を駆け上がる時間、丸へ飛び込む時間(秒)
+    var turn: CGFloat
+    var run: CGFloat
+    var hop: CGFloat
+    /// 離したときにつまんでいた所、大きさ、傾き
+    var scruff: CGPoint
+    var scale: CGFloat
+    var sway: CGFloat
+    /// 道の終わり(離したときのねこの後ろ足の先)
+    var end: CGPoint
 }

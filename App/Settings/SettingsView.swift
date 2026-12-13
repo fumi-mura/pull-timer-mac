@@ -4,9 +4,10 @@ import SwiftUI
 /// 設定画面。見出しや枠は付けず、余白でまとまりを分ける。
 struct SettingsView: View {
     @Bindable var preferences: Preferences
-    /// 開発用の項目(調整パネル)を出すか
+    /// 開発用の項目(調整パネル・初回の案内)を出すか
     var showsDeveloper: Bool
     var openTuningPanel: () -> Void
+    var showOnboarding: () -> Void
 
     @State private var notificationsAllowed = true
 
@@ -65,8 +66,17 @@ struct SettingsView: View {
                 }
             }
 
+            // 開発用の項目は製品の設定と見分けられるよう、例外として見出しを付ける
             if showsDeveloper {
-                Button("Tuning Panel", action: openTuningPanel)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Developer")
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: 10) {
+                        Button("Tuning Panel", action: openTuningPanel)
+                        Button("Show Onboarding", action: showOnboarding)
+                    }
+                }
             }
 
             HStack(spacing: 14) {
@@ -107,13 +117,15 @@ struct SettingsView: View {
 final class SettingsWindowController {
     private var window: NSWindow?
     private let openTuningPanel: () -> Void
+    private let showOnboarding: () -> Void
 
-    init(openTuningPanel: @escaping () -> Void) {
+    init(openTuningPanel: @escaping () -> Void, showOnboarding: @escaping () -> Void) {
         self.openTuningPanel = openTuningPanel
+        self.showOnboarding = showOnboarding
     }
 
     func show() {
-        // 開発中はいつも、配布版では option キーを押しながら開いたときだけ、調整パネルの項目を出す
+        // 開発中はいつも、配布版では option キーを押しながら開いたときだけ、開発用の項目を出す
         #if DEBUG
         let showsDeveloper = true
         #else
@@ -122,7 +134,8 @@ final class SettingsWindowController {
         let view = SettingsView(
             preferences: .shared,
             showsDeveloper: showsDeveloper,
-            openTuningPanel: openTuningPanel
+            openTuningPanel: openTuningPanel,
+            showOnboarding: showOnboarding
         )
         let window = window ?? {
             let w = NSWindow(contentViewController: NSHostingController(rootView: view))

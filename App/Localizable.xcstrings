@@ -246,6 +246,18 @@
         }
       }
     },
+    "Developer" : {
+      "comment" : "Developer item in Settings",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開発者向け"
+          }
+        }
+      }
+    },
     "Drag down from the icon to start a timer." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -455,6 +467,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "設定"
+          }
+        }
+      }
+    },
+    "Show Onboarding" : {
+      "comment" : "Developer item in Settings",
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "初回の案内を表示"
           }
         }
       }

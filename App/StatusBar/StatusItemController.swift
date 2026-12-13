@@ -12,7 +12,10 @@ final class StatusItemController: NSObject {
     private let tuning = Tuning.shared
     private let preferences = Preferences.shared
     private var tuningWindow: NSWindow?
-    private lazy var settings = SettingsWindowController { [weak self] in self?.showTuningPanel() }
+    private lazy var settings = SettingsWindowController(
+        openTuningPanel: { [weak self] in self?.showTuningPanel() },
+        showOnboarding: { [weak self] in self?.replayOnboarding() }
+    )
     /// 今メニューバーに出しているもの(nil なら待機中のまん丸)
     private var running: StatusIcon.Running?
     /// 終わる演出。始まった時刻、そのときのカプセルの幅と水位
@@ -95,6 +98,12 @@ final class StatusItemController: NSObject {
             iconVisible = window.occlusionState.contains(.visible) && anchor.screen.frame.contains(center)
         }
         onboarding.showIfNeeded(below: anchor?.rect, on: anchor?.screen, iconVisible: iconVisible)
+    }
+
+    /// 開発用: 案内を済ませた記録を消して、もう一度出す
+    private func replayOnboarding() {
+        onboarding.reset()
+        showOnboarding()
     }
 
     private var isDarkMenuBar: Bool {

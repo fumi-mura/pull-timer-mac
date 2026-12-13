@@ -49,6 +49,12 @@ final class OnboardingController {
         close()
     }
 
+    /// 開発用: 済んだ記録を消す。開いていれば閉じる
+    func reset() {
+        close()
+        UserDefaults.standard.removeObject(forKey: Self.doneKey)
+    }
+
     func close() {
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []

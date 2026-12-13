@@ -49,10 +49,10 @@ final class Tuning {
     /// 真下に引っ張ったとき、画面下端から何 pt 手前で 12 時間にするか
     var bottomMargin: CGFloat = 40
     /// 何 pt 引っ張るごとに振動させるか
-    var hapticSpacing: CGFloat = 19
+    var hapticSpacing: CGFloat = 20
     /// スキンごとの大きさと位置。スキンを足したら、ここにそのスキンの初期値を足す
     var skins: [Skin: SkinTuning] = [
-        .cat: SkinTuning(runSize: 0.9),
+        .cat: SkinTuning(zone: 1.2, runSize: 0.8, runX: -1, runY: -1, carrySize: 1.5),
     ]
 
     func skin(_ skin: Skin) -> SkinTuning { skins[skin] ?? SkinTuning() }

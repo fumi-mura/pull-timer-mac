@@ -425,7 +425,7 @@ private struct CarriedCat: View {
                     let endPhase = CatFigure.crouchIndex + length / (CatCarry.stride * running(at: 0.5).scale)
                     let k: CGFloat, center: CGPoint, angle: CGFloat, flip: CGFloat, scale: CGFloat
                     let pivot: CGPoint, pose: CatFigure.Pose
-                    /// ねこの色(1)から、メニューバーの白黒(0)へ。丸に溶け込みながら移る
+                    /// 縁と影の濃さ。丸に飛び込みながら消し、メニューバーのねこに溶け込ませる
                     let tint: CGFloat
                     if t < back.turn {
                         // ぶら下がった形から、足を道に下ろし、走る向きへ体を回す。
@@ -471,14 +471,8 @@ private struct CarriedCat: View {
                         .rotated(by: angle)
                         .scaledBy(x: scale * (abs(flip) < 0.02 ? 0.02 : flip), y: scale)
                         .translatedBy(x: -pivot.x, y: -pivot.y)
-                    var shadowed = context
-                    shadowed.addFilter(.shadow(color: .black.opacity(0.35 * tint), radius: 1.6, x: 0, y: 1.6))
-                    let color = Color(nsColor: model.inkColor.blended(withFraction: tint, of: model.catColor) ?? model.catColor)
-                    shadowed.drawLayer { layer in
-                        for part in CatFigure.parts(CatFigure.solve(pose, floor: .none)) {
-                            layer.fill(Path(part).applying(transform), with: .color(color))
-                        }
-                    }
+                    CatCarry.drawCat(in: context, CatFigure.parts(CatFigure.solve(pose, floor: .none)), transform,
+                                     fill: model.inkColor, edge: model.catColor, amount: tint)
                     return
                 }
             }
@@ -501,15 +495,8 @@ private struct CarriedCat: View {
                 CatCarry.drawPath(in: context, start, CatCarry.control(start, end), end, upTo: 1,
                                   color: Color(nsColor: model.catColor), opacity: min(1, (shape.distance - 14) / 20))
             }
-            // デスクトップの上では濃い色に薄い影を付けて、明るい所でも暗い所でも見えるようにする
-            let color = Color(nsColor: model.inkColor.blended(withFraction: away, of: model.catColor) ?? model.catColor)
-            var shadowed = context
-            shadowed.addFilter(.shadow(color: .black.opacity(0.35 * away), radius: 1.6, x: 0, y: 1.6))
-            shadowed.drawLayer { layer in
-                for part in CatFigure.parts(CatFigure.solve(pose, floor: .none)) {
-                    layer.fill(Path(part).applying(transform), with: .color(color))
-                }
-            }
+            CatCarry.drawCat(in: context, CatFigure.parts(CatFigure.solve(pose, floor: .none)), transform,
+                             fill: model.inkColor, edge: model.catColor, amount: away)
         }
     }
 }
@@ -599,6 +586,35 @@ enum CatCarry {
         }
         let reflected = atan2(sin(heading), -cos(heading))
         return (-min(max(reflected, -limit), limit), true)
+    }
+
+    /// つまんだねこ。メニューバーと同じ色(白か黒)に、ねこの色の細い縁と、狭くくっきりした影を付けて、
+    /// 白いウィンドウの上でも暗いウィンドウの上でも形が見えるようにする。
+    /// amount: 縁と影の濃さ(丸の近くや、丸へ飛び込むときは 0 に向かって消す)
+    static func drawCat(
+        in context: GraphicsContext, _ parts: [CGPath], _ transform: CGAffineTransform,
+        fill: NSColor, edge: NSColor, amount: CGFloat
+    ) {
+        let paths = parts.map { Path($0).applying(transform) }
+        var shadowed = context
+        if amount > 0.01 {
+            shadowed.addFilter(.shadow(color: .black.opacity(0.55 * amount), radius: 0.3, x: 0, y: 1.2))
+        }
+        shadowed.drawLayer { layer in
+            if amount > 0.01 {
+                // 縁: 部品ごとに太い線を引いてから上を塗る(部品どうしの継ぎ目の線は塗りで隠れ、外側の 0.55pt だけ残る)
+                var edges = layer
+                edges.opacity = amount
+                edges.drawLayer { edges in
+                    for path in paths {
+                        edges.stroke(path, with: .color(Color(nsColor: edge)), style: StrokeStyle(lineWidth: 1.1, lineJoin: .round))
+                    }
+                }
+            }
+            for path in paths {
+                layer.fill(path, with: .color(Color(nsColor: fill)))
+            }
+        }
     }
 
     /// 丸から t までの薄い道。丸の側は細く、ねこの側は太い。ねこの色を薄く重ね、縁を少しぼかす

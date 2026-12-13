@@ -115,6 +115,9 @@ final class ProPreviewModel {
     private var releaseDate: Date?
     private var impact: TimeInterval = 0
     private var returnSpeed: Double = 1
+    /// 最後に引っ張る形を動かした時刻。同じコマで描き直すときは動かさない
+    /// (見本は形を読んでから動かすので、動かすたびに描き直しが起き、止まらなくなる)
+    private var lastMove: Date?
 
     /// 見本のタイマーの長さ(秒)
     static let timerSeconds = 4
@@ -192,6 +195,7 @@ final class ProPreviewModel {
         releaseDate = nil
         impact = 0
         returnSpeed = 1
+        lastMove = nil
         lastStep = nil
         drag.isVisible = false
         drag.isDragging = false
@@ -273,7 +277,10 @@ final class ProPreviewModel {
             let u = CGFloat((1 - cos(p * .pi)) / 2)
             // 左下へ斜めに引っ張る(幅を使い、動物が向きを変えるのも見えるように)
             let cursor = CGPoint(x: origin.x - layout.canvas.width * Self.pullAcross * u, y: origin.y + Self.pullDown * u)
-            drag.move(to: cursor, at: now)
+            if lastMove != now {
+                drag.move(to: cursor, at: now)
+                lastMove = now
+            }
             return Frame(image: nil, cursor: cursor, cursorOpacity: 1, caption: .pull)
         }
         // 離す → 戻る

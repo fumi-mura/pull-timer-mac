@@ -17,15 +17,25 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
     static let categoryID = "timer"
     static let extendActionID = "extend"
 
+    /// 起動時に呼ぶ。通知の許可は、起動した直後ではなく最初のタイマーを始めたときに求める(理由が伝わりやすい)
     func activate() {
         center.delegate = self
         let extend = UNNotificationAction(identifier: Self.extendActionID, title: String(localized: "+5 min"), options: [])
         center.setNotificationCategories([
             UNNotificationCategory(identifier: Self.categoryID, actions: [extend], intentIdentifiers: [], options: []),
         ])
-        center.requestAuthorization(options: [.alert, .sound]) { granted, error in
-            Log.notify.debug("authorization granted: \(granted, privacy: .public) error: \(String(describing: error), privacy: .public)")
-            self.refreshStatus()
+        refreshStatus()
+    }
+
+    /// まだ許可を聞いていなければ聞いてから、then を呼ぶ
+    private func withAuthorization(_ then: @escaping () -> Void) {
+        center.getNotificationSettings { settings in
+            guard settings.authorizationStatus == .notDetermined else { return then() }
+            self.center.requestAuthorization(options: [.alert, .sound]) { granted, error in
+                Log.notify.debug("authorization granted: \(granted, privacy: .public) error: \(String(describing: error), privacy: .public)")
+                self.refreshStatus()
+                then()
+            }
         }
     }
 
@@ -69,14 +79,16 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
             repeats: false
         )
         let request = UNNotificationRequest(identifier: timer.id.uuidString, content: content, trigger: trigger)
-        center.add(request) { error in
-            if let error {
-                Log.notify.error("schedule failed: \(String(describing: error), privacy: .public)")
-            } else {
-                Log.notify.debug("scheduled \(timer.name, privacy: .public) in \(Int(trigger.timeInterval), privacy: .public)s")
+        withAuthorization { [center] in
+            center.add(request) { error in
+                if let error {
+                    Log.notify.error("schedule failed: \(String(describing: error), privacy: .public)")
+                } else {
+                    Log.notify.debug("scheduled \(timer.name, privacy: .public) in \(Int(trigger.timeInterval), privacy: .public)s")
+                }
             }
+            self.refreshStatus()
         }
-        refreshStatus()
     }
 
     func cancel(_ id: UUID) {

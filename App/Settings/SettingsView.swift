@@ -17,6 +17,13 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 22) {
             WaterColorPicker(preferences: preferences)
 
+            Picker("Skin", selection: $preferences.skin) {
+                ForEach(Skin.allCases) { skin in
+                    Text(skin.title).tag(skin)
+                }
+            }
+            .fixedSize()
+
             VStack(alignment: .leading, spacing: 10) {
                 Toggle("Show Seconds Under 1 Hour", isOn: $preferences.secondsUnderHour)
                 Toggle("Haptic Feedback", isOn: $preferences.hapticsEnabled)

@@ -217,19 +217,39 @@ struct DragOverlayView: View {
         TimelineView(.animation(paused: !model.isVisible)) { context in
             let shape = model.shape(at: context.date)
             let tuning = Tuning.shared
+            let skin = Preferences.shared.skin
+            let pull = PullShape(
+                origin: model.origin,
+                angle: shape.angle,
+                distance: shape.distance,
+                rootRadius: model.rootRadius,
+                tipRadius: model.rootRadius * tuning.tipRatio,
+                neckWidth: tuning.neckWidth,
+                fillet: tuning.fillet,
+                rootStretch: shape.stretch,
+                rootShift: shape.shift
+            )
+            let face = faceCircle(distance: shape.distance, angle: shape.angle)
             ZStack(alignment: .topLeading) {
-                PullShape(
-                    origin: model.origin,
-                    angle: shape.angle,
-                    distance: shape.distance,
-                    rootRadius: model.rootRadius,
-                    tipRadius: model.rootRadius * tuning.tipRatio,
-                    neckWidth: tuning.neckWidth,
-                    fillet: tuning.fillet,
-                    rootStretch: shape.stretch,
-                    rootShift: shape.shift
-                )
-                .fill(gradient(distance: shape.distance, angle: shape.angle))
+                // 耳は水と同じグラデーションで先に描き、形とつながって見えるようにする
+                if skin.hasEars {
+                    EarsShape(center: face.center, radius: face.radius)
+                        .fill(gradient(distance: shape.distance, angle: shape.angle))
+                }
+                pull.fill(gradient(distance: shape.distance, angle: shape.angle))
+                if skin == .bubbles {
+                    Bubbles(
+                        from: face.center,
+                        to: model.origin,
+                        width: max(face.radius, model.rootRadius) * 0.55,
+                        time: context.date.timeIntervalSinceReferenceDate
+                    )
+                    .mask(pull.fill(Color.black))
+                }
+                if skin.hasEyes {
+                    // 遠くまで(長い時間を)引っ張ると、ぎゅっと目をつぶる
+                    Eyes(center: face.center, radius: face.radius, squint: model.isDragging && model.progress > 0.35)
+                }
 
                 // 取り消しになる所では時間を出さない(離しても始まらないことが分かる)
                 if model.isDragging, !model.isInCancelZone {
@@ -240,6 +260,21 @@ struct DragOverlayView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .opacity(model.isVisible ? 1 : 0)
         .allowsHitTesting(false)
+    }
+
+    /// 顔を置く丸。先の玉が育つまでは根元の丸に置く
+    private func faceCircle(distance: CGFloat, angle: CGFloat) -> (center: CGPoint, radius: CGFloat) {
+        let tuning = Tuning.shared
+        let tip = PullGeometry(
+            distance: distance,
+            rootRadius: model.rootRadius,
+            tipRadius: model.rootRadius * tuning.tipRatio,
+            neckWidth: tuning.neckWidth,
+            fillet: tuning.fillet
+        ).currentTipRadius
+        guard tip >= model.rootRadius * 0.6 else { return (model.origin, model.rootRadius) }
+        let center = CGPoint(x: model.origin.x + cos(angle) * distance, y: model.origin.y + sin(angle) * distance)
+        return (center, tip)
     }
 
     /// 根元の端から先の丸の端まで、引っ張る向きに沿った水のグラデーション。
@@ -287,6 +322,96 @@ private struct TimeLabel: View {
             Text("→ " + TimeFormat.clock(Date().addingTimeInterval(TimeInterval(seconds))))
                 .font(.system(size: 16, weight: .medium, design: .rounded).monospacedDigit())
                 .foregroundStyle(.secondary)
+        }
+    }
+}
+
+// MARK: - スキン(試作)
+
+/// 2 つの目。アイコンと同じく、丸の真ん中より少し下に横に並べる。つぶると「> <」
+private struct Eyes: View {
+    let center: CGPoint
+    let radius: CGFloat
+    let squint: Bool
+
+    var body: some View {
+        let dx = radius * 0.34, y = center.y + radius * 0.1
+        let dot = max(1.1, radius * 0.13)
+        let color = Color(nsColor: Skin.eye)
+        if squint {
+            Path { path in
+                let s = max(1.6, radius * 0.18)
+                // 左は「>」、右は「<」
+                path.move(to: CGPoint(x: center.x - dx - s * 0.6, y: y - s))
+                path.addLine(to: CGPoint(x: center.x - dx + s * 0.6, y: y))
+                path.addLine(to: CGPoint(x: center.x - dx - s * 0.6, y: y + s))
+                path.move(to: CGPoint(x: center.x + dx + s * 0.6, y: y - s))
+                path.addLine(to: CGPoint(x: center.x + dx - s * 0.6, y: y))
+                path.addLine(to: CGPoint(x: center.x + dx + s * 0.6, y: y + s))
+            }
+            .stroke(color, style: StrokeStyle(lineWidth: max(1, radius * 0.11), lineCap: .round, lineJoin: .round))
+        } else {
+            ZStack(alignment: .topLeading) {
+                Circle().fill(color).frame(width: dot * 2, height: dot * 2)
+                    .position(x: center.x - dx, y: y)
+                Circle().fill(color).frame(width: dot * 2, height: dot * 2)
+                    .position(x: center.x + dx, y: y)
+            }
+        }
+    }
+}
+
+/// ねこの耳。丸の上(画面の上向き)の左右に、少しふくらんだ三角を立てる
+struct EarsShape: Shape {
+    let center: CGPoint
+    let radius: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        for side in [-1.0, 1.0] {
+            let mid = -CGFloat.pi / 2 + CGFloat(side) * 0.68
+            func point(_ angle: CGFloat, _ r: CGFloat) -> CGPoint {
+                CGPoint(x: center.x + cos(angle) * r, y: center.y + sin(angle) * r)
+            }
+            let a = point(mid - 0.36, radius * 0.86)
+            let b = point(mid + 0.36, radius * 0.86)
+            let tip = point(mid, radius * 1.55)
+            path.move(to: a)
+            path.addQuadCurve(to: tip, control: point(mid - 0.22, radius * 1.3))
+            path.addQuadCurve(to: b, control: point(mid + 0.22, radius * 1.3))
+            path.closeSubpath()
+        }
+        return path
+    }
+}
+
+/// 水の中を上っていく泡。先の玉から根元へ向かって流れ、左右に少し揺れる
+private struct Bubbles: View {
+    let from: CGPoint
+    let to: CGPoint
+    let width: CGFloat
+    let time: TimeInterval
+
+    private static let count = 9
+
+    var body: some View {
+        let dx = to.x - from.x, dy = to.y - from.y
+        let length = max(1, hypot(dx, dy))
+        let normal = CGPoint(x: -dy / length, y: dx / length)
+        ZStack(alignment: .topLeading) {
+            ForEach(0..<Self.count, id: \.self) { i in
+                let seed = Double(i) / Double(Self.count)
+                let progress = (seed + time * 0.32).truncatingRemainder(dividingBy: 1)
+                let sway = CGFloat(sin(Double(i) * 1.7 + time * 3)) * width
+                let size = 1.4 + CGFloat((i * 7) % 5) * 0.35
+                Circle()
+                    .fill(Color.white.opacity(0.75 * sin(progress * .pi)))
+                    .frame(width: size * 2, height: size * 2)
+                    .position(
+                        x: from.x + dx * CGFloat(progress) + normal.x * sway,
+                        y: from.y + dy * CGFloat(progress) + normal.y * sway
+                    )
+            }
         }
     }
 }

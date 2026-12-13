@@ -136,6 +136,17 @@
         }
       }
     },
+    "Bubbles" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "泡"
+          }
+        }
+      }
+    },
     "Cancel" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -154,6 +165,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@をキャンセル"
+          }
+        }
+      }
+    },
+    "Cat" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ねこ"
           }
         }
       }
@@ -235,6 +257,17 @@
         }
       }
     },
+    "Face" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顔"
+          }
+        }
+      }
+    },
     "Haptic Feedback" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -288,6 +321,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ネオン"
+          }
+        }
+      }
+    },
+    "None" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "なし"
           }
         }
       }
@@ -411,6 +455,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1時間未満で秒を表示"
+          }
+        }
+      }
+    },
+    "Skin" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スキン"
           }
         }
       }

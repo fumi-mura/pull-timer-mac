@@ -71,11 +71,30 @@ final class StatusItemController: NSObject {
             self?.store.extend(id: id)
         }
         store.onChange = { [weak self] in
-            self?.refresh()
-            self?.syncMenu()
+            guard let self else { return }
+            self.refresh()
+            self.syncMenu()
+            if !self.store.timers.isEmpty { self.onboarding.finish() }
         }
         refresh()
         observeTuning()
+        // メニューバーに並んで位置が決まってから、初回の案内を出す
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.showOnboarding() }
+    }
+
+    /// 初めて起動したときの案内
+    private let onboarding = OnboardingController()
+
+    private func showOnboarding() {
+        guard !OnboardingController.isDone else { return }
+        let anchor = self.anchor
+        // ノッチの後ろに隠れているなど、アイコンが見えていないときは画面の上の真ん中に出す
+        var iconVisible = false
+        if let anchor, let window = statusItem.button?.window {
+            let center = NSPoint(x: anchor.rect.midX, y: anchor.rect.midY)
+            iconVisible = window.occlusionState.contains(.visible) && anchor.screen.frame.contains(center)
+        }
+        onboarding.showIfNeeded(below: anchor?.rect, on: anchor?.screen, iconVisible: iconVisible)
     }
 
     private var isDarkMenuBar: Bool {
@@ -138,7 +157,8 @@ final class StatusItemController: NSObject {
             whiteRim: tuning.whiteRim,
             rimWidth: tuning.rimWidth,
             rimGap: tuning.rimGap,
-            water: Water.mix(Water.colors(dark: isDarkMenuBar), Water.breakColors, currentColorShift())
+            water: Water.mix(Water.colors(dark: isDarkMenuBar), Water.breakColors, currentColorShift()),
+            skin: preferences.skin
         )
     }
 
@@ -358,6 +378,7 @@ final class StatusItemController: NSObject {
             _ = tuning.rimGap
             _ = preferences.colorPreset
             _ = preferences.breakColorPreset
+            _ = preferences.skin
             _ = preferences.swapColors
             _ = preferences.customTop
             _ = preferences.customBottom
@@ -464,6 +485,7 @@ final class StatusItemController: NSObject {
     private var menuRowCount = 0
 
     private func showMenu() {
+        onboarding.finish()
         NotificationScheduler.shared.refreshStatus()
         store.removeOldFinished()
         guard let anchor else { return }
@@ -502,6 +524,7 @@ extension StatusItemController: MouseCatcherDelegate {
         // メニューが開いていれば、外を押したときと同じく閉じる(パネル側で閉じた直後なら、それを覚えておく)
         clickClosedMenu = menuPanel.isShown || Date().timeIntervalSince(menuPanel.closedAt) < 0.2
         menuPanel.close()
+        onboarding.close()
         // 終わったあとのパネルが出ていたら、選ばれなかったものとして決めて閉じる
         finishPrompt.commitDefault()
         if event.modifierFlags.contains(.control) {

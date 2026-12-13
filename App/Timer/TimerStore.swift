@@ -42,6 +42,14 @@ struct RunningTimer: Identifiable, Equatable, Codable {
     }
 }
 
+/// 通知の予約と取り消し。テストでは記録するだけのものに差し替える
+protocol TimerNotifications: AnyObject {
+    func schedule(_ timer: RunningTimer)
+    func cancel(_ id: UUID)
+}
+
+extension NotificationScheduler: TimerNotifications {}
+
 /// 動いているタイマーの一覧。残り時間は終了時刻から計算する。
 /// アプリが落ちても戻せるよう、増えたり減ったりするたびに保存し、次に起動したときに読み込む。
 /// 終わったタイマーは、メニューからもう一度始められるよう午前 3 時まで残す(休憩は残さない)。
@@ -55,6 +63,10 @@ final class TimerStore {
     private(set) var now = Date()
 
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let preferences: Preferences
+    @ObservationIgnored private let notifications: TimerNotifications
+    /// 今の時刻。テストでは進め方を決められるものに差し替える
+    @ObservationIgnored private let clock: () -> Date
     private static let savedKey = "runningTimers"
 
     /// 表示の更新(メニューバー)に使う。
@@ -64,8 +76,17 @@ final class TimerStore {
     private var ticker: Timer?
     private var sleepActivity: NSObjectProtocol?
 
-    init(defaults: UserDefaults = .standard) {
+    init(
+        defaults: UserDefaults = .standard,
+        preferences: Preferences = .shared,
+        notifications: TimerNotifications = NotificationScheduler.shared,
+        clock: @escaping () -> Date = Date.init
+    ) {
         self.defaults = defaults
+        self.preferences = preferences
+        self.notifications = notifications
+        self.clock = clock
+        now = clock()
         restore()
     }
 
@@ -82,7 +103,7 @@ final class TimerStore {
         let timer = RunningTimer(
             number: nextNumber(),
             duration: seconds,
-            endDate: Date().addingTimeInterval(delay + TimeInterval(seconds)),
+            endDate: clock().addingTimeInterval(delay + TimeInterval(seconds)),
             customName: name
         )
         add(timer)
@@ -94,7 +115,7 @@ final class TimerStore {
         let value = trimmed.isEmpty ? nil : trimmed
         if let index = timers.firstIndex(where: { $0.id == id }) {
             timers[index].customName = value
-            NotificationScheduler.shared.schedule(timers[index])
+            notifications.schedule(timers[index])
         } else if let index = finished.firstIndex(where: { $0.id == id }) {
             finished[index].customName = value
         } else {
@@ -109,13 +130,13 @@ final class TimerStore {
         finished.removeAll { $0.id == timer.id }
         for running in timers where running.followsID == timer.id {
             timers.removeAll { $0.id == running.id }
-            NotificationScheduler.shared.cancel(running.id)
+            notifications.cancel(running.id)
         }
         let used = Set(timers.filter { !$0.isBreak }.map(\.number))
         let extended = RunningTimer(
             number: timer.isBreak ? 0 : (used.contains(timer.number) ? nextNumber() : timer.number),
             duration: seconds,
-            endDate: Date().addingTimeInterval(TimeInterval(seconds)),
+            endDate: clock().addingTimeInterval(TimeInterval(seconds)),
             isBreak: timer.isBreak,
             customName: timer.customName,
             followsID: timer.followsID
@@ -131,7 +152,7 @@ final class TimerStore {
 
     /// 終わったタイマーに続けて休憩を始める(休憩前のカウントダウンが終わったとき)。今から休憩の長さを数える
     func startBreak(after timer: RunningTimer) {
-        guard let next = breakTimer(after: timer, from: Date()) else { return }
+        guard let next = breakTimer(after: timer, from: clock()) else { return }
         add(next)
     }
 
@@ -152,8 +173,8 @@ final class TimerStore {
     }
 
     func removeOldFinished() {
-        let now = Date()
-        let hour = Preferences.shared.historyClearHour
+        let now = clock()
+        let hour = preferences.historyClearHour
         let kept = finished.filter { FinishedCleanup.shouldKeep(finishedAt: $0.endDate, now: now, hour: hour) }
         if kept.count != finished.count {
             finished = kept
@@ -165,7 +186,7 @@ final class TimerStore {
         let seconds = timer.duration
         timers.append(timer)
         save()
-        NotificationScheduler.shared.schedule(timer)
+        notifications.schedule(timer)
         startTicking()
         updateSleepPrevention()
         tick()
@@ -176,7 +197,7 @@ final class TimerStore {
         guard let timer = timers.first(where: { $0.id == id }) else { return }
         timers.removeAll { $0.id == id }
         save()
-        NotificationScheduler.shared.cancel(id)
+        notifications.cancel(id)
         updateSleepPrevention()
         tick()
         VoiceOver.announce(String(localized: "\(timer.name) canceled"))
@@ -219,7 +240,7 @@ final class TimerStore {
     private func restore() {
         guard let stored = load() else { return }
         let saved = stored.timers
-        let now = Date()
+        let now = clock()
         timers = saved.filter { $0.endDate > now }
         let missed = saved.filter { $0.endDate <= now }
         finished = stored.finished + missed.filter { !$0.isBreak }
@@ -231,7 +252,7 @@ final class TimerStore {
         defer { missedBreaks.forEach(add) }
         guard !timers.isEmpty else { return }
         // 予約した通知は落ちても残るが、念のため同じ ID で予約し直す(同じ ID なら置き換わる)
-        timers.forEach { NotificationScheduler.shared.schedule($0) }
+        timers.forEach { notifications.schedule($0) }
         startTicking()
         updateSleepPrevention()
         self.now = now
@@ -245,8 +266,9 @@ final class TimerStore {
         ticker = t
     }
 
-    private func tick() {
-        now = Date()
+    /// 時刻を読み直して、終わったタイマーを片付ける(テストからも呼ぶ)
+    func tick() {
+        now = clock()
         let ended = timers.filter { $0.endDate <= now }
         if !ended.isEmpty {
             timers.removeAll { $0.endDate <= now }
@@ -266,7 +288,7 @@ final class TimerStore {
 
     /// 終わったタイマーに続ける休憩。start(省けば終わった時刻)から数える。設定がオフか、休憩のあとなら nil
     private func breakTimer(after timer: RunningTimer, from start: Date? = nil) -> RunningTimer? {
-        let prefs = Preferences.shared
+        let prefs = preferences
         guard prefs.breakEnabled, !timer.isBreak else { return nil }
         let seconds = prefs.breakMinutes * 60
         return RunningTimer(
@@ -296,7 +318,7 @@ final class TimerStore {
             }
         } else if sleepActivity == nil {
             sleepActivity = ProcessInfo.processInfo.beginActivity(
-                options: Preferences.shared.keepDisplayOn
+                options: preferences.keepDisplayOn
                     ? [.idleSystemSleepDisabled, .idleDisplaySleepDisabled]
                     : [.idleSystemSleepDisabled],
                 reason: "Timer running"

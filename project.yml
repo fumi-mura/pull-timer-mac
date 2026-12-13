@@ -61,3 +61,6 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.fumi.pulltimer.mac.tests
+        # アプリの名前(Pull Timer)はターゲット名と違うので、テストを動かすアプリの場所を書いておく
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Pull Timer.app/Contents/MacOS/Pull Timer"
+        BUNDLE_LOADER: "$(TEST_HOST)"

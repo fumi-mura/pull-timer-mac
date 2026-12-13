@@ -97,14 +97,32 @@ final class KeyPanel: NSPanel {
 
 /// メニューと同じ見た目のパネル(すりガラスの角丸)。メニューと、終わったときの小さなパネルで使う
 enum MenuChrome {
+    static let cornerRadius: CGFloat = 10
+
+    /// 角丸の形。大きさに合わせて真ん中だけが伸びる
+    private static func roundedMask(radius: CGFloat) -> NSImage {
+        let edge = radius * 2 + 1
+        let image = NSImage(size: NSSize(width: edge, height: edge), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        image.resizingMode = .stretch
+        return image
+    }
+
     static func makePanel(content: NSView) -> KeyPanel {
         let effect = NSVisualEffectView()
         effect.material = .menu
         effect.blendingMode = .behindWindow
         effect.state = .active
         effect.wantsLayer = true
-        effect.layer?.cornerRadius = 10
+        effect.layer?.cornerRadius = cornerRadius
         effect.layer?.masksToBounds = true
+        // 後ろをぼかす素材は窓の外側に描かれるので、layer の角丸では切れず、四角い角が残る。
+        // 角丸の形の maskImage で、ぼかしごと 4 つの角を丸く切る(影もこの形になる)
+        effect.maskImage = roundedMask(radius: cornerRadius)
         content.translatesAutoresizingMaskIntoConstraints = false
         effect.addSubview(content)
         NSLayoutConstraint.activate([

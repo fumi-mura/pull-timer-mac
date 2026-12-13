@@ -117,26 +117,7 @@ enum StatusIcon {
 
         NSGraphicsContext.saveGraphicsState()
         NSBezierPath(roundedRect: inner, xRadius: inner.height / 2, yRadius: inner.height / 2).addClip()
-        let layers = max(running.layers, 1)
-        // 一番早く終わるタイマーだけのときは、注がれる途中を手前の水に使う
-        let frontRise = layers == 1 ? wave.pour : 1
-        let frontTop = inner.height * min(max(running.level, 0), 1) * frontRise
-        // 後ろの波が手前の水から顔を出す高さ
-        let peek = inner.height * 0.17
-        for k in stride(from: layers - 1, through: 1, by: -1) {
-            // 一番後ろの波が、新しく足したタイマー
-            let rise = k == layers - 1 ? wave.pour : 1
-            let top = frontTop + peek * CGFloat(k) * rise
-            fill(waterPath(top: top, in: inner, wave: wave, phaseOffset: CGFloat(k) * 2.1), with: colors, in: inner, alpha: 0.42)
-        }
-        fill(waterPath(top: frontTop, in: inner, wave: wave, phaseOffset: 0), with: colors, in: inner, alpha: 1)
-        // 水面のきらめき: 水面に沿った細い白い線
-        if Tuning.shared.surfaceShine > 0, frontTop > 0.5, frontTop < inner.height - 0.5 {
-            let line = surfacePath(top: frontTop, in: inner, wave: wave, phaseOffset: 0)
-            line.lineWidth = 0.8
-            NSColor.white.withAlphaComponent(Tuning.shared.surfaceShine).setStroke()
-            line.stroke()
-        }
+        drawWater(running, wave: wave, in: inner, style: style)
         NSGraphicsContext.restoreGraphicsState()
 
         stroke(capsulePath(rect.insetBy(dx: style.rimWidth / 2, dy: style.rimWidth / 2)), style: style)
@@ -147,6 +128,39 @@ enum StatusIcon {
 
     /// 数字はいつも白。淡い水や透明な所でも読めるよう、水の色を深くした影を敷く(濃さは調整できる)。
     /// scale で中心から拡大する(カウントダウンの数字が弾むとき)
+    /// カプセルの中の水: 残りの割合の高さの水面に、タイマーの数だけ波を重ねる(後ろの波が少しずつ顔を出す)。
+    /// 水面には細いきらめき。呼ぶ側でカプセルの内側に切り抜いておく。
+    /// 一番高い水の形を返す(水に重なる動物の縁取りに使う)
+    @discardableResult
+    static func drawWater(_ running: Running, wave: Wave, in inner: CGRect, style: Style) -> NSBezierPath {
+        let colors = style.water
+        let layers = max(running.layers, 1)
+        // 一番早く終わるタイマーだけのときは、注がれる途中を手前の水に使う
+        let frontRise = layers == 1 ? wave.pour : 1
+        let frontTop = inner.height * min(max(running.level, 0), 1) * frontRise
+        // 後ろの波が手前の水から顔を出す高さ
+        let peek = inner.height * 0.17
+        var highest: NSBezierPath?
+        for k in stride(from: layers - 1, through: 1, by: -1) {
+            // 一番後ろの波が、新しく足したタイマー
+            let rise = k == layers - 1 ? wave.pour : 1
+            let top = frontTop + peek * CGFloat(k) * rise
+            let path = waterPath(top: top, in: inner, wave: wave, phaseOffset: CGFloat(k) * 2.1)
+            fill(path, with: colors, in: inner, alpha: 0.42)
+            if highest == nil { highest = path }
+        }
+        let front = waterPath(top: frontTop, in: inner, wave: wave, phaseOffset: 0)
+        fill(front, with: colors, in: inner, alpha: 1)
+        // 水面のきらめき: 水面に沿った細い白い線
+        if Tuning.shared.surfaceShine > 0, frontTop > 0.5, frontTop < inner.height - 0.5 {
+            let line = surfacePath(top: frontTop, in: inner, wave: wave, phaseOffset: 0)
+            line.lineWidth = 0.8
+            NSColor.white.withAlphaComponent(Tuning.shared.surfaceShine).setStroke()
+            line.stroke()
+        }
+        return highest ?? front
+    }
+
     static func drawLabel(
         _ string: String,
         in rect: CGRect,

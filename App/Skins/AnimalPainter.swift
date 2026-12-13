@@ -2,10 +2,10 @@ import AppKit
 
 /// 動物スキンのメニューバー(描き方は `StatusIcon+Animal`)。
 /// 待機中: 器の縁の中に座った動物。
-/// 走っている間: カプセルの左端の場所でその場で走り、右に残った水が残り時間(動物の側から減る)。
+/// 走っている間: 水はスキンなしと同じ(波ありの水面が上から下がる)。動物はカプセルの左端の場所で、水に重なって走る。
 /// 残りが減るほど速く走る(`AnimalRunner.speed`)。
 /// 終わったとき: 水のスキンと同じ流れ(座って縮み、ふくらんで弾け、次の表示がぷるんと出る)。
-/// 休憩を待つ間は、座った動物の右に水が満ちていき、数字が数える
+/// 休憩を待つ間は、座った動物のまわりに水が満ちていき、数字が数える
 final class AnimalPainter: SkinPainter {
     let animal: Animal
     private let runner = AnimalRunner()
@@ -30,14 +30,13 @@ final class AnimalPainter: SkinPainter {
             // 座っていたあとは、かがんでから走り直す(`AnimalRunner`)
             let speed = frame.front.map { AnimalRunner.speed(remaining: $0.remaining, duration: $0.duration) } ?? 0
             let pose = runner.pose(animal, at: frame.now, speed: speed, reduceMotion: frame.reduceMotion)
-            return StatusIcon.animalRunning(animal, running, progress: 1 - running.level, pose: pose,
-                                            pour: frame.wave.pour, style: style)
+            return StatusIcon.animalRunning(animal, running, pose: pose, wave: frame.wave, style: style)
         }
         runner.pause()
         switch phase {
         case .countdown(let t, let next):
             // 水のスキンと同じく、弾け終わったところから小さくぷるんと出る
-            let image = countdown(at: t, next: next, style: style)
+            let image = countdown(at: t, next: next, wave: frame.wave, animated: !frame.reduceMotion, style: style)
             return frame.reduceMotion ? image : StatusIcon.popIn(image, at: t)
         case .finishing(let t, let width, _, let next):
             if t < StatusIcon.finishBurstEnd {
@@ -55,9 +54,9 @@ final class AnimalPainter: SkinPainter {
             // 弾けたあと、次の表示がぷるんと出る
             let image: NSImage
             switch next {
-            case .countdown(let running): image = countdown(at: 0, next: running, style: style)
+            case .countdown(let running): image = countdown(at: 0, next: running, wave: .still, animated: false, style: style)
             case .running(let running):
-                image = StatusIcon.animalRunning(animal, running, progress: 1 - running.level, pose: animal.sit, style: style)
+                image = StatusIcon.animalRunning(animal, running, pose: animal.sit, style: style)
             case .idle: image = StatusIcon.animalIdle(animal, style: style)
             }
             return StatusIcon.popIn(image, at: t - StatusIcon.finishBurstEnd)
@@ -66,14 +65,19 @@ final class AnimalPainter: SkinPainter {
         }
     }
 
-    /// 休憩までのカウントダウン: 座った動物の右に水が満ちていき、数字が数える。最後に数え終わったあとの文字へ入れ替える
-    private func countdown(at t: TimeInterval, next: StatusIcon.Running, style: StatusIcon.Style) -> NSImage {
+    /// 休憩までのカウントダウン: 座った動物のまわりに水が満ちていき(水のスキンと同じく波を立てて)、数字が数える。
+    /// 最後に数え終わったあとの文字へ入れ替える
+    private func countdown(at t: TimeInterval, next: StatusIcon.Running, wave: StatusIcon.Wave, animated: Bool,
+                           style: StatusIcon.Style) -> NSImage {
         let total = FinishPromptController.breakCountdown
         let text = t > Double(total) - 0.35 ? next.text : "\(max(1, total - Int(t)))"
+        var wave = wave
+        wave.pour = Easing.smooth(CGFloat(t / max(0.1, Double(total) - 0.35)))
+        if animated { wave.amplitude = max(wave.amplitude, 0.8) }
         return StatusIcon.animalRunning(
             animal,
             StatusIcon.Running(text: text, level: 1, layers: 1),
-            progress: 0, pose: animal.sit, pour: Easing.smooth(CGFloat(t / max(0.1, Double(total) - 0.35))),
+            pose: animal.sit, wave: wave,
             width: countdownWidth(next: next, style: style), style: style
         )
     }

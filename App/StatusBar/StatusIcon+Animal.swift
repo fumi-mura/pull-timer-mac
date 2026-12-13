@@ -2,7 +2,8 @@ import AppKit
 
 /// 動物スキンのメニューバー(どの動物でも同じ描き方。形は `Animal` から受け取る)。
 /// 待機中: 器の縁の中に座った動物(白黒のテンプレート画像)。
-/// 走っている間: カプセルの左端に動物の場所があり、動物はそこでその場で走る。右に残った水が残り時間。
+/// 走っている間: 水はスキンなしと同じ(水位が残り時間で、波ありの水面が上から下がる)。
+/// 動物はカプセルの左端の場所で、水に重なってその場で走る。数字は動物の右。
 /// 終わったとき: 水のスキンの `finishing` と同じ流れと時間で、座って縮み、ふくらんで弾ける。
 extension StatusIcon {
     // MARK: - 待機中
@@ -53,7 +54,7 @@ extension StatusIcon {
 
     // MARK: - 走っている間
 
-    /// 動物の場所の幅(カプセルの左端。水は入らない)。動物ごとに一定の幅で、動物の大きさをこれに合わせる
+    /// 動物の場所の幅(カプセルの左端。数字はこの右に置く)。動物ごとに一定の幅で、動物の大きさをこれに合わせる
     static func animalZone(_ animal: Animal, style: Style) -> CGFloat { (style.diameter * animal.tuning.zone).rounded() }
 
     /// カプセルの大きさ: 左に動物の場所、右に数字(水のカプセルより数字の左右の余白を詰める)
@@ -63,35 +64,32 @@ extension StatusIcon {
         return NSSize(width: max(d, ceil(style.waterInset * 2 + animalZone(animal, style: style) + textWidth + d * 0.35)), height: d)
     }
 
-    /// 走っている間: 動物の場所でその場で走り、右に残った水が残り時間(動物の側から減っていく)。数字は水の部分の真ん中に白で。
+    /// 走っている間: スキンなしと同じ水(残りの割合の水位、波、重なり、注がれる途中)の中で、
+    /// 動物が左端の場所でその場で走る。数字は動物の右に白で。
     /// - Parameters:
-    ///   - progress: 経った割合(0 → 1)。水はここから右に残る
-    ///   - pour: 注がれる途中の水の高さの割合(0 → 1)
+    ///   - wave: 水面の動き(注がれる途中の高さも含む)
     ///   - width: これより狭くしない(休憩を数える間、幅を保つ)
     static func animalRunning(
         _ animal: Animal,
         _ running: Running,
-        progress: CGFloat,
         pose: Animal.Pose,
-        pour: CGFloat = 1,
+        wave: Wave = .still,
         textAlpha: CGFloat = 1,
         width: CGFloat = 0,
         style: Style
     ) -> NSImage {
         let size = NSSize(width: max(animalSize(animal, for: running, style: style).width, width), height: style.diameter)
         return NSImage(size: size, flipped: false) { rect in
-            drawAnimalCapsule(animal, running.text, progress: progress, pose: pose, pour: pour, textAlpha: textAlpha,
-                              in: rect, style: style)
+            drawAnimalCapsule(animal, running, pose: pose, wave: wave, textAlpha: textAlpha, in: rect, style: style)
             return true
         }
     }
 
     private static func drawAnimalCapsule(
         _ animal: Animal,
-        _ text: String,
-        progress: CGFloat,
+        _ running: Running,
         pose: Animal.Pose,
-        pour: CGFloat,
+        wave: Wave,
         textAlpha: CGFloat,
         in rect: CGRect,
         style: Style
@@ -101,37 +99,49 @@ extension StatusIcon {
         guard inner.width > 0, inner.height > 0 else { return }
         NSGraphicsContext.saveGraphicsState()
         capsulePath(inner).addClip()
-        // 左が動物の場所(水なし)、右が水。水は動物の側から減っていき、動物から遠ざかる
-        let zone = min(animalZone(animal, style: style), inner.width)
-        let zoneEnd = inner.minX + zone
-        let p = min(max(progress, 0), 1)
-        let boundary = zoneEnd + (inner.maxX - zoneEnd) * p
-        let water = CGRect(x: boundary, y: inner.minY, width: inner.maxX - boundary,
-                           height: inner.height * min(max(pour, 0), 1.2))
-        if water.width > 0.05, water.height > 0.05 {
-            fill(NSBezierPath(rect: water), with: style.water, in: inner, alpha: 1)
-        }
+        let water = drawWater(running, wave: wave, in: inner, style: style)
         // 動物は、しっぽを除いた体が場所に収まる大きさ(高さいっぱい)。頭を場所の右端に寄せ、
         // しっぽは後ろへはみ出してカプセルの端で切れてよい。座る形は背が高いので、その分だけ小さくする。
         // 大きさと位置は調整パネルで動物ごとに変える。小さくしても足もとはカプセルの底に付けたまま
+        let zone = min(animalZone(animal, style: style), inner.width)
+        let zoneEnd = inner.minX + zone
         let bounds = animal.runBodyBounds
         let poseBounds = animal.bounds(of: [pose])
         let tune = animal.tuning
         let k = min(zone / bounds.width, inner.height / bounds.height, inner.height * 0.96 / poseBounds.height) * tune.runSize
-        ctx.saveGState()
-        ctx.translateBy(x: zoneEnd - 0.4 - bounds.maxX * k + tune.runX, y: inner.midY + tune.runY)
-        ctx.scaleBy(x: k, y: -k)
+        let parts = animal.parts(pose, floor: .flat(inner.height / 2 / k - 0.25))
+        let place = CGAffineTransform(translationX: zoneEnd - 0.4 - bounds.maxX * k + tune.runX, y: inner.midY + tune.runY)
+            .scaledBy(x: k, y: -k)
+        // 水に重なる所だけ、道の色の細い縁取り(暗いメニューバーの白い動物を、明るい水の上でも見せる)
+        if !water.isEmpty {
+            ctx.saveGState()
+            water.addClip()
+            ctx.concatenate(place)
+            ctx.setStrokeColor(trailColor(style).cgColor)
+            ctx.setLineWidth(Self.animalOutline * 2 / k)
+            ctx.setLineJoin(.round)
+            for part in parts {
+                ctx.addPath(part)
+                ctx.strokePath()
+            }
+            ctx.restoreGState()
+        }
         // 動物はメニューバーのアイコンと同じ色(暗いメニューバーなら白)。数字とは場所が分かれているので重ならない
-        fillAnimal(ctx, animal.parts(pose, floor: .flat(inner.height / 2 / k - 0.25)), color: inkColor(style))
+        ctx.saveGState()
+        ctx.concatenate(place)
+        fillAnimal(ctx, parts, color: inkColor(style))
         ctx.restoreGState()
         NSGraphicsContext.restoreGraphicsState()
 
         stroke(capsulePath(rect.insetBy(dx: style.rimWidth / 2, dy: style.rimWidth / 2)), style: style)
-        if textAlpha > 0.01, !text.isEmpty {
+        if textAlpha > 0.01, !running.text.isEmpty {
             let textRect = CGRect(x: zoneEnd, y: rect.minY, width: max(0, rect.maxX - style.waterInset - zoneEnd), height: rect.height)
-            drawLabel(text, in: textRect, fontSize: style.fontSize, colors: style.water, style: style, alpha: textAlpha)
+            drawLabel(running.text, in: textRect, fontSize: style.fontSize, colors: style.water, style: style, alpha: textAlpha)
         }
     }
+
+    /// 水に重なった動物の縁取りの、外にはみ出す太さ(pt)
+    static let animalOutline: CGFloat = 0.5
 
     // MARK: - 終わったとき
 
@@ -156,7 +166,8 @@ extension StatusIcon {
                 // 座りながら、丸く縮む。数字は消える
                 let u = Easing.smooth(t / finishMorphEnd)
                 let w = from + (d - from) * u
-                drawAnimalCapsule(animal, text ?? "", progress: 1, pose: Animal.Pose.mix(stopPose, animal.sit, u), pour: 1,
+                drawAnimalCapsule(animal, Running(text: text ?? "", level: 0, layers: 1),
+                                  pose: Animal.Pose.mix(stopPose, animal.sit, u), wave: .still,
                                   textAlpha: 1 - u, in: CGRect(x: center.x - w / 2, y: circle.minY, width: w, height: d),
                                   style: style)
             } else if t < finishPopTime {
@@ -164,7 +175,8 @@ extension StatusIcon {
                 let s = swelling(at: t, swell: finishSwell(pop: pop))
                 NSGraphicsContext.saveGraphicsState()
                 concatScale(s.scaleX, around: center, scaleY: s.scaleY, shiftX: s.shake)
-                drawAnimalCapsule(animal, "", progress: 1, pose: animal.sit, pour: 1, textAlpha: 0, in: circle, style: style)
+                drawAnimalCapsule(animal, Running(text: "", level: 0, layers: 1), pose: animal.sit, wave: .still,
+                                  textAlpha: 0, in: circle, style: style)
                 NSGraphicsContext.restoreGraphicsState()
             } else if t < CGFloat(finishBurstEnd) {
                 drawBurst(at: t, in: rect, style: style, pop: pop)

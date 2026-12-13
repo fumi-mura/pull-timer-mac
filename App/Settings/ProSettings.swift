@@ -36,7 +36,7 @@ struct ProSettings: View {
         }
     }
 
-    /// 休憩。名前が長い言語でも切れないよう、休憩の長さは次の行に置く
+    /// 休憩。名前が長い言語でも切れないよう、休憩の長さと色は次の行に並べる
     private var breakSettings: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
@@ -49,19 +49,19 @@ struct ProSettings: View {
                 ))
                 if showsProMark { ProMark() }
             }
-            Picker("Break Length", selection: $preferences.breakMinutes) {
-                ForEach(Preferences.breakChoices, id: \.self) { minutes in
-                    Text(verbatim: TimeFormat.spoken(minutes * 60)).tag(minutes)
+            HStack(spacing: 16) {
+                Picker("Break Length", selection: $preferences.breakMinutes) {
+                    ForEach(Preferences.breakChoices, id: \.self) { minutes in
+                        Text(verbatim: TimeFormat.spoken(minutes * 60)).tag(minutes)
+                    }
                 }
+                .fixedSize()
+                .selectableTitle("Break Length")
+                BreakColorPicker(preferences: preferences)
+                    .opacity(preferences.breakEnabled ? 1 : 0.4)
             }
-            .fixedSize()
-            .selectableTitle("Break Length")
             .padding(.leading, 20)
             .disabled(!preferences.breakEnabled)
-            BreakColorPicker(preferences: preferences)
-                .padding(.leading, 20)
-                .disabled(!preferences.breakEnabled)
-                .opacity(preferences.breakEnabled ? 1 : 0.4)
         }
     }
 }

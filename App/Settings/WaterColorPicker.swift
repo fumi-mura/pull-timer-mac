@@ -187,36 +187,57 @@ struct WaterColorPicker: View {
     }
 }
 
-/// 休憩の間の水の色。ふだんの色と同じ見本を小さく並べ、選んだものは輪で示す(カスタムは選べない)
+/// 休憩の間の水の色。休憩の長さの右に、今の色の小さな見本を置き、押すとふだんの色と同じ見本が並ぶ小さな窓を出す
+/// (選んだものは輪で示す。カスタムの「＋」はない)
 struct BreakColorPicker: View {
     @Bindable var preferences: Preferences
+    @State private var choosing = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        HStack(spacing: 6) {
             Text("Break Color")
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 22), spacing: 4, alignment: .leading)], alignment: .leading, spacing: 6) {
-                ForEach(0..<preferences.presets.count, id: \.self) { index in
-                    swatch(index)
+            Button {
+                choosing = true
+            } label: {
+                circle(preferences.breakColorPreset, selected: false)
+            }
+            .buttonStyle(.plain)
+            .help(Text(verbatim: preferences.presetName(preferences.breakColorPreset)))
+            .accessibilityLabel(Text("Break Color"))
+            .accessibilityValue(Text(verbatim: preferences.presetName(preferences.breakColorPreset)))
+            .popover(isPresented: $choosing, arrowEdge: .bottom) {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(22), spacing: 6),
+                                         count: min(6, preferences.presets.count)),
+                          alignment: .leading, spacing: 6) {
+                    ForEach(0..<preferences.presets.count, id: \.self) { index in
+                        swatch(index)
+                    }
                 }
+                .padding(12)
             }
         }
     }
 
-    private func swatch(_ index: Int) -> some View {
+    private func circle(_ index: Int, selected: Bool) -> some View {
         let colors = preferences.colors(preset: index)
+        return Circle()
+            .fill(LinearGradient(
+                colors: [Color(nsColor: colors.top), Color(nsColor: colors.bottom)],
+                startPoint: .top, endPoint: .bottom
+            ))
+            .frame(width: 18, height: 18)
+            .overlay(Circle().stroke(Color.primary.opacity(selected ? 0.8 : 0), lineWidth: 1.5).padding(-2.5))
+            .frame(width: 22, height: 22)
+            .contentShape(Circle())
+    }
+
+    private func swatch(_ index: Int) -> some View {
         let selected = preferences.breakColorPreset == index
         return Button {
             preferences.breakColorPreset = index
+            choosing = false
         } label: {
-            Circle()
-                .fill(LinearGradient(
-                    colors: [Color(nsColor: colors.top), Color(nsColor: colors.bottom)],
-                    startPoint: .top, endPoint: .bottom
-                ))
-                .frame(width: 18, height: 18)
-                .overlay(Circle().stroke(Color.primary.opacity(selected ? 0.8 : 0), lineWidth: 1.5).padding(-2.5))
-                .frame(width: 22, height: 22)
-                .contentShape(Circle())
+            circle(index, selected: selected)
         }
         .buttonStyle(.plain)
         .help(Text(verbatim: preferences.presetName(index)))

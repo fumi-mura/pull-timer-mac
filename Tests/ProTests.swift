@@ -50,3 +50,25 @@ final class ProTests: XCTestCase {
         XCTAssertTrue(Pro(defaults: defaults).isPurchased)
     }
 }
+
+final class ProPreviewTests: XCTestCase {
+    /// 見本は一周のどの時刻でも、どのマスコットでも、空でない絵を出す(休憩のあり・なし)
+    func testPreviewDrawsWholeCycle() {
+        let style = StatusIcon.Style(tuning: Tuning.shared, dark: false, water: Water.colors(preset: 0))
+        for skin in Skin.allCases {
+            for breakEnabled in [false, true] {
+                let model = ProPreviewModel()
+                let start = Date()
+                for step in 0..<160 {
+                    let image = model.image(
+                        at: start.addingTimeInterval(Double(step) * 0.1), skin: skin, style: style,
+                        breakColors: Water.colors(preset: Water.breakDefaultPreset), breakEnabled: breakEnabled,
+                        breakSeconds: 300, secondsStyle: .underHour, reduceMotion: false
+                    )
+                    XCTAssertGreaterThan(image.size.width, 0)
+                    XCTAssertGreaterThan(image.size.height, 0)
+                }
+            }
+        }
+    }
+}

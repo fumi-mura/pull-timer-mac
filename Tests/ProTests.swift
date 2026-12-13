@@ -113,18 +113,39 @@ final class ProChoicesTests: XCTestCase {
         }
         let draft = Preferences(defaults: a, pro: Pro(defaults: a, purchased: false))
         let settings = Preferences(defaults: b, pro: Pro(defaults: b, purchased: false))
-        draft.customTop = 0x112233
-        draft.customBottom = 0x445566
-        draft.addCustomAsPreset()
+        draft.addPreset(top: 0x112233, bottom: 0x445566)
         let index = Water.builtInPresets.count
         XCTAssertEqual(draft.colorPreset, index)
         XCTAssertTrue(draft.isUserPreset(index))
         XCTAssertEqual(Water.describe(draft.colors(preset: index)),
                        Water.describe(Water.colors(preset: -1, customTop: 0x112233, customBottom: 0x445566)))
         XCTAssertFalse(settings.isUserPreset(index))
-        XCTAssertEqual(settings.customIndex, index)
         ProChoices(draft).restore(to: settings)
         XCTAssertTrue(settings.isUserPreset(index))
         XCTAssertEqual(settings.colorPreset, index)
+    }
+
+    /// 「＋」は今の色から自分の色を足して選ぶ。自分の色を選んでいれば色はその場で直り、
+    /// 最初からある色を選んでいれば、変えた色で自分の色が足される
+    func testAddAndEditColors() {
+        let a = UserDefaults(suiteName: "ProChoicesTests.e")!
+        defer { a.removePersistentDomain(forName: "ProChoicesTests.e") }
+        let prefs = Preferences(defaults: a, pro: Pro(defaults: a, purchased: true))
+        let builtIn = Water.builtInPresets.count
+        prefs.colorPreset = 2
+        prefs.addPreset()
+        XCTAssertEqual(prefs.colorPreset, builtIn)
+        XCTAssertEqual(prefs.userPresets[0].top, Water.builtInPresets[2].top)
+        prefs.setSelectedColor(top: 0xABCDEF)
+        XCTAssertEqual(prefs.userPresets.count, 1)
+        XCTAssertEqual(prefs.userPresets[0].top, 0xABCDEF)
+        XCTAssertEqual(prefs.userPresets[0].bottom, Water.builtInPresets[2].bottom)
+        prefs.colorPreset = 1
+        prefs.setSelectedColor(bottom: 0x123456)
+        XCTAssertEqual(prefs.userPresets.count, 2)
+        XCTAssertEqual(prefs.colorPreset, builtIn + 1)
+        XCTAssertEqual(prefs.userPresets[1].top, Water.builtInPresets[1].top)
+        XCTAssertEqual(prefs.userPresets[1].bottom, 0x123456)
+        XCTAssertEqual(Set(prefs.userPresets.map(\.name)).count, 2)
     }
 }

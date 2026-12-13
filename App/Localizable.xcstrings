@@ -69,6 +69,17 @@
         }
       }
     },
+    "Add Color" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "色を追加"
+          }
+        }
+      }
+    },
     "Allow Notifications" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -230,17 +241,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "カスタム"
-          }
-        }
-      }
-    },
-    "Custom Color" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "カスタムの色"
           }
         }
       }
@@ -514,17 +514,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "購入を復元"
-          }
-        }
-      }
-    },
-    "Save as Preset" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "プリセットとして保存"
           }
         }
       }

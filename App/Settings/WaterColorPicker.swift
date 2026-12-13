@@ -22,8 +22,10 @@ struct SwapColorsToggle: View {
 }
 
 /// 水の色を選ぶ。丸い見本を並べ、選んだものは輪で示す。
-/// 1 段目は最初から入っている色、2 段目は自分で足した色と、色を作る「＋」(カスタム)。
-/// その下にカスタムの上と下の色と「プリセットとして保存」をいつも出し、カスタムを選んでいないときは薄くする。
+/// 1 段目は最初から入っている色、2 段目は自分で足した色と、色を足す「＋」。
+/// 「＋」を押すと、今の色から始まる自分の色がすぐ足されて選ばれ、その右にまた「＋」が出る。
+/// その下に選んでいる色の上と下をいつも出す(高さが変わらないように)。自分の色を選んでいればその場で直り(保存のボタンはない)、
+/// 最初からある色を選んでいるときは薄くし、変えるとその色から自分の色が足される。
 /// 自分で足した色は、カーソルを乗せると右上に出る × で消せる。見本を右クリックすると色をコピーできる。
 /// 設定画面と調整パネルの両方で使う。
 struct WaterColorPicker: View {
@@ -52,9 +54,7 @@ struct WaterColorPicker: View {
                     swatch(index)
                 }
             }
-            // 高さが変わらないよう、カスタムの色はいつも出し、カスタムを選んでいないときは薄くする
-            // (色を変えるとカスタムを選んだことになる)
-            customEditor
+            colorEditor
         }
     }
 
@@ -63,14 +63,18 @@ struct WaterColorPicker: View {
         let name = preferences.presetName(index)
         let description = Water.describe(colors)
         let selected = preferences.colorPreset == index
-        let isCustom = index == preferences.customIndex
+        let isAdd = index == preferences.customIndex
         return Button {
             if index != 0 { willChangeToPro() }
-            preferences.colorPreset = index
+            if isAdd {
+                preferences.addPreset()
+            } else {
+                preferences.colorPreset = index
+            }
         } label: {
             Group {
-                if isCustom {
-                    customSwatch(colors, selected: selected)
+                if isAdd {
+                    addSwatch
                 } else {
                     gradientCircle(colors)
                 }
@@ -114,8 +118,8 @@ struct WaterColorPicker: View {
         .accessibilityAction(named: Text("Delete")) {
             if preferences.isUserPreset(index) { preferences.removePreset(at: index) }
         }
-        .help(Text(verbatim: "\(name)  \(description)"))
-        .accessibilityLabel(isCustom ? Text("Custom Color") : Text(verbatim: name))
+        .help(isAdd ? Text("Add Color") : Text(verbatim: "\(name)  \(description)"))
+        .accessibilityLabel(isAdd ? Text("Add Color") : Text(verbatim: name))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .contextMenu {
             Button("Copy Colors") { copy("\(name): \(description)") }
@@ -134,52 +138,44 @@ struct WaterColorPicker: View {
             .frame(width: 26, height: 26)
     }
 
-    /// カスタムは「＋」で自分の色を作れることを示す。選ぶと作った色が見える
-    @ViewBuilder
-    private func customSwatch(_ colors: Water.Colors, selected: Bool) -> some View {
-        if selected {
-            gradientCircle(colors)
-                .overlay(
-                    Image(systemName: "plus")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.white)
-                )
-        } else {
-            Circle()
-                .strokeBorder(Color.secondary, style: StrokeStyle(lineWidth: 1.2, dash: [2.5, 2.5]))
-                .frame(width: 26, height: 26)
-                .overlay(
-                    Image(systemName: "plus")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                )
-        }
+    /// 自分の色を足す「＋」
+    private var addSwatch: some View {
+        Circle()
+            .strokeBorder(Color.secondary, style: StrokeStyle(lineWidth: 1.2, dash: [2.5, 2.5]))
+            .frame(width: 26, height: 26)
+            .overlay(
+                Image(systemName: "plus")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            )
     }
 
-    /// カスタムの上と下の色。決めた色はプリセットとして残せる
-    private var customEditor: some View {
-        HStack(spacing: 12) {
-            ColorPicker("Top", selection: colorBinding(\.customTop), supportsOpacity: false)
+    /// 選んでいる色の上と下。自分の色でなければ薄くする
+    private var colorEditor: some View {
+        let editable = preferences.isUserPreset(preferences.colorPreset)
+        return HStack(spacing: 12) {
+            ColorPicker("Top", selection: colorBinding(top: true), supportsOpacity: false)
                 .selectableTitle("Top")
-            ColorPicker("Bottom", selection: colorBinding(\.customBottom), supportsOpacity: false)
+            ColorPicker("Bottom", selection: colorBinding(top: false), supportsOpacity: false)
                 .selectableTitle("Bottom")
-            Spacer()
-            Button("Save as Preset") { preferences.addCustomAsPreset() }
-                .disabled(!customSelected)
         }
-        .opacity(customSelected ? 1 : 0.4)
+        .opacity(editable ? 1 : 0.4)
     }
 
-    private var customSelected: Bool { preferences.colorPreset == preferences.customIndex }
-
-    private func colorBinding(_ keyPath: ReferenceWritableKeyPath<Preferences, UInt32>) -> Binding<Color> {
+    private func colorBinding(top: Bool) -> Binding<Color> {
         Binding(
-            get: { Color(nsColor: NSColor(hex: preferences[keyPath: keyPath])) },
+            get: {
+                let colors = preferences.selectedColors
+                return Color(nsColor: NSColor(hex: top ? colors.top : colors.bottom))
+            },
             set: {
                 willChangeToPro()
-                preferences[keyPath: keyPath] = Water.hexValue(NSColor($0))
-                // カスタムの色を変えたら、カスタムを選んだことにする
-                preferences.colorPreset = preferences.customIndex
+                let hex = Water.hexValue(NSColor($0))
+                if top {
+                    preferences.setSelectedColor(top: hex)
+                } else {
+                    preferences.setSelectedColor(bottom: hex)
+                }
             }
         )
     }

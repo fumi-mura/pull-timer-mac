@@ -110,6 +110,13 @@ final class Preferences {
         if colorPreset < 0 || colorPreset > Water.builtInPresets.count + userPresets.count {
             colorPreset = 0
         }
+        // 前の版で選べた「カスタム」(保存していない色)を選んでいたら、自分の色に移して選ぶ
+        if colorPreset == Water.builtInPresets.count + userPresets.count {
+            userPresets.append(Water.Preset(name: Self.nextPresetName(after: userPresets), top: customTop, bottom: customBottom))
+            if let data = try? JSONEncoder().encode(userPresets) {
+                defaults.set(data, forKey: Key.userPresets)
+            }
+        }
         if !FinishedCleanup.hourChoices.contains(historyClearHour) {
             historyClearHour = FinishedCleanup.defaultHour
         }
@@ -135,7 +142,7 @@ final class Preferences {
     /// 休憩の長さとして選べる分
     static let breakChoices = [1, 3, 5, 10, 15, 20, 30]
 
-    /// 選べるプリセットの数。この番号がカスタム
+    /// 選べるプリセットの数。この番号が色を足す「＋」
     var customIndex: Int { Water.builtInPresets.count + userPresets.count }
 
     /// 選べるプリセット(最初からあるものの後ろに、この設定で足したもの)
@@ -156,17 +163,39 @@ final class Preferences {
         Water.name(preset: index, in: presets)
     }
 
-    /// 今のカスタムの色を新しいプリセットとして足し、それを選ぶ
-    func addCustomAsPreset() {
-        let used = Set(userPresets.map(\.name))
-        var number = userPresets.count + 1
-        while used.contains(String(localized: "My Color \(number)")) { number += 1 }
-        userPresets.append(Water.Preset(
-            name: String(localized: "My Color \(number)"),
-            top: customTop,
-            bottom: customBottom
-        ))
+    /// 選んでいる色の上と下(入れ替える前)
+    var selectedColors: (top: UInt32, bottom: UInt32) {
+        let list = presets
+        if colorPreset >= 0, colorPreset < list.count { return (list[colorPreset].top, list[colorPreset].bottom) }
+        return (customTop, customBottom)
+    }
+
+    /// 自分の色を足して、それを選ぶ(「＋」を押したとき)。渡さなかった方は、今選んでいる色から始める
+    func addPreset(top: UInt32? = nil, bottom: UInt32? = nil) {
+        let start = selectedColors
+        userPresets.append(Water.Preset(name: Self.nextPresetName(after: userPresets),
+                                        top: top ?? start.top, bottom: bottom ?? start.bottom))
         colorPreset = customIndex - 1
+    }
+
+    /// 選んでいる色の上か下を変える。自分の色ならその色をその場で直し(保存のボタンはない)、
+    /// 最初からある色なら、変えた色で自分の色を足して選ぶ
+    func setSelectedColor(top: UInt32? = nil, bottom: UInt32? = nil) {
+        guard isUserPreset(colorPreset) else {
+            addPreset(top: top, bottom: bottom)
+            return
+        }
+        let i = colorPreset - Water.builtInPresets.count
+        if let top { userPresets[i].top = top }
+        if let bottom { userPresets[i].bottom = bottom }
+    }
+
+    /// 自分の色の名前(マイカラー 1, 2, …。使っていない番号)
+    private static func nextPresetName(after presets: [Water.Preset]) -> String {
+        let used = Set(presets.map(\.name))
+        var number = presets.count + 1
+        while used.contains(String(localized: "My Color \(number)")) { number += 1 }
+        return String(localized: "My Color \(number)")
     }
 
     /// 自分で足したプリセットを消す。選んでいた番号がずれないように直す

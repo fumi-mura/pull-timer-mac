@@ -270,7 +270,12 @@ enum StatusIcon {
         let swell = 1 + 0.45 * pop
         // ふくらんだ丸と、しずくが上下にも飛べる余白。メニューバーに収まる高さまで(はみ出した分は切れる)
         let height = max(d, min(22, max(d + 4, ceil(d * swell) + 2)))
-        let size = NSSize(width: max(width, remaining.map { self.size(for: $0, style: style).width } ?? 0), height: height)
+        let returnWidth = remaining.map { self.size(for: $0, style: style).width } ?? d
+        // 戻ってくるところからは、戻った先の幅にする。メニューバーの項目は右端が動かないので、
+        // 弾けた所(真ん中)ではなく、そのあと止まっている位置にぷるんと出す
+        let size = t >= finishBurstEnd
+            ? NSSize(width: returnWidth, height: height)
+            : NSSize(width: max(width, returnWidth), height: height)
         return NSImage(size: size, flipped: false) { _ in
             let rect = CGRect(origin: .zero, size: size)
             let center = CGPoint(x: rect.midX, y: rect.midY)
@@ -479,28 +484,48 @@ enum StatusIcon {
         }
     }
 
-    /// 終わったとき(ねこ): 右端で止まって座り、数字は消える。カプセルが縮んで、
-    /// 待機中の丸(縁と座ったねこ)がぷるんと戻る
+    /// 終わったとき(ねこ): 右端で止まって座り、数字は消える。カプセルが真ん中へ縮んで丸になり、
+    /// 右の元の位置(待機中の丸の位置。メニューバーの項目は右端が動かない)へ滑って、待機中の丸(縁と座ったねこ)にぷるんと戻る
     static func catFinishing(at t: TimeInterval, width: CGFloat, stopPose: CatFigure.Pose, text: String?, style: Style) -> NSImage {
         let d = style.diameter
-        let size = NSSize(width: max(width, d), height: d)
+        let sit: CGFloat = 0.45, shrinkEnd: CGFloat = 0.8, slideEnd: CGFloat = 1.05
+        let t = CGFloat(t)
+        let size = NSSize(width: t < slideEnd ? max(width, d) : d, height: d)
         return NSImage(size: size, flipped: false) { rect in
-            let t = CGFloat(t)
-            let sit: CGFloat = 0.45, shrinkEnd: CGFloat = 0.8
-            if t < shrinkEnd {
+            if t < slideEnd {
                 let u = easeInOut(t / sit)
                 let pose = CatFigure.Pose.mix(stopPose, CatFigure.sit, u)
-                let w = t < sit ? width : width + (d - width) * easeInOut((t - sit) / (shrinkEnd - sit))
-                let capsuleRect = CGRect(x: rect.midX - w / 2, y: 0, width: w, height: d)
+                let w = t < sit ? width : max(d, width + (d - width) * easeInOut((t - sit) / (shrinkEnd - sit)))
+                // 縮みきったら、右の元の位置へ滑る
+                let slide = t < shrinkEnd ? 0 : easeInOut((t - shrinkEnd) / (slideEnd - shrinkEnd))
+                let midX = rect.midX + (rect.maxX - d / 2 - rect.midX) * slide
+                let capsuleRect = CGRect(x: midX - w / 2, y: 0, width: w, height: d)
                 drawCatCapsule(text ?? "", progress: 1, pose: pose, pour: 1, textAlpha: max(0, 1 - t / 0.3),
                                in: capsuleRect, style: style)
             } else {
                 // 待機中の白黒のアイコンに戻る。テンプレート画像と同じ色合いで描く
-                let u = min(1, (t - shrinkEnd) / 0.6)
-                let scale = max(0.001, 1 - exp(-u * 6) * cos(u * 9) * 0.4)
+                let u = min(1, (t - slideEnd) / 0.6)
+                let scale = 1 - 0.18 * exp(-u * 6) * cos(u * 12)
                 let color = style.dark ? NSColor.white : NSColor.black.withAlphaComponent(0.85)
                 drawCatGlyph(center: CGPoint(x: rect.midX, y: rect.midY), radius: d / 2 * scale, color: color)
             }
+            return true
+        }
+    }
+
+    /// 器が真ん中から左右に広がっていく途中(待機中の丸 → カプセル)。
+    /// でき上がりの画像を、真ん中に置いた幅 width のカプセルの内側で切り抜き、縁はその幅で描く
+    static func revealed(_ image: NSImage, width: CGFloat, style: Style) -> NSImage {
+        let size = image.size
+        return NSImage(size: size, flipped: false) { rect in
+            let d = min(style.diameter, rect.height)
+            let w = min(max(width, d), rect.width)
+            let capsule = CGRect(x: rect.midX - w / 2, y: rect.midY - d / 2, width: w, height: d)
+            NSGraphicsContext.saveGraphicsState()
+            capsulePath(capsule.insetBy(dx: style.waterInset, dy: style.waterInset)).addClip()
+            image.draw(in: rect)
+            NSGraphicsContext.restoreGraphicsState()
+            stroke(capsulePath(capsule.insetBy(dx: style.rimWidth / 2, dy: style.rimWidth / 2)), style: style)
             return true
         }
     }

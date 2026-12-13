@@ -49,6 +49,13 @@ final class StatusItemController: NSObject {
     /// 終わったとき止まった形と、そのとき出ていた文字。ここから座り、文字は消えていく
     private var catStop: (pose: CatFigure.Pose, text: String?)?
     private var isCat: Bool { preferences.skin == .cat }
+    /// 待機中の丸から始めたとき、離した時点でアイコンの幅をカプセルの幅にしておく。そのときの丸の幅。
+    /// 戻ったらここから真ん中を中心に左右へ広げる(メニューバーの項目は右端が動かないので、
+    /// 幅をそのまま変えると左にだけ伸びて見える)
+    private var growFrom: CGFloat?
+    /// 広げている最中: 始めた時刻と、始めの幅
+    private var grow: (start: Date, from: CGFloat)?
+    private static let growDuration: TimeInterval = 0.35
     /// かがむ時間と、走りが一番速くなるまでの時間
     private static let catCrouch: TimeInterval = 0.22
     private static let catRamp: TimeInterval = 0.5
@@ -222,13 +229,26 @@ final class StatusItemController: NSObject {
     private func render() {
         guard let button = statusItem.button, !isIconHidden else { return }
         let style = iconStyle
-        if isCat {
-            button.image = catImage(style: style)
-            return
+        button.image = growing(currentImage(style: style), style: style)
+    }
+
+    /// 広げている最中なら、でき上がりの画像を真ん中から開いていく
+    private func growing(_ image: NSImage, style: StatusIcon.Style) -> NSImage {
+        guard let grow else { return image }
+        let t = Date().timeIntervalSince(grow.start) / Self.growDuration
+        guard t < 1, running != nil else {
+            self.grow = nil
+            return image
         }
+        let u = CGFloat(1 - pow(1 - t, 3))
+        return StatusIcon.revealed(image, width: grow.from + (image.size.width - grow.from) * u, style: style)
+    }
+
+    private func currentImage(style: StatusIcon.Style) -> NSImage {
+        if isCat { return catImage(style: style) }
         // 休憩までの数秒は、アイコンが数字を数える(弾け終わったところから。ほかのタイマーより先に出す)
         if let start = finishPrompt.countdownStart, Date() >= start, let next = countdownNext {
-            button.image = StatusIcon.countdown(
+            return StatusIcon.countdown(
                 elapsed: Date().timeIntervalSince(start),
                 total: FinishPromptController.breakCountdown,
                 next: next,
@@ -236,10 +256,9 @@ final class StatusItemController: NSObject {
                 style: style,
                 animated: !reduceMotion
             )
-            return
         }
         if let finish {
-            button.image = StatusIcon.finishing(
+            return StatusIcon.finishing(
                 at: Date().timeIntervalSince(finish.start),
                 width: finish.width,
                 startLevel: finish.level,
@@ -248,13 +267,9 @@ final class StatusItemController: NSObject {
                 style: style,
                 pop: tuning.pop
             )
-            return
         }
-        guard let running else {
-            button.image = StatusIcon.idle(style)
-            return
-        }
-        button.image = StatusIcon.running(running, wave: currentWave(), style: style)
+        guard let running else { return StatusIcon.idle(style) }
+        return StatusIcon.running(running, wave: currentWave(), style: style)
     }
 
     // MARK: - ねこ
@@ -438,7 +453,7 @@ final class StatusItemController: NSObject {
 
         if let start = finish?.start, now.timeIntervalSince(start) > StatusIcon.finishDuration { finish = nil }
         let lastSeconds = (frontRemaining ?? 99) <= 10
-        let shouldAnimate = !reduceMotion && (finish != nil || finishPrompt.countdownStart != nil || isShiftingColor
+        let shouldAnimate = !reduceMotion && (finish != nil || finishPrompt.countdownStart != nil || isShiftingColor || grow != nil
             || (running != nil && (!sloshes.isEmpty || pourStart != nil || lastSeconds || isCat)))
         if shouldAnimate, animationTimer == nil {
             let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
@@ -532,6 +547,10 @@ final class StatusItemController: NSObject {
     private func showButton() {
         guard isIconHidden else { return }
         isIconHidden = false
+        if let from = growFrom {
+            growFrom = nil
+            if !reduceMotion { grow = (Date(), from) }
+        }
         refresh()
         // 引っ張っている間は隠れていて見えなかったので、戻ったところで注いで揺らす
         if store.timers.count > timerCountAtDragStart, !reduceMotion {
@@ -690,6 +709,21 @@ extension StatusItemController: MouseCatcherDelegate {
         if isDragging { drag.update(mouse: location) }
     }
 
+    /// 待機中の丸から始めるとき、離した時点でアイコンの幅をカプセルの幅にしておく(隠したままの空の画像で)。
+    /// メニューバーの項目は右端が動かないので、丸の中心はカプセルの真ん中へ移る。その移る量を返す。
+    /// 引っ張った形はここへ戻り、戻ったあとカプセルが左右に同じだけ広がる
+    private func reserveRunningWidth() -> CGFloat {
+        guard running == nil, isIconHidden, !drag.model.isInCancelZone, let button = statusItem.button else { return 0 }
+        let style = iconStyle
+        let text = MenuBarTime.text(drag.model.seconds, style: preferences.secondsStyle)
+        let width = StatusIcon.size(for: StatusIcon.Running(text: text, level: 1, layers: 1), style: style).width
+        let current = button.image?.size ?? NSSize(width: style.diameter, height: style.diameter)
+        guard width > current.width + 0.5 else { return 0 }
+        button.image = NSImage(size: NSSize(width: width, height: current.height))
+        growFrom = current.width
+        return -(width - current.width) / 2
+    }
+
     /// ボタンが離されたのを監視で見つけたときに一度だけ呼ばれる。
     private func finishTracking() {
         guard trackingTimer != nil else { return }
@@ -700,7 +734,7 @@ extension StatusItemController: MouseCatcherDelegate {
         if isDragging {
             isDragging = false
             Log.drag.debug("end drag")
-            drag.end()
+            drag.end(homeShift: reserveRunningWidth())
         } else {
             Log.drag.debug("click (moved less than 4pt)")
             if !clickClosedMenu { showMenu() }

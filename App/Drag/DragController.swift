@@ -25,6 +25,9 @@ final class DragModel {
     var seconds = TimeMapping.minSeconds
     /// 離した時刻と、そのときの距離・向き。ここからバネで根元に戻る
     var release: (date: Date, distance: CGFloat, angle: CGFloat)?
+    /// 離したあと、根元が横へ動く量。メニューバーのアイコンが広がるとき(待機中の丸 → カプセル)、
+    /// 先にカプセルの幅を取っておき、根元を新しい真ん中へ滑らせて、そこから左右に同じだけ広げる
+    var homeShift: CGFloat = 0
 
     var distance: CGFloat { hypot(cursor.x - origin.x, cursor.y - origin.y) }
     /// 根元からこの距離より近くで離すと取り消し。時間はこの外から数える(出たところが最短の時間)
@@ -34,6 +37,13 @@ final class DragModel {
         min(max(0, distance - cancelDistance) / max(1, maxDistance - cancelDistance), 1)
     }
     var angle: CGFloat { distance > 1 ? atan2(cursor.y - origin.y, cursor.x - origin.x) : .pi / 2 }
+
+    /// ある時刻の根元の位置。離したあとは、根元に届くまでに `homeShift` だけ横へ滑る
+    func rootCenter(at date: Date) -> CGPoint {
+        guard !isDragging, let release, homeShift != 0 else { return origin }
+        let u = min(1, max(0, CGFloat(date.timeIntervalSince(release.date)) / max(0.01, ReleaseSpring().impactTime)))
+        return CGPoint(x: origin.x + homeShift * u * u * (3 - 2 * u), y: origin.y)
+    }
 
     /// ある時刻の形: 根元から先の丸までの距離、向き、根元の膨らみ
     func shape(at date: Date) -> (distance: CGFloat, angle: CGFloat, stretch: CGFloat, shift: CGFloat) {
@@ -131,6 +141,7 @@ final class DragController {
         model.maxDistance = max(120, root.y - screen.frame.minY - Tuning.shared.bottomMargin)
         model.seconds = TimeMapping.minSeconds
         model.release = nil
+        model.homeShift = 0
         model.swingAngle = 0
         model.lastMove = .distantPast
         model.isDragging = true
@@ -154,13 +165,15 @@ final class DragController {
         playHaptics(seconds: seconds)
     }
 
-    func end() {
+    /// - Parameter homeShift: 根元に戻るまでに根元を横へ動かす量(画面のポイント。右が正)
+    func end(homeShift: CGFloat = 0) {
         // 根元に戻ってぷるんと収まったら、本物のアイコンに入れ替える。タイマーはそこから数え始める
         let settle = settleTime(from: model.distance)
         if !model.isInCancelZone {
             store.start(seconds: model.seconds, after: settle)
         }
         model.release = (Date(), model.distance, model.angle)
+        model.homeShift = homeShift
         model.isDragging = false
         schedule(after: settle) { [weak self] in
             guard let self else { return }
@@ -237,9 +250,10 @@ struct DragOverlayView: View {
     var body: some View {
         TimelineView(.animation(paused: !model.isVisible)) { context in
             let shape = model.shape(at: context.date)
+            let origin = model.rootCenter(at: context.date)
             let tuning = Tuning.shared
             let pull = PullShape(
-                origin: model.origin,
+                origin: origin,
                 angle: shape.angle,
                 distance: shape.distance,
                 rootRadius: model.rootRadius,
@@ -251,9 +265,9 @@ struct DragOverlayView: View {
             )
             ZStack(alignment: .topLeading) {
                 if Preferences.shared.skin == .cat {
-                    CarriedCat(model: model, shape: shape, date: context.date)
+                    CarriedCat(model: model, origin: origin, shape: shape, date: context.date)
                 } else {
-                    pull.fill(gradient(distance: shape.distance, angle: shape.angle))
+                    pull.fill(gradient(origin: origin, distance: shape.distance, angle: shape.angle))
                 }
 
                 // 取り消しになる所では時間を出さない(離しても始まらないことが分かる)
@@ -269,7 +283,7 @@ struct DragOverlayView: View {
 
     /// 根元の端から先の丸の端まで、引っ張る向きに沿った水のグラデーション。
     /// 止まっているときはメニューバーの丸と同じ、上から下へのグラデーションになる。
-    private func gradient(distance: CGFloat, angle: CGFloat) -> LinearGradient {
+    private func gradient(origin: CGPoint, distance: CGFloat, angle: CGFloat) -> LinearGradient {
         let size = model.canvas
         guard size.width > 0, size.height > 0 else {
             return LinearGradient(colors: [model.topColor, model.bottomColor], startPoint: .top, endPoint: .bottom)
@@ -277,8 +291,8 @@ struct DragOverlayView: View {
         let direction = CGPoint(x: cos(angle), y: sin(angle))
         let r = model.rootRadius
         let tip = r * Tuning.shared.tipRatio
-        let start = CGPoint(x: model.origin.x - direction.x * r, y: model.origin.y - direction.y * r)
-        let end = CGPoint(x: model.origin.x + direction.x * (distance + tip), y: model.origin.y + direction.y * (distance + tip))
+        let start = CGPoint(x: origin.x - direction.x * r, y: origin.y - direction.y * r)
+        let end = CGPoint(x: origin.x + direction.x * (distance + tip), y: origin.y + direction.y * (distance + tip))
         return LinearGradient(
             colors: [model.topColor, model.bottomColor],
             startPoint: UnitPoint(x: start.x / size.width, y: start.y / size.height),
@@ -323,6 +337,8 @@ private struct TimeLabel: View {
 /// 離すとバネで縁の中へ飛び込み(水と同じ `ReleaseSpring`)、縁が弾んで、座った形に収まる。
 private struct CarriedCat: View {
     let model: DragModel
+    /// 根元(縁)の中心。離したあとは横へ滑ることがある
+    let origin: CGPoint
     let shape: (distance: CGFloat, angle: CGFloat, stretch: CGFloat, shift: CGFloat)
     let date: Date
 
@@ -335,7 +351,7 @@ private struct CarriedCat: View {
             // 縁。飛び込んだあとは引っ張った向きに沿って弾む
             let wobble = landed ? 1 + (shape.stretch - 1) * 0.3 : 1
             let ringRadius = (metrics.ring - metrics.line / 2) * wobble
-            let ring = Path(ellipseIn: CGRect(x: model.origin.x - ringRadius, y: model.origin.y - ringRadius,
+            let ring = Path(ellipseIn: CGRect(x: origin.x - ringRadius, y: origin.y - ringRadius,
                                               width: ringRadius * 2, height: ringRadius * 2))
             context.stroke(ring, with: .color(ink), lineWidth: metrics.line)
 
@@ -348,10 +364,10 @@ private struct CarriedCat: View {
             if landed {
                 // 縁の中に座る。メニューバーの待機中のアイコンと同じ形
                 var inside = context
-                inside.clip(to: Path(ellipseIn: CGRect(x: model.origin.x - metrics.inner * wobble,
-                                                       y: model.origin.y - metrics.inner * wobble,
+                inside.clip(to: Path(ellipseIn: CGRect(x: origin.x - metrics.inner * wobble,
+                                                       y: origin.y - metrics.inner * wobble,
                                                        width: metrics.inner * 2 * wobble, height: metrics.inner * 2 * wobble)))
-                let transform = CGAffineTransform(translationX: model.origin.x, y: model.origin.y).scaledBy(x: base, y: base)
+                let transform = CGAffineTransform(translationX: origin.x, y: origin.y).scaledBy(x: base, y: base)
                 for part in CatFigure.parts(CatFigure.solve(CatFigure.sit)) {
                     inside.fill(Path(part).applying(transform), with: .color(ink))
                 }
@@ -360,8 +376,8 @@ private struct CarriedCat: View {
 
             // つまんで運ぶ。縁の近くでは座った形に近づけ、つまむ所も体の真ん中に寄せる
             let direction = CGPoint(x: cos(shape.angle), y: sin(shape.angle))
-            let position = CGPoint(x: model.origin.x + direction.x * shape.distance,
-                                   y: model.origin.y + direction.y * shape.distance)
+            let position = CGPoint(x: origin.x + direction.x * shape.distance,
+                                   y: origin.y + direction.y * shape.distance)
             let near = min(max(1 - shape.distance / 40, 0), 1)
             let blend = near * near * (3 - 2 * near)
             let pose = CatFigure.Pose.mix(CatFigure.hold, CatFigure.sit, blend)

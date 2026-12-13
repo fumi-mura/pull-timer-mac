@@ -46,6 +46,8 @@ final class StatusItemController: NSObject {
     private var catTick: Date?
     /// 走り始めた時刻。座った形からかがんでから走り出す
     private var catRunStart: Date?
+    /// 前に描いたねこが走っていたか。座っていたあと走り出すときに、かがむ所からやり直すため
+    private var catWasRunning = false
     /// 終わったとき止まった形と、そのとき出ていた文字。ここから座り、文字は消えていく
     private var catStop: (pose: CatFigure.Pose, text: String?)?
     private var isCat: Bool { preferences.skin == .cat }
@@ -282,26 +284,56 @@ final class StatusItemController: NSObject {
     /// 休憩を待つ間は、座ったねこの右に水が満ちていき、数字が数える
     private func catImage(style: StatusIcon.Style) -> NSImage {
         let now = Date()
+        // 走る形を描くまでは、座っている(下で走る形を描くときに true にする)
+        let wasRunning = catWasRunning
+        catWasRunning = false
+        // 休憩までの数秒は、座ったねこの右に水が満ちていき、数字が数える(ほかのタイマーより先に出す)。
+        // 水のスキンと同じく、弾け終わったところから小さくぷるんと出る
         if let start = finishPrompt.countdownStart, now >= start, let next = countdownNext {
             let t = now.timeIntervalSince(start)
             let total = FinishPromptController.breakCountdown
             let number = max(1, total - Int(t))
             let text = t > Double(total) - 0.35 ? next.text : "\(number)"
             let u = CGFloat(min(1, t / max(0.1, Double(total) - 0.35)))
-            return StatusIcon.catRunning(
+            let image = StatusIcon.catRunning(
                 StatusIcon.Running(text: text, level: 1, layers: 1),
                 progress: 0, pose: CatFigure.sit, pour: u * u * (3 - 2 * u),
                 width: catCountdownWidth(next: next, style: style), style: style
             )
+            return reduceMotion ? image : StatusIcon.popIn(image, at: t)
         }
-        // 休憩までのカウントダウンが続くなら、ほかのタイマーが動いていても先に見せない(数え始めるまで終わったタイマーのまま)
-        if let finish, running == nil || finishPrompt.countdownStart != nil {
-            // カウントダウンが続くなら、丸に戻さずにその器の幅へ移る
-            let next = finishPrompt.countdownStart != nil ? countdownNext.map { catCountdownWidth(next: $0, style: style) } : nil
-            return StatusIcon.catFinishing(at: now.timeIntervalSince(finish.start), width: finish.width, next: next,
-                                           stopPose: catStop?.pose ?? CatFigure.sit, text: catStop?.text, style: style)
+        // 終わったとき(水のスキンの `finishing` と同じ流れ): 座って縮み、ふくらんで弾け、次の表示がぷるんと出る。
+        // ほかのタイマーが動いていても、それまでは終わったタイマーのまま
+        if let finish {
+            let t = now.timeIntervalSince(finish.start)
+            if t < StatusIcon.finishBurstEnd {
+                let nextWidth: CGFloat
+                if finishPrompt.countdownStart != nil, let next = countdownNext {
+                    nextWidth = catCountdownWidth(next: next, style: style)
+                } else if let running {
+                    nextWidth = StatusIcon.catSize(for: running, style: style).width
+                } else {
+                    nextWidth = style.diameter
+                }
+                return StatusIcon.catFinishing(at: t, width: finish.width, next: nextWidth,
+                                               stopPose: catStop?.pose ?? CatFigure.sit, text: catStop?.text,
+                                               style: style, pop: tuning.pop)
+            }
+            if finishPrompt.countdownStart == nil {
+                let image = running.map {
+                    StatusIcon.catRunning($0, progress: 1 - $0.level, pose: CatFigure.sit, style: style)
+                } ?? StatusIcon.catIdle(style)
+                return StatusIcon.popIn(image, at: t - StatusIcon.finishBurstEnd)
+            }
         }
         guard let running else { return StatusIcon.catIdle(style) }
+        // 座っていたあと(終わりの動きや休憩までのカウントダウンのあと)は、かがんでから走り直す
+        catWasRunning = true
+        if !wasRunning {
+            catRunStart = now
+            catPhase = CatFigure.crouchIndex
+            catTick = nil
+        }
         return StatusIcon.catRunning(running, progress: 1 - running.level, pose: currentCatPose(at: now),
                                      pour: currentWave().pour, style: style)
     }
@@ -318,7 +350,7 @@ final class StatusItemController: NSObject {
         guard !reduceMotion else { return CatFigure.run[4] }
         let sinceStart = now.timeIntervalSince(catRunStart ?? .distantPast)
         if sinceStart < Self.catCrouch {
-            let u = CGFloat(sinceStart / Self.catCrouch)
+            let u = CGFloat(max(0, sinceStart) / Self.catCrouch)
             return CatFigure.Pose.mix(CatFigure.sit, CatFigure.run[Int(CatFigure.crouchIndex)], u * u * (3 - 2 * u))
         }
         let dt = min(0.1, max(0, now.timeIntervalSince(catTick ?? now)))
@@ -402,6 +434,7 @@ final class StatusItemController: NSObject {
         let width = statusItem.button?.image?.size.width ?? tuning.iconDiameter
         catStop = (CatFigure.runPose(phase: catPhase), running?.text)
         finish = (Date(), width, running?.level ?? 0, isBreak)
+
         startSlosh(strength: 0.8)
         updateAnimation()
     }

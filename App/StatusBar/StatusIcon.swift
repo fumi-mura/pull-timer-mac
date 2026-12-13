@@ -511,46 +511,76 @@ enum StatusIcon {
 
     /// 終わったとき(ねこ): その場で座り、数字は消える。カプセルが真ん中へ縮んで丸になり、
     /// 右の元の位置(待機中の丸の位置。メニューバーの項目は右端が動かない)へ滑って、待機中の丸(縁と座ったねこ)にぷるんと戻る
-    /// - Parameter next: 休憩までのカウントダウンが続くときの、その器の幅。
-    ///   丸には戻さず、座ったねこのまま器の幅だけをこの幅へ変える(縮んでからまた伸びると落ち着かない)。
-    ///   メニューバーの項目は右端が動かないので、器も右端をそろえて伸び縮みさせる
+    /// ねこスキンで終わったとき。水のスキンの `finishing` と同じ流れと時間にそろえる:
+    /// ねこがその場で座り、数字が消えて、器が真ん中の丸へ縮む → 震えながらふくらむ → ぱんと弾けて、しずくが散る。
+    /// `finishBurstEnd` から先は、次の表示(休憩までのカウントダウン・残りのタイマー・待機中の丸)が
+    /// 止まる位置にぷるんと出る(`popIn`)。画像の幅はそれまで、今の幅と次の幅の広い方のままにして、
+    /// メニューバーの項目が伸び縮みしないようにする。
+    /// - Parameter next: 次の表示の幅
     static func catFinishing(
-        at t: TimeInterval, width: CGFloat, next: CGFloat? = nil, stopPose: CatFigure.Pose, text: String?, style: Style
+        at t: TimeInterval, width: CGFloat, next: CGFloat, stopPose: CatFigure.Pose, text: String?,
+        style: Style, pop: CGFloat
     ) -> NSImage {
         let d = style.diameter
-        let sit: CGFloat = 0.45, shrinkEnd: CGFloat = 0.8, slideEnd: CGFloat = 1.05
-        let t = CGFloat(t)
-        if let next {
-            let from = max(width, d), to = max(next, d)
-            return NSImage(size: NSSize(width: max(from, to), height: d), flipped: false) { rect in
-                let pose = CatFigure.Pose.mix(stopPose, CatFigure.sit, easeInOut(min(1, t / sit)))
-                let w = from + (to - from) * easeInOut(min(1, max(0, (t - sit) / (shrinkEnd - sit))))
-                drawCatCapsule(text ?? "", progress: 1, pose: pose, pour: 1, textAlpha: max(0, 1 - t / 0.3),
-                               in: CGRect(x: rect.maxX - w, y: 0, width: w, height: d), style: style)
-                return true
-            }
-        }
-        let size = NSSize(width: t < slideEnd ? max(width, d) : d, height: d)
+        let swell = 1 + 0.45 * pop
+        let height = max(d, min(22, max(d + 4, ceil(d * swell) + 2)))
+        let from = max(width, d)
+        let size = NSSize(width: max(from, next, d), height: height)
         return NSImage(size: size, flipped: false) { rect in
-            if t < slideEnd {
-                let u = easeInOut(t / sit)
-                let pose = CatFigure.Pose.mix(stopPose, CatFigure.sit, u)
-                let w = t < sit ? width : max(d, width + (d - width) * easeInOut((t - sit) / (shrinkEnd - sit)))
-                // 縮みきったら、右の元の位置へ滑る
-                let slide = t < shrinkEnd ? 0 : easeInOut((t - shrinkEnd) / (slideEnd - shrinkEnd))
-                let midX = rect.midX + (rect.maxX - d / 2 - rect.midX) * slide
-                let capsuleRect = CGRect(x: midX - w / 2, y: 0, width: w, height: d)
-                drawCatCapsule(text ?? "", progress: 1, pose: pose, pour: 1, textAlpha: max(0, 1 - t / 0.3),
-                               in: capsuleRect, style: style)
-            } else {
-                // 待機中の白黒のアイコンに戻る。テンプレート画像と同じ色合いで描く
-                let u = min(1, (t - slideEnd) / 0.6)
-                let scale = 1 - 0.18 * exp(-u * 6) * cos(u * 12)
-                let color = style.dark ? NSColor.white : NSColor.black.withAlphaComponent(0.85)
-                drawCatGlyph(center: CGPoint(x: rect.midX, y: rect.midY), radius: d / 2 * scale, color: color)
+            let center = CGPoint(x: rect.midX, y: rect.midY)
+            let t = CGFloat(t)
+            let morphEnd: CGFloat = 0.3, popTime: CGFloat = 0.78, burstEnd = CGFloat(finishBurstEnd)
+            let circle = CGRect(x: center.x - d / 2, y: center.y - d / 2, width: d, height: d)
+            if t < morphEnd {
+                // 座りながら、丸く縮む。数字は消える
+                let u = easeInOut(t / morphEnd)
+                let w = from + (d - from) * u
+                drawCatCapsule(text ?? "", progress: 1, pose: CatFigure.Pose.mix(stopPose, CatFigure.sit, u), pour: 1,
+                               textAlpha: 1 - u, in: CGRect(x: center.x - w / 2, y: circle.minY, width: w, height: d),
+                               style: style)
+            } else if t < popTime {
+                // 座ったねこの入った丸が、風船のように震えながらふくらむ(弾ける直前ほど速く、大きく)
+                let u = (t - morphEnd) / (popTime - morphEnd)
+                let grow = 1 + (swell - 1) * u * u
+                let tremble = u * u
+                let shake = 0.6 * tremble * sin(t * 90)
+                let squash = 0.05 * tremble * sin(t * 55)
+                NSGraphicsContext.saveGraphicsState()
+                let transform = NSAffineTransform()
+                transform.translateX(by: center.x + shake, yBy: center.y)
+                transform.scaleX(by: grow * (1 + squash), yBy: grow * (1 - squash))
+                transform.translateX(by: -center.x, yBy: -center.y)
+                transform.concat()
+                drawCatCapsule("", progress: 1, pose: CatFigure.sit, pour: 1, textAlpha: 0, in: circle, style: style)
+                NSGraphicsContext.restoreGraphicsState()
+            } else if t < burstEnd {
+                // ぱんと弾ける: 丸は一瞬で消え、波紋が広がり、しずくが勢いよく散る
+                let u = (t - popTime) / (burstEnd - popTime)
+                let spread = CGSize(width: max(size.width / 2, d * 1.4 * pop) + 1, height: height / 2)
+                drawPopRing(progress: u / 0.55, center: center, from: d * swell / 2, to: spread, style: style)
+                drawDroplets(progress: u, center: center, spread: spread, size: d * 0.2, style: style)
             }
             return true
         }
+    }
+
+    /// 次の表示が、小さな所からぷるんと出る(水のスキンの、弾けたあとに戻る動きと同じ)。t は出始めてからの秒
+    static func popIn(_ image: NSImage, at t: TimeInterval) -> NSImage {
+        let u = CGFloat(min(1, max(0, t / (finishDuration - finishBurstEnd))))
+        let scale = max(0.001, 1 - exp(-u * 6) * cos(u * 9))
+        let result = NSImage(size: image.size, flipped: false) { rect in
+            NSGraphicsContext.saveGraphicsState()
+            let transform = NSAffineTransform()
+            transform.translateX(by: rect.midX, yBy: rect.midY)
+            transform.scale(by: scale)
+            transform.translateX(by: -rect.midX, yBy: -rect.midY)
+            transform.concat()
+            image.draw(in: rect)
+            NSGraphicsContext.restoreGraphicsState()
+            return true
+        }
+        result.isTemplate = image.isTemplate
+        return result
     }
 
     /// 器が真ん中から左右に広がっていく途中(待機中の丸 → カプセル)。

@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 
 /// 動物スキンの引っ張る形。動物だけをつまんで運び、器の縁(空の丸)はメニューバーの位置に残る。
-/// 動物は首の後ろをつままれてぶら下がり、頭はいつもアイコンの方を向く(真下に引けばまっすぐぶら下がり、
-/// アイコンが右なら右向き、左なら左右を返して左向き)。動かした向きと逆に揺れる。デスクトップでは大きく見せる。
+/// 動物は首の後ろをつままれ、頭は引っ張った方を向く(調整パネルでオフなら、アイコンの方を向いてぶら下がる)。
+/// 左右は鏡写しに同じ動き。動かした向きと逆に揺れる。デスクトップでは大きく見せる。
 /// 丸から動物の足もとまで薄い道が伸び、離すと動物は向きを変えて道を駆け上がり、縁の中へ飛び込む。
 struct CarriedAnimal: View {
     let animal: Animal
@@ -120,7 +120,7 @@ struct CarriedAnimal: View {
             }
 
             // つまんで運ぶ。縁の近くでは座った形に近づけ、つまむ所も体の真ん中に寄せる。
-            // 離れている間は、矢印に隠れないよう矢印の先の少し左下をつまみ、頭をアイコンの方へ向ける。
+            // 離れている間は、矢印に隠れないよう矢印の先の少し左下をつまみ、頭を引っ張った方(またはアイコンの方)へ向ける。
             // 丸から動物の足もとまで、薄い道が伸びる(離すと動物がここを駆け上がって戻る)
             let near = min(max(1 - shape.distance / 40, 0), 1)
             let blend = Easing.smooth(near)
@@ -130,7 +130,7 @@ struct CarriedAnimal: View {
             let hang = AnimalCarry.hang(animal, model: model, origin: origin, distance: shape.distance, angle: shape.angle, away: away)
             let scale = hang.scale
             let sway = model.swing(at: date) + 0.08 * CGFloat(sin(time * 3))
-                + AnimalCarry.towardHome(from: hang.scruff, origin: origin)
+                + AnimalCarry.heading(from: hang.scruff, origin: origin, outward: Tuning.shared.animalHeadsOut)
             // 縁の近くでは、丸の中に座る形(右向き)へ戻していく
             let flip = 1 + (AnimalCarry.facing(model, at: date) - 1) * away
             let transform = AnimalCarry.hangTransform(scruff: hang.scruff, scale: scale, sway: sway * away, anchor: anchor,
@@ -183,12 +183,17 @@ enum AnimalCarry {
         return CGPoint(x: center.x + dx / length * r, y: center.y + dy / length * r)
     }
 
-    /// 頭をアイコンへ向ける回転(ラジアン。y は下向きなので正は時計回り)。
-    /// つままれた形は頭が真上なので、真下に引っ張ったときは 0(まっすぐぶら下がる)。傾きは 65° まで
-    static func towardHome(from scruff: CGPoint, origin: CGPoint) -> CGFloat {
-        var r = atan2(origin.y - scruff.y, origin.x - scruff.x) + .pi / 2
-        if r > .pi { r -= 2 * .pi }
-        return min(max(r, -1.13), 1.13)
+    /// 頭の向きの回転(ラジアン。y は下向きなので正は時計回り)。つままれた形は頭が真上。
+    /// - outward: 頭を引っ張った方(丸から離れる方)へ向ける。真下に引けば頭が下になる。
+    ///   オフなら頭をアイコンの方へ向け、真下に引けば 0(まっすぐぶら下がる)。傾きは 65° まで
+    static func heading(from scruff: CGPoint, origin: CGPoint, outward: Bool) -> CGFloat {
+        let toward = outward
+            ? atan2(scruff.y - origin.y, scruff.x - origin.x)
+            : atan2(origin.y - scruff.y, origin.x - scruff.x)
+        var r = toward + .pi / 2
+        while r > .pi { r -= 2 * .pi }
+        while r <= -.pi { r += 2 * .pi }
+        return outward ? r : min(max(r, -1.13), 1.13)
     }
 
     /// 左右の向き(1: 右向き、-1: 左右を返して左向き)。向きが変わったときは 0.2 秒で振り返る(途中は横幅が縮む)

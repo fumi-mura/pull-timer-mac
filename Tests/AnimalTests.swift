@@ -118,13 +118,21 @@ final class AnimalCarryTests: XCTestCase {
 
     /// 真下に引けばまっすぐぶら下がり、左右に引いたときは鏡写しに同じだけアイコンの方へ傾く
     func testHeadPointsHomeSymmetrically() {
-        XCTAssertEqual(AnimalCarry.towardHome(from: CGPoint(x: 100, y: 200), origin: origin), 0, accuracy: 0.0001)
-        let left = AnimalCarry.towardHome(from: CGPoint(x: 40, y: 150), origin: origin)
-        let right = AnimalCarry.towardHome(from: CGPoint(x: 160, y: 150), origin: origin)
+        XCTAssertEqual(AnimalCarry.heading(from: CGPoint(x: 100, y: 200), origin: origin, outward: false), 0, accuracy: 0.0001)
+        let left = AnimalCarry.heading(from: CGPoint(x: 40, y: 150), origin: origin, outward: false)
+        let right = AnimalCarry.heading(from: CGPoint(x: 160, y: 150), origin: origin, outward: false)
         XCTAssertGreaterThan(left, 0)
         XCTAssertEqual(left, -right, accuracy: 0.0001)
         // 真横でも 65° まで
-        XCTAssertLessThanOrEqual(AnimalCarry.towardHome(from: CGPoint(x: -300, y: 12), origin: origin), 1.13)
+        XCTAssertLessThanOrEqual(AnimalCarry.heading(from: CGPoint(x: -300, y: 12), origin: origin, outward: false), 1.13)
+    }
+
+    /// 引っ張った方へ向けるときは、真下に引けば頭が真下。左右は鏡写し
+    func testHeadPointsOutwardSymmetrically() {
+        XCTAssertEqual(abs(AnimalCarry.heading(from: CGPoint(x: 100, y: 200), origin: origin, outward: true)), .pi, accuracy: 0.0001)
+        let left = AnimalCarry.heading(from: CGPoint(x: 40, y: 150), origin: origin, outward: true)
+        let right = AnimalCarry.heading(from: CGPoint(x: 160, y: 150), origin: origin, outward: true)
+        XCTAssertEqual(left, -right, accuracy: 0.0001)
     }
 
     func testFacingTurnsAround() {

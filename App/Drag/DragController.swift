@@ -172,9 +172,13 @@ final class DragController {
         model.swingAngle = model.swing(at: now) * 0.7 + target * 0.3
         model.lastMove = now
         model.cursor = cursor
-        // 動物はアイコンの方を向く。真下あたりで向きがばたつかないよう、4pt 越えてから向きを変える
+        // 動物は引っ張った方(調整パネルでオフならアイコンの方)を向く。
+        // 真下あたりで向きがばたつかないよう、アイコンの真下から 4pt 越えてから向きを変える
         let home = model.origin.x - cursor.x
-        if (model.facesLeft && home > 4) || (!model.facesLeft && home < -4) {
+        let out = Tuning.shared.animalHeadsOut
+        let toRight = out ? home < -4 : home > 4
+        let toLeft = out ? home > 4 : home < -4
+        if (model.facesLeft && toRight) || (!model.facesLeft && toLeft) {
             model.facesLeft.toggle()
             model.facingChanged = now
         }
@@ -189,7 +193,7 @@ final class DragController {
             let hang = AnimalCarry.hang(animal, model: model, distance: model.distance, angle: model.angle)
             let now = Date()
             let sway = model.swing(at: now) + 0.08 * CGFloat(sin(now.timeIntervalSinceReferenceDate * 3))
-                + AnimalCarry.towardHome(from: hang.scruff, origin: model.origin)
+                + AnimalCarry.heading(from: hang.scruff, origin: model.origin, outward: Tuning.shared.animalHeadsOut)
             let facing = AnimalCarry.facing(model, at: now)
             let hangAt = AnimalCarry.hangTransform(scruff: hang.scruff, scale: hang.scale, sway: sway, anchor: animal.scruff,
                                                    flip: facing)
@@ -225,8 +229,10 @@ final class DragController {
     }
 
     /// 根元に戻って弾みが収まるまでの時間。
+    /// 離してから、本物のアイコンに入れ替えてタイマーが始まるまで。
+    /// 根元に戻ってから(水は弾んで、動物は丸に飛び込んで)始まるまでは、スキンによらず同じ時間
     private func settleTime(from distance: CGFloat) -> TimeInterval {
-        TimeInterval(min(model.impactTime + 1.0, 3.2))
+        TimeInterval(model.impactTime + Tuning.shared.settleDelay)
     }
 
     /// 一定の距離ごとに軽く、1 分・10 分・1 時間の節目では少し強く振動させる。

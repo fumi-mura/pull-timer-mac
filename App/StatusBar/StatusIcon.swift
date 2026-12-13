@@ -479,11 +479,13 @@ enum StatusIcon {
         if water.width > 0.05, water.height > 0.05 {
             fill(NSBezierPath(rect: water), with: style.water, in: inner, alpha: 1)
         }
-        // 動物は場所の幅いっぱい(高さからはみ出さない大きさ)。場所の真ん中でその場で走る
-        let bounds = CatFigure.runBounds
-        let k = min(zone / bounds.width, inner.height * 0.92 / bounds.height)
+        // 動物は、しっぽを除いた体が場所に収まる大きさ(高さいっぱい)。頭を場所の右端に寄せ、
+        // しっぽは後ろへはみ出してカプセルの端で切れてよい。座る形は背が高いので、その分だけ小さくする
+        let bounds = CatFigure.runBodyBounds
+        let poseBounds = CatFigure.bounds(of: [pose])
+        let k = min(zone / bounds.width, inner.height / bounds.height, inner.height * 0.96 / poseBounds.height)
         ctx.saveGState()
-        ctx.translateBy(x: inner.minX + zone / 2 - bounds.midX * k, y: inner.midY)
+        ctx.translateBy(x: zoneEnd - 0.4 - bounds.maxX * k, y: inner.midY)
         ctx.scaleBy(x: k, y: -k)
         fillCat(ctx, CatFigure.solve(pose, floor: .flat(inner.height / 2 / k - 0.25)), color: catColor(style))
         ctx.restoreGState()

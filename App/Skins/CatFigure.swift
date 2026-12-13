@@ -59,7 +59,22 @@ enum CatFigure {
         [-1.0, 2.0, 0.0, 2.6, 2.5, -1.9, -0.7, 2.8, 2.6, 4.7, -1.3, 2.5, 4.2, -44, -32, 2.7, 2.6, 48, 6, 38, -6, 185, -25, 0.3],
         [-1.0, 2.3, -0.2, 2.6, 2.4, -2.2, -0.3, 2.7, 2.5, 5.0, -1.8, 2.5, 4.2, -22, -6, 2.7, 2.6, 34, -12, 22, -22, 195, -5, 0],
         [-1.0, 2.8, -0.3, 2.7, 2.3, -2.7, 0.0, 2.6, 2.4, 5.6, -2.0, 2.5, 4.2, 26, 14, 2.7, 2.6, -14, -46, -24, -58, 200, 15, 0],
-    ].map { Pose($0).scaled(0.8) }
+    ].map { strengthened(Pose($0).scaled(0.8)) }
+
+    /// 走る形を強める: 足を長く、開きを大きく。しっぽは胴とほぼ平行に後ろへ伸び、走りに遅れてしなる。頭は少し上げる
+    private static func strengthened(_ p: Pose) -> Pose {
+        var v = p.values
+        func set(_ key: Pose.Key, _ f: (CGFloat) -> CGFloat) { v[key.rawValue] = f(v[key.rawValue]) }
+        set(.lf) { $0 * 1.2 }
+        set(.lt) { $0 * 1.15 }
+        set(.ls) { $0 * 1.15 }
+        for key in [Pose.Key.f1, .f2, .t1, .s1, .t2, .s2] { set(key) { $0 * 1.15 } }
+        set(.tail0) { 180 + ($0 - 180) * 0.5 }
+        set(.curl) { $0 * 1.5 }
+        set(.headX) { $0 - 0.2 }
+        set(.headY) { $0 - 0.5 }
+        return Pose(v)
+    }
 
     /// 首の後ろをつままれて、ぶら下がる形。体は縦、足としっぽは下へ垂れる
     static let hold = Pose([
@@ -72,16 +87,20 @@ enum CatFigure {
     /// 走り始める前にかがむ形(縮んで宙に浮く形)。走りはこの番号から数え始める
     static let crouchIndex: CGFloat = 3
 
-    /// 走る形と座る形が収まる範囲(単位、床なし)。メニューバーではこの幅を動物の場所の幅に合わせて大きさを決める
-    static let runBounds: CGRect = {
+    /// 走る形が、しっぽを除いて収まる範囲(単位、床なし)。メニューバーではこれを動物の場所に合わせて大きさを決める
+    /// (しっぽは後ろへはみ出して、カプセルの端で切れてよい)
+    static let runBodyBounds: CGRect = bounds(of: run)
+
+    /// 形が、しっぽを除いて収まる範囲(単位、床なし)
+    static func bounds(of poses: [Pose]) -> CGRect {
         var box = CGRect.null
-        for pose in run + [sit] {
-            for part in parts(solve(pose, floor: .none)) {
+        for pose in poses {
+            for part in bodyParts(solve(pose, floor: .none)) {
                 box = box.union(part.boundingBoxOfPath)
             }
         }
         return box
-    }()
+    }
 
     /// phase(0, 1, 2, … と進む)の所の走りの形。整数の間は補間する
     static func runPose(phase: CGFloat) -> Pose {
@@ -165,92 +184,110 @@ enum CatFigure {
 
     // MARK: - 形
 
-    /// ねこの部品の形。部品ごとに塗る(重なりで穴があかないように、1 つの形にまとめない)
+    /// 頭の大きさ(形の値の半径に対して)。小さく描いてもねこと分かるよう、頭は大きめ
+    private static let headScale: CGFloat = 1.24
+
+    /// ねこの形。部品を円・楕円の包み(凸包)でつなぎ、継ぎ目のない輪郭にする。
+    /// 部品ごとに塗る(重なりで穴があかないように、1 つの形にまとめない)
     static func parts(_ s: Solved) -> [CGPath] {
+        bodyParts(s) + tailParts(s)
+    }
+
+    /// しっぽ以外(足・胴・首・頭・耳)
+    static func bodyParts(_ s: Solved) -> [CGPath] {
         var parts: [CGPath] = []
+        // 足: 付け根が太く、先が細い。足先は少し横長の丸
         for f in s.fronts {
-            parts += taper(s.shoulder, f, 1.35, 0.95)
-            parts.append(circle(f, paw * 0.85))
+            parts.append(blob([(s.shoulder, 0.8, 0.8), (f, 0.45, 0.45)]))
+            parts.append(blob([(CGPoint(x: f.x + 0.15, y: f.y + 0.05), 0.62, 0.42)]))
         }
         for (knee, back) in zip(s.knees, s.backs) {
-            parts += taper(s.hipJoint, knee, 1.9, 1.3)
-            parts += taper(knee, back, 1.1, 0.9)
-            parts.append(circle(back, paw * 0.85))
+            parts.append(blob([(s.hipJoint, 1.1, 1.1), (knee, 0.62, 0.62)]))
+            parts.append(blob([(knee, 0.58, 0.58), (back, 0.42, 0.42)]))
+            parts.append(blob([(CGPoint(x: back.x + 0.15, y: back.y + 0.05), 0.62, 0.42)]))
         }
-        let (cc, crx, cry) = s.chest
-        let (hc, hrx, hry) = s.hip
-        parts.append(ellipse(cc, crx, cry))
-        parts.append(ellipse(hc, hrx, hry))
-        // 胸と腰をつなぐ胴。背中はまっすぐ、おなかは少し上がる
-        parts.append(polygon([
-            CGPoint(x: cc.x, y: cc.y - cry * 0.92), CGPoint(x: hc.x, y: hc.y - hry * 0.92),
-            CGPoint(x: hc.x, y: hc.y + hry * 0.6), CGPoint(x: cc.x, y: cc.y + cry * 0.6),
-        ]))
-        let (hd, hr) = s.head
-        parts.append(circle(hd, hr))
-        parts += taper(hd, CGPoint(x: cc.x + crx * 0.3, y: cc.y - cry * 0.3), hr * 1.3, cry * 1.3)
-        parts += ears(hd, hr)
-        parts += tail(from: s.tailStart, angle: s.tail0, curl: s.curl, length: hr * 2.7)
+        // 胴: 胸と腰を包む。丸みを出すため少しふくらませ、おなかにも丸を足す
+        let (cc, chestRx, chestRy) = s.chest
+        let (hc, hipRx, hipRy) = s.hip
+        let crx = chestRx * 1.06, cry = chestRy * 1.2, hrx = hipRx * 1.06, hry = hipRy * 1.2
+        let belly = CGPoint(x: (cc.x + hc.x) / 2, y: (cc.y + hc.y) / 2 + (cry + hry) * 0.18)
+        parts.append(blob([(cc, crx, cry), (hc, hrx, hry), (belly, (crx + hrx) * 0.42, (cry + hry) * 0.4)]))
+        // 首: 頭の下と胸の上を包む
+        let (hd, radius) = s.head
+        let hr = radius * headScale
+        let neck = CGPoint(x: cc.x + crx * 0.35, y: cc.y - cry * 0.25)
+        parts.append(blob([(hd, hr * 0.7, hr * 0.7), (neck, crx * 0.75, cry * 0.75)]))
+        // 頭: 少し横長で、口もとが前へ少し出る
+        parts.append(blob([(hd, hr * 1.04, hr * 0.94), (CGPoint(x: hd.x + hr * 0.5, y: hd.y + hr * 0.32), hr * 0.55, hr * 0.48)]))
+        // 耳: 角の丸い三角。前の耳は立ち、後ろの耳は少し寝る
+        for (back, size) in [(CGFloat(0.05), CGFloat(1)), (CGFloat(-0.6), CGFloat(0.86))] {
+            let base = -CGFloat.pi / 2 + back
+            func point(_ angle: CGFloat, _ length: CGFloat) -> CGPoint {
+                CGPoint(x: hd.x + length * cos(angle), y: hd.y + length * sin(angle))
+            }
+            parts.append(blob([
+                (point(base - 0.55, hr * 0.78), 0.3, 0.3),
+                (point(base + 0.5, hr * 0.78), 0.3, 0.3),
+                (point(base - 0.08, hr * 1.62 * size), 0.18, 0.18),
+            ]))
+        }
         return parts
+    }
+
+    /// しっぽ: 付け根から、だんだん向きを変えながら伸びる。付け根が太く、先へ細くなり、先は丸い。
+    /// 向き(tail0)は普通の数学の向き(度、y は下向き)
+    static func tailParts(_ s: Solved) -> [CGPath] {
+        let steps = 14
+        var points = [s.tailStart]
+        var theta = s.tail0 * .pi / 180
+        let step = s.head.radius * 3.0 / CGFloat(steps)
+        for _ in 0..<steps {
+            theta += s.curl * .pi / 180 / CGFloat(steps)
+            let last = points[points.count - 1]
+            points.append(CGPoint(x: last.x + step * cos(theta), y: last.y + step * sin(theta)))
+        }
+        return (0..<steps).map { i in
+            let w0 = 0.78 - 0.4 * CGFloat(i) / CGFloat(steps)
+            let w1 = 0.78 - 0.4 * CGFloat(i + 1) / CGFloat(steps)
+            return blob([(points[i], w0, w0), (points[i + 1], w1, w1)])
+        }
     }
 
     // MARK: - 部品の形
 
-    private static func circle(_ c: CGPoint, _ r: CGFloat) -> CGPath {
-        CGPath(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2), transform: nil)
-    }
-
-    private static func ellipse(_ c: CGPoint, _ rx: CGFloat, _ ry: CGFloat) -> CGPath {
-        CGPath(ellipseIn: CGRect(x: c.x - rx, y: c.y - ry, width: rx * 2, height: ry * 2), transform: nil)
-    }
-
-    private static func polygon(_ points: [CGPoint]) -> CGPath {
+    /// 円・楕円(中心、横の半径、縦の半径)をまとめて包んだ形
+    private static func blob(_ shapes: [(CGPoint, CGFloat, CGFloat)]) -> CGPath {
+        var points: [CGPoint] = []
+        points.reserveCapacity(shapes.count * 24)
+        for (c, rx, ry) in shapes {
+            for i in 0..<24 {
+                let t = CGFloat(i) * 2 * .pi / 24
+                points.append(CGPoint(x: c.x + rx * cos(t), y: c.y + ry * sin(t)))
+            }
+        }
         let path = CGMutablePath()
-        path.addLines(between: points)
+        path.addLines(between: convexHull(points))
         path.closeSubpath()
         return path
     }
 
-    /// 太さが w0 から w1 へ変わる棒。端は丸い
-    private static func taper(_ a: CGPoint, _ b: CGPoint, _ w0: CGFloat, _ w1: CGFloat) -> [CGPath] {
-        let dx = b.x - a.x, dy = b.y - a.y
-        let n = max(hypot(dx, dy), 0.0001)
-        let nx = -dy / n, ny = dx / n
-        return [
-            polygon([
-                CGPoint(x: a.x + nx * w0 / 2, y: a.y + ny * w0 / 2), CGPoint(x: b.x + nx * w1 / 2, y: b.y + ny * w1 / 2),
-                CGPoint(x: b.x - nx * w1 / 2, y: b.y - ny * w1 / 2), CGPoint(x: a.x - nx * w0 / 2, y: a.y - ny * w0 / 2),
-            ]),
-            circle(a, w0 / 2),
-            circle(b, w1 / 2),
-        ]
-    }
-
-    /// 横向きの頭に立つ 2 つの耳(手前と、少し後ろ)
-    private static func ears(_ c: CGPoint, _ r: CGFloat) -> [CGPath] {
-        [(CGFloat(0), CGFloat(1)), (CGFloat(-0.55), CGFloat(0.9))].map { back, size in
-            let base = -CGFloat.pi / 2 + back
-            func point(_ angle: CGFloat, _ length: CGFloat) -> CGPoint {
-                CGPoint(x: c.x + length * cos(angle), y: c.y + length * sin(angle))
-            }
-            return polygon([point(base - 0.55, r * 0.95), point(base - 0.12, r * 1.85 * size), point(base + 0.5, r * 0.95)])
+    /// 点を包む凸多角形(反時計回り)
+    private static func convexHull(_ points: [CGPoint]) -> [CGPoint] {
+        let sorted = points.sorted { $0.x == $1.x ? $0.y < $1.y : $0.x < $1.x }
+        guard sorted.count > 2 else { return sorted }
+        func cross(_ o: CGPoint, _ a: CGPoint, _ b: CGPoint) -> CGFloat {
+            (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
         }
-    }
-
-    /// 付け根から、だんだん向きを変えながら伸びるしっぽ。angle は普通の数学の向き(度、y は下向き)
-    private static func tail(from start: CGPoint, angle: CGFloat, curl: CGFloat, length: CGFloat, width: CGFloat = 1.25) -> [CGPath] {
-        let steps = 14
-        var points = [start]
-        var theta = angle * .pi / 180
-        let step = length / CGFloat(steps)
-        for _ in 0..<steps {
-            theta += curl * .pi / 180 / CGFloat(steps)
-            let last = points[points.count - 1]
-            points.append(CGPoint(x: last.x + step * cos(theta), y: last.y + step * sin(theta)))
+        var lower: [CGPoint] = []
+        for p in sorted {
+            while lower.count >= 2, cross(lower[lower.count - 2], lower[lower.count - 1], p) <= 0 { lower.removeLast() }
+            lower.append(p)
         }
-        return (0..<steps).flatMap { i -> [CGPath] in
-            let w = width * (1 - 0.35 * CGFloat(i) / CGFloat(steps + 1))
-            return taper(points[i], points[i + 1], w, w)
+        var upper: [CGPoint] = []
+        for p in sorted.reversed() {
+            while upper.count >= 2, cross(upper[upper.count - 2], upper[upper.count - 1], p) <= 0 { upper.removeLast() }
+            upper.append(p)
         }
+        return Array(lower.dropLast() + upper.dropLast())
     }
 }

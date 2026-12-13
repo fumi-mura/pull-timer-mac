@@ -145,7 +145,7 @@ final class DragController {
         model.topColor = Color(nsColor: colors.top)
         model.bottomColor = Color(nsColor: colors.bottom)
         model.ink = Color(nsColor: ink)
-        model.animal = Preferences.shared.skin.animal
+        model.animal = Preferences.shared.activeSkin.animal
         model.trailColor = trailColor
         model.inkColor = ink
         model.maxDistance = max(120, root.y - screen.frame.minY - Tuning.shared.bottomMargin)

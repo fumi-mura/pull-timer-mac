@@ -1,0 +1,43 @@
+{
+  "identifier" : "5E7A1C2B",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+    {
+      "displayPrice" : "3.99",
+      "familyShareable" : true,
+      "internalID" : "6740000001",
+      "localizations" : [
+        {
+          "description" : "Mascots, water colors and break timers.",
+          "displayName" : "Pull Timer Pro",
+          "locale" : "en_US"
+        },
+        {
+          "description" : "マスコット・水の色・休憩タイマー",
+          "displayName" : "Pull Timer Pro",
+          "locale" : "ja"
+        }
+      ],
+      "productID" : "com.fumi.pulltimer.mac.pro",
+      "referenceName" : "Pull Timer Pro",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+    "_failTransactionsEnabled" : false,
+    "_locale" : "en_US",
+    "_storefront" : "USA",
+    "_storeKitErrors" : [
+
+    ]
+  },
+  "subscriptionGroups" : [
+
+  ],
+  "version" : {
+    "major" : 3,
+    "minor" : 0
+  }
+}

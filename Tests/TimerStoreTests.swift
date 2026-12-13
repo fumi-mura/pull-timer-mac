@@ -25,7 +25,7 @@ final class TimerStoreTests: XCTestCase {
     override func setUp() {
         suiteName = "TimerStoreTests.\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName)
-        preferences = Preferences(defaults: defaults)
+        preferences = Preferences(defaults: defaults, pro: Pro(defaults: defaults, purchased: true))
         notifications = RecordingNotifications()
         clock = TestClock()
     }

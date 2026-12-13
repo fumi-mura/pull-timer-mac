@@ -14,8 +14,11 @@ final class StatusItemController: NSObject {
     private var tuningWindow: NSWindow?
     private lazy var settings = SettingsWindowController(
         openTuningPanel: { [weak self] in self?.showTuningPanel() },
-        showOnboarding: { [weak self] in self?.replayOnboarding() }
+        showOnboarding: { [weak self] in self?.replayOnboarding() },
+        openPaywall: { [weak self] in self?.paywall.show() }
     )
+    /// Pull Timer Pro のペイウォール(開いている間は Pro をお試しで使える)
+    private lazy var paywall = PaywallController(store: store, preferences: preferences)
     /// 今メニューバーに出しているもの(nil なら待機中のまん丸)
     private var running: StatusIcon.Running?
     /// 終わる演出。始まった時刻、そのときのカプセルの幅と水位
@@ -37,7 +40,7 @@ final class StatusItemController: NSObject {
     /// 動物スキンの動物(水のスキンなら nil)と、メニューバーで走る動きの進み具合
     /// 今のスキンの描き方。スキンを変えたら作り直す
     private var painter: SkinPainter {
-        let skin = preferences.skin
+        let skin = preferences.activeSkin
         if let cached = cachedPainter, cached.skin == skin { return cached.painter }
         let painter = skin.makePainter()
         cachedPainter = (skin, painter)
@@ -243,7 +246,7 @@ final class StatusItemController: NSObject {
     /// 数え終わったときに幅も水位も変わらずにつながるようにする。
     /// ふつうは始まったばかりの休憩(満水)。ほかのタイマーの方が早く終わるならそちら
     private var countdownNext: StatusIcon.Running? {
-        let breakSeconds = preferences.breakMinutes * 60
+        let breakSeconds = preferences.breakSeconds
         let layers = store.timers.count + 1
         if let front = sortedTimers.first {
             // 休憩は数え終わってから始まるので、数えている残りの秒も足して比べる
@@ -270,7 +273,7 @@ final class StatusItemController: NSObject {
 
     /// 弾けて散り終わるころにパネルを出し、休憩を待つならアイコンが数え始める
     private func showFinishPrompt(for timer: RunningTimer) {
-        let breakPending = preferences.breakEnabled && !timer.isBreak
+        let breakPending = preferences.activeBreakEnabled && !timer.isBreak
         guard let anchor else {
             if breakPending { store.startBreak(after: timer) }
             return
@@ -350,6 +353,7 @@ final class StatusItemController: NSObject {
             _ = preferences.colorPreset
             _ = preferences.breakColorPreset
             _ = preferences.skin
+            _ = preferences.pro.isUnlocked
             _ = preferences.swapColors
             _ = preferences.customTop
             _ = preferences.customBottom

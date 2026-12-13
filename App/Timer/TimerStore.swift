@@ -289,8 +289,8 @@ final class TimerStore {
     /// 終わったタイマーに続ける休憩。start(省けば終わった時刻)から数える。設定がオフか、休憩のあとなら nil
     private func breakTimer(after timer: RunningTimer, from start: Date? = nil) -> RunningTimer? {
         let prefs = preferences
-        guard prefs.breakEnabled, !timer.isBreak else { return nil }
-        let seconds = prefs.breakMinutes * 60
+        guard prefs.activeBreakEnabled, !timer.isBreak else { return nil }
+        let seconds = prefs.breakSeconds
         return RunningTimer(
             number: 0,
             duration: seconds,

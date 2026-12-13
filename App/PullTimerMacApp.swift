@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // テストはこのアプリの中で動く。そのときはメニューバーの項目や通知を用意しない
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
         NotificationScheduler.shared.activate()
+        Pro.shared.start()
         statusController = StatusItemController(store: store)
     }
 

@@ -7,6 +7,10 @@ options:
   createIntermediateGroups: true
   groupSortPosition: top
 
+# Xcode で購入を試すための設定(App Store Connect に登録する前でも、手元で購入・復元・返金を試せる)。アプリには入れない
+fileGroups:
+  - StoreKit
+
 settings:
   base:
     MARKETING_VERSION: "1.0.0"
@@ -49,6 +53,7 @@ targets:
     scheme:
       testTargets:
         - PullTimerMacTests
+      storeKitConfiguration: StoreKit/PullTimer.storekit
 
   PullTimerMacTests:
     type: bundle.unit-test

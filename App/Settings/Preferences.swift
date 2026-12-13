@@ -10,6 +10,8 @@ final class Preferences {
     static let shared = Preferences()
 
     @ObservationIgnored private let defaults: UserDefaults
+    /// Pro の機能が使えるか。選んだ値はそのまま残し、使うときに `active…` で Pro を確かめる
+    @ObservationIgnored let pro: Pro
 
     /// 水の色。Water.presets の番号。最後(presets.count)はカスタム
     var colorPreset: Int {
@@ -85,8 +87,9 @@ final class Preferences {
         static let historyClearHour = "historyClearHour"
     }
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, pro: Pro = .shared) {
         self.defaults = defaults
+        self.pro = pro
         let standard = Water.builtInPresets[0]
         colorPreset = defaults.object(forKey: Key.colorPreset) as? Int ?? 0
         swapColors = defaults.bool(forKey: Key.swapColors)
@@ -113,6 +116,19 @@ final class Preferences {
     }
 
     var secondsStyle: MenuBarTime.SecondsStyle { secondsUnderHour ? .underHour : .underMinute }
+
+    // MARK: - Pro の機能(使えないときは無料の値)
+
+    /// 今使うマスコット
+    var activeSkin: Skin { pro.isUnlocked ? skin : .none }
+    /// 今使う水の色の番号と、上下の入れ替え。無料では最初の色(Water)だけ
+    var activeColorPreset: Int { pro.isUnlocked ? colorPreset : 0 }
+    var activeSwapColors: Bool { pro.isUnlocked && swapColors }
+    /// 終わったあとに休憩を始めるか
+    var activeBreakEnabled: Bool { pro.isUnlocked && breakEnabled }
+    /// 休憩の長さ(秒)。ペイウォールで試している間は、すぐ終わるよう短くする
+    var breakSeconds: Int { pro.isPurchased ? breakMinutes * 60 : Self.trialBreakSeconds }
+    static let trialBreakSeconds = 15
 
     /// 休憩の長さとして選べる分
     static let breakChoices = [1, 3, 5, 10, 15, 20, 30]

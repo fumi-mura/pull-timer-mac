@@ -1,6 +1,6 @@
 # Pull Timer for Mac
 
-メニューバーに常駐し、水玉を引っ張って離すだけでタイマーが始まるMacアプリ。iOSアプリ「Pull Timer」のMac版で、Mac App Storeで配信する(無料＋¥300の買い切りアンロック)。
+メニューバーに常駐し、水玉を引っ張って離すだけでタイマーが始まるMacアプリ。iOSアプリ「Pull Timer」のMac版で、Mac App Storeで配信する(無料＋$3.99の買い切りアンロック「Pull Timer Pro」)。
 
 ## 開発の流れ
 
@@ -20,7 +20,12 @@
 - `App/StatusBar/StatusItemController.swift`: メニューバーの項目。何を出すかは `IconPhase`(`IconPhase.swift`)が決める: 休憩までのカウントダウン → 終わったタイマーが弾け終わるまで → 動いているタイマー → 待機中、の順。それをどう描くかはスキンごとの描き方(`SkinPainter.swift`。スキンなしは `WaterPainter`、動物は `AnimalPainter`)。水の揺れ・注ぐ・色の切り替えは `WaterMotion.swift`、クリックと引っ張りを受け取る透明な面は `MouseCatcherView.swift`。
 - `App/Support/AppKitSupport.swift`: AppKit まわりの共通の道具(VoiceOver の読み上げ、イベントの見張り、小さなウインドウ)。
 - `App/Debug/Tuning.swift`: 手触りの調整値と調整パネル(開発用)。初期値がそのまま製品の値になる。調整パネルは設定画面の開発用の項目(Developer)から開く。スキンごとの大きさと位置(動物の場所の幅・走る大きさと位置・座る大きさ・つまんだときの大きさ)もここで変える(`SkinTuning`。スキンを足したら `Tuning.skins` に初期値を足す)。調整値を足すときは `Tuning.fields` に 1 行足せば、パネル・変更の見張り・まとめの文字に出る。同じ所に初回の案内をもう一度出すボタンもある(Debug ビルドはいつも、配布版は option キーを押しながら設定を開いたときだけ出る)。
-- `App/Settings/`: 設定画面と、ユーザーが選ぶ値(`Preferences`、UserDefaults に保存)。水の色の選択は `WaterColorPicker` を設定画面と調整パネルで共有する。
+- `App/Store/`: Pull Timer Pro(買い切り、商品 ID `com.fumi.pulltimer.mac.pro`、非消耗型、家族共有可)。
+  - `Pro.swift`: 購入・復元・権利の確認(StoreKit 2)。Pro の機能が使えるかは `Pro.isUnlocked`(購入済み、またはペイウォールでお試し中)だけで決める。Pro の機能は `Preferences` の `active…`(`activeSkin`・`activeColorPreset`・`activeSwapColors`・`activeBreakEnabled`)で読み、選んだ値そのものは残す。新しい Pro の機能もここを通す。
+  - Pro の機能: マスコット、最初の色(Water)以外の水の色・カスタム・上下の入れ替え、休憩タイマー(と休憩の色)。これから作る「終わったときの音を選ぶ」も Pro。タイマーとして使う機能(始める・止める・延ばす・通知・読み上げ)はすべて無料。
+  - `Paywall.swift`: ペイウォール。見本のアニメーションは作らず、開いている間だけ Pro をお試しで本物のメニューバーに効かせる。中身は設定画面と同じ部品(`ProSettings`)と「10秒のタイマーで試す」と購入・復元。お試しの休憩は 15 秒。買わずに閉じたら、Pro の選択を開く前に戻し、お試しのタイマーと続く休憩を止める。設定画面で Pro の機能を選ぶと(買っていなければ)ペイウォールが開く。
+  - `StoreKit/PullTimer.storekit`: Xcode で購入を試す設定(実行のスキームに付けてある)。購入を消してやり直すには、Xcode の Debug → StoreKit → Manage Transactions。
+- `App/Settings/`: 設定画面と、ユーザーが選ぶ値(`Preferences`、UserDefaults に保存)。Pro の機能の設定は `ProSettings`(設定画面とペイウォールで共有)。水の色の選択は `WaterColorPicker` を設定画面と調整パネルで共有する。
 - `App/StatusBar/MenuPanel.swift`: アイコンを押すと出るメニュー。標準のメニュー(NSMenu)の中の入力欄はキー入力を受け取れないため、名前をその場で変えられるよう、メニューと同じ見た目のパネルで作っている。
 - `App/StatusBar/Onboarding.swift`: 初めて起動したときにアイコンの下に出す案内(動きの見本と 2 行の説明)。見本はメニューバーと同じ絵(`StatusIcon`)で、アイコンから引っ張る → 離して戻る → カプセルが開いて数え始める → アイコンに戻る、をくり返す。タイマーを始めるかメニューを開くと、もう出さない。
 - `App/Skins/`: 動物スキン(試作、Pro にする予定)。画面での呼び名は「マスコット」(Mascot。設定の項目名)。コードの中では `Skin` のまま。どの動物でも同じ描き方・動きで、動物ごとに違うのは形と寸法だけ。

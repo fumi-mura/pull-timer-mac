@@ -9,6 +9,10 @@ struct WaterColorPicker: View {
     @Bindable var preferences: Preferences
     /// 色をコピーしたときに呼ぶ(調整パネルで「コピーしました」を出すため)
     var onCopy: (String) -> Void = { _ in }
+    /// Pro の色(最初の色のほか・カスタム・入れ替え)に変える前に呼ぶ。設定画面では、Pro でなければペイウォールを開く
+    var willChangeToPro: () -> Void = {}
+    /// 色の名前の横に「Pro」と出すか
+    var showsProMark = false
     @State private var hoveredIndex: Int?
 
     private var grid: [GridItem] {
@@ -27,12 +31,21 @@ struct WaterColorPicker: View {
                     swatch(index)
                 }
             }
-            Text(Water.name(preset: preferences.colorPreset))
-                .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                Text(Water.name(preset: preferences.colorPreset))
+                    .foregroundStyle(.secondary)
+                if showsProMark { ProMark() }
+            }
             if preferences.colorPreset == preferences.customIndex {
                 customEditor
             }
-            Toggle("Swap Top and Bottom Colors", isOn: $preferences.swapColors)
+            Toggle("Swap Top and Bottom Colors", isOn: Binding(
+                get: { preferences.swapColors },
+                set: {
+                    if $0 { willChangeToPro() }
+                    preferences.swapColors = $0
+                }
+            ))
         }
     }
 
@@ -43,6 +56,7 @@ struct WaterColorPicker: View {
         let selected = preferences.colorPreset == index
         let isCustom = index == preferences.customIndex
         return Button {
+            if index != 0 { willChangeToPro() }
             preferences.colorPreset = index
         } label: {
             Group {
@@ -135,6 +149,7 @@ struct WaterColorPicker: View {
         Binding(
             get: { Color(nsColor: NSColor(hex: preferences[keyPath: keyPath])) },
             set: {
+                willChangeToPro()
                 preferences[keyPath: keyPath] = Water.hexValue(NSColor($0))
                 // カスタムの色を変えたら、カスタムを選んだことにする
                 preferences.colorPreset = preferences.customIndex

@@ -1,0 +1,71 @@
+import SwiftUI
+
+/// Pro の機能の設定(水の色・マスコット・休憩)。設定画面とペイウォールで同じものを使う。
+/// ペイウォールを開いている間はお試しで本物のメニューバーに効くので、ここで選んだものがそのまま見える。
+struct ProSettings: View {
+    @Bindable var preferences: Preferences
+    /// Pro の機能に変える前に呼ぶ(設定画面では、Pro でなければペイウォールを開く)
+    var willChangeToPro: () -> Void = {}
+    /// 項目の横に「Pro」と出すか(買っていない人の設定画面)
+    var showsProMark = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            WaterColorPicker(preferences: preferences, willChangeToPro: willChangeToPro, showsProMark: showsProMark)
+
+            HStack(spacing: 8) {
+                Picker("Mascot", selection: Binding(
+                    get: { preferences.skin },
+                    set: {
+                        if $0 != .none { willChangeToPro() }
+                        preferences.skin = $0
+                    }
+                )) {
+                    ForEach(Skin.allCases) { skin in
+                        Text(skin.title).tag(skin)
+                    }
+                }
+                .fixedSize()
+                if showsProMark { ProMark() }
+            }
+
+            // 名前が長い言語でも切れないよう、休憩の長さは次の行に置く
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Toggle(isOn: Binding(
+                        get: { preferences.breakEnabled },
+                        set: {
+                            if $0 { willChangeToPro() }
+                            preferences.breakEnabled = $0
+                        }
+                    )) {
+                        Text("Start a Break When a Timer Ends")
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if showsProMark { ProMark() }
+                }
+                Picker("Break Length", selection: $preferences.breakMinutes) {
+                    ForEach(Preferences.breakChoices, id: \.self) { minutes in
+                        Text(verbatim: TimeFormat.spoken(minutes * 60)).tag(minutes)
+                    }
+                }
+                .fixedSize()
+                .padding(.leading, 20)
+                .disabled(!preferences.breakEnabled)
+                BreakColorPicker(preferences: preferences)
+                    .padding(.leading, 20)
+                    .disabled(!preferences.breakEnabled)
+                    .opacity(preferences.breakEnabled ? 1 : 0.4)
+            }
+        }
+    }
+}
+
+/// Pro の機能の印(買っていない人に、どれが Pro かを文字で示す。装飾のアイコンは使わない)
+struct ProMark: View {
+    var body: some View {
+        Text(verbatim: "Pro")
+            .font(.system(size: 11, weight: .semibold, design: .rounded))
+            .foregroundStyle(.secondary)
+    }
+}

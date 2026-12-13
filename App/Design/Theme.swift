@@ -80,9 +80,11 @@ enum Water {
         return colors(preset: index, customTop: prefs.customTop, customBottom: prefs.customBottom, swapped: prefs.swapColors)
     }
 
-    /// 今の水の色。明るい・暗いメニューバーのどちらでも同じ色を使う
+    /// 今の水の色。明るい・暗いメニューバーのどちらでも同じ色を使う。Pro でなければ最初の色(Water)
     static func colors(dark: Bool) -> Colors {
-        colors(preset: Preferences.shared.colorPreset)
+        let prefs = Preferences.shared
+        return colors(preset: prefs.activeColorPreset, customTop: prefs.customTop, customBottom: prefs.customBottom,
+                      swapped: prefs.activeSwapColors)
     }
 
     /// 休憩の水の色の標準(Peach)

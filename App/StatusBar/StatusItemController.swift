@@ -213,7 +213,8 @@ final class StatusItemController: NSObject {
             return image
         }
         let u = CGFloat(1 - pow(1 - t, 3))
-        return StatusIcon.revealed(image, width: grow.from + (image.size.width - grow.from) * u, style: style)
+        return StatusIcon.revealed(image, width: grow.from + (image.size.width - grow.from) * u, style: style,
+                                   keep: painter.revealKeep(style: style))
     }
 
     /// 今メニューバーに出すもの(スキンによらない)
@@ -411,6 +412,8 @@ final class StatusItemController: NSObject {
     private func showButton() {
         guard isIconHidden else { return }
         isIconHidden = false
+        // 動物が走ったまま戻ってきたら、かがまずにそのまま走り続ける
+        if let back = drag.model.animalReturn, back.landing != nil { painter.resume(phase: back.landingPhase) }
         if let from = growFrom {
             growFrom = nil
             if !reduceMotion { grow = (Date(), from) }
@@ -570,15 +573,18 @@ extension StatusItemController: MouseCatcherDelegate {
 
     /// 待機中の丸から始めるとき、引っ張った形が丸へ戻ったところで、丸からカプセルへ広げる。
     /// メニューバーの幅は、カプセルが膨らむのに合わせて広げる(それまでは丸の幅のまま)。
-    /// メニューバーの項目は右端が動かないので、カプセルは丸から左へ伸びる
-    private func prepareGrow() {
-        guard running == nil, isIconHidden, !drag.model.isInCancelZone, let button = statusItem.button else { return }
+    /// メニューバーの項目は右端が動かないので、カプセルは丸から左へ伸びる。
+    /// 動物が走ったまま入る所の、絵のずれ(`DragController.end` の landing)を返す。タイマーが始まらないなら nil
+    private func prepareGrow() -> CGFloat? {
+        guard !drag.model.isInCancelZone else { return nil }
+        guard running == nil, isIconHidden, let button = statusItem.button else { return 0 }
         let style = iconStyle
         let text = MenuBarTime.text(drag.model.seconds, style: preferences.secondsStyle)
         let next = StatusIcon.Running(text: text, level: 1, layers: 1)
         let current = button.image?.size.width ?? style.diameter
-        guard painter.size(for: next, style: style).width > current + 0.5 else { return }
+        guard painter.size(for: next, style: style).width > current + 0.5 else { return 0 }
         growFrom = current
+        return painter.revealKeep(style: style).map { min(0, current - $0) } ?? 0
     }
 
     /// ボタンが離されたのを監視で見つけたときに一度だけ呼ばれる。
@@ -591,8 +597,7 @@ extension StatusItemController: MouseCatcherDelegate {
         if isDragging {
             isDragging = false
             Log.drag.debug("end drag")
-            prepareGrow()
-            drag.end()
+            drag.end(landing: prepareGrow())
         } else {
             Log.drag.debug("click (moved less than 4pt)")
             if !clickClosedMenu { showMenu() }

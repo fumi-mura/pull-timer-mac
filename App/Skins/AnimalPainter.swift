@@ -19,6 +19,8 @@ final class AnimalPainter: SkinPainter {
 
     func didFinish(text: String?) { runner.finish(animal, text: text) }
     func pause() { runner.pause() }
+    func resume(phase: CGFloat) { runner.resume(phase: phase) }
+    func revealKeep(style: StatusIcon.Style) -> CGFloat? { StatusIcon.animalRevealKeep(animal, style: style) }
 
     func size(for running: StatusIcon.Running, style: StatusIcon.Style) -> NSSize {
         StatusIcon.animalSize(animal, for: running, style: style)

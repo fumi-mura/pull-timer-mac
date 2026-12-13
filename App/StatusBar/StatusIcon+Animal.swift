@@ -103,15 +103,11 @@ extension StatusIcon {
         // 動物は、しっぽを除いた体が場所に収まる大きさ(高さいっぱい)。頭を場所の右端に寄せ、
         // しっぽは後ろへはみ出してカプセルの端で切れてよい。座る形は背が高いので、その分だけ小さくする。
         // 大きさと位置は調整パネルで動物ごとに変える。小さくしても足もとはカプセルの底に付けたまま
-        let zone = min(animalZone(animal, style: style), inner.width)
-        let zoneEnd = inner.minX + zone
-        let bounds = animal.runBodyBounds
-        let poseBounds = animal.bounds(of: [pose])
-        let tune = animal.tuning
-        let k = min(zone / bounds.width, inner.height / bounds.height, inner.height * 0.96 / poseBounds.height) * tune.runSize
-        let parts = animal.parts(pose, floor: .flat(inner.height / 2 / k - 0.25))
-        let place = CGAffineTransform(translationX: zoneEnd - 0.4 - bounds.maxX * k + tune.runX, y: inner.midY + tune.runY)
-            .scaledBy(x: k, y: -k)
+        let placement = animalRunPlacement(animal, pose: pose, in: rect, style: style)
+        let zoneEnd = placement.zoneEnd
+        let k = placement.scale
+        let parts = animal.parts(pose, floor: placement.floor)
+        let place = CGAffineTransform(translationX: placement.origin.x, y: placement.origin.y).scaledBy(x: k, y: -k)
         // 水に重なる所だけ、道の色の細い縁取り(暗いメニューバーの白い動物を、明るい水の上でも見せる)
         if !water.isEmpty {
             ctx.saveGState()
@@ -138,6 +134,29 @@ extension StatusIcon {
             let textRect = CGRect(x: zoneEnd, y: rect.minY, width: max(0, rect.maxX - style.waterInset - zoneEnd), height: rect.height)
             drawLabel(running.text, in: textRect, fontSize: style.fontSize, colors: style.water, style: style, alpha: textAlpha)
         }
+    }
+
+    /// 走る動物の置き方(rect はカプセルの画像の範囲。y は上向き)。
+    /// 単位の座標の原点を origin に置き、scale 倍して上下を返す。床は floor。数字は zoneEnd から右に置く。
+    /// 動物は、しっぽを除いた体が場所に収まる大きさ(高さいっぱい)。頭を場所の右端に寄せる
+    static func animalRunPlacement(
+        _ animal: Animal, pose: Animal.Pose, in rect: CGRect, style: Style
+    ) -> (origin: CGPoint, scale: CGFloat, floor: Animal.Floor, zoneEnd: CGFloat) {
+        let inner = rect.insetBy(dx: style.waterInset, dy: style.waterInset)
+        let zone = min(animalZone(animal, style: style), max(inner.width, 0))
+        let zoneEnd = inner.minX + zone
+        let bounds = animal.runBodyBounds
+        let poseBounds = animal.bounds(of: [pose])
+        let tune = animal.tuning
+        let k = min(zone / bounds.width, inner.height / bounds.height, inner.height * 0.96 / poseBounds.height) * tune.runSize
+        return (CGPoint(x: zoneEnd - 0.4 - bounds.maxX * k + tune.runX, y: inner.midY + tune.runY), k,
+                .flat(inner.height / 2 / k - 0.25), zoneEnd)
+    }
+
+    /// 待機中の丸から開くとき、動物が見えているように残す幅(画像の左端から)。開く途中は、この幅までは
+    /// 動物を丸の所に置いたまま左へ広げ、そのあとは動物を左端に乗せて広げる(`revealed` の keep)
+    static func animalRevealKeep(_ animal: Animal, style: Style) -> CGFloat {
+        style.waterInset + animalZone(animal, style: style) + 1
     }
 
     /// 水に重なった動物の縁取りの、外にはみ出す太さ(pt)

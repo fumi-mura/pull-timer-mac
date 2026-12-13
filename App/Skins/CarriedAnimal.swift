@@ -48,7 +48,6 @@ struct CarriedAnimal: View {
                 if t < back.turn + back.run + back.hop {
                     let start = AnimalCarry.ringPoint(center: origin, radius: model.rootRadius, toward: back.end)
                     let control = AnimalCarry.control(start, back.end)
-                    let length = AnimalCarry.length(start, control, back.end)
                     // 道の上の k の所を走るときの置き方(足が道に乗るよう、体は道から背中の側へ上げる)
                     func running(at k: CGFloat) -> (center: CGPoint, angle: CGFloat, mirror: Bool, scale: CGFloat) {
                         let along = AnimalCarry.point(start, control, back.end, k)
@@ -62,7 +61,7 @@ struct CarriedAnimal: View {
                     func lerpPoint(_ a: CGPoint, _ b: CGPoint, _ e: CGFloat) -> CGPoint {
                         CGPoint(x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e)
                     }
-                    let endPhase = animal.crouchIndex + length / (animal.stride * running(at: 0.5).scale)
+                    let endPhase = back.endPhase
                     let k: CGFloat, center: CGPoint, angle: CGFloat, flip: CGFloat, scale: CGFloat
                     let pivot: CGPoint, pose: Animal.Pose
                     /// 縁と影の濃さ。丸に飛び込みながら消し、メニューバーの動物に溶け込ませる
@@ -94,6 +93,23 @@ struct CarriedAnimal: View {
                         pivot = .zero
                         pose = animal.runPose(phase: animal.crouchIndex + s * (endPhase - animal.crouchIndex))
                         tint = 1
+                    } else if let offset = back.landing {
+                        // タイマーが始まる: 走ったまま、メニューバーで走る所へ入る。右を向き、メニューバーの大きさと
+                        // 置き方に合わせながら、メニューバーの色に溶け込む。入ったらメニューバーの動物がそのまま走り続ける
+                        let hopTime = t - back.turn - back.run
+                        let e = Easing.smooth(min(1, hopTime / back.hop))
+                        let from = running(at: 0)
+                        pose = animal.runPose(phase: endPhase + hopTime * AnimalReturn.hopSpeed)
+                        let target = AnimalCarry.landing(animal, origin: origin, rootRadius: model.rootRadius,
+                                                         offset: offset, pose: pose)
+                        k = 0
+                        center = lerpPoint(from.center, target.center, e)
+                        angle = from.angle * (1 - e)
+                        flip = lerp(from.mirror ? -1 : 1, 1, e)
+                        scale = lerp(from.scale, target.scale, e)
+                        // 床に足を付ける分だけ、少しずつ下ろす
+                        pivot = CGPoint(x: 0, y: -target.drop * e)
+                        tint = 1 - e
                     } else {
                         // 丸の縁から中へ。小さくなりながら座る向き(右)に振り返り、メニューバーの色に溶け込む
                         let e = Easing.smooth(min(1, (t - back.turn - back.run) / back.hop))
@@ -173,6 +189,22 @@ enum AnimalCarry {
         let scale = base(animal, rootRadius: model.rootRadius) * grow(animal, distance)
         let tip = CGPoint(x: origin.x + cos(angle) * distance, y: origin.y + sin(angle) * distance)
         return (CGPoint(x: tip.x - 1.1 * scale * away, y: tip.y + 0.6 * scale * away), scale)
+    }
+
+    /// メニューバーで走る動物の、オーバーレイでの置き方(単位の原点の位置と大きさ)。
+    /// offset は画像の絵のずれ(`AnimalReturn.landing`)。drop は床に足を付けるために下ろす量(単位)
+    static func landing(
+        _ animal: Animal, origin: CGPoint, rootRadius: CGFloat, offset: CGFloat, pose: Animal.Pose
+    ) -> (center: CGPoint, scale: CGFloat, drop: CGFloat) {
+        let style = StatusIcon.Style(tuning: .shared, dark: false, water: Water.colors(dark: false))
+        let d = style.diameter
+        let place = StatusIcon.animalRunPlacement(animal, pose: pose, in: CGRect(x: 0, y: 0, width: 1000, height: d), style: style)
+        // 画像は丸と同じ所(左端が丸の左端)にあり、y は上向き
+        let left = origin.x - d / 2 + offset
+        let top = origin.y - d / 2
+        func box(_ parts: [CGPath]) -> CGRect { parts.reduce(CGRect.null) { $0.union($1.boundingBoxOfPath) } }
+        let drop = box(animal.parts(pose, floor: place.floor)).minY - box(animal.parts(pose, floor: .none)).minY
+        return (CGPoint(x: left + place.origin.x, y: top + d - place.origin.y), place.scale, drop)
     }
 
     /// 丸の縁の、p の方向の点
@@ -311,6 +343,14 @@ struct AnimalReturn {
     var turn: CGFloat
     var run: CGFloat
     var hop: CGFloat
+    /// 道の終わりまで走ったときの、走る形の番号
+    var endPhase: CGFloat
+    /// タイマーが始まるなら、メニューバーで走る所へ走ったまま入る(値は絵のずれ。`DragController.end`)。nil なら丸の中に座る
+    var landing: CGFloat?
+    /// メニューバーに入ったときの走る形の番号。メニューバーではここから走り続ける
+    var landingPhase: CGFloat
+    /// 丸に飛び込む間に、1 秒に進む走る形の数(メニューバーで走り出す速さ)
+    static let hopSpeed: CGFloat = 8
     /// 離したときにつまんでいた所、大きさ、傾き
     var scruff: CGPoint
     var scale: CGFloat

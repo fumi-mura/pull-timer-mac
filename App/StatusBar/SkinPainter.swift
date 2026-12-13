@@ -16,6 +16,10 @@ protocol SkinPainter: AnyObject {
     func didFinish(text: String?)
     /// 引っ張られて止まった。戻ったら動き始めからやり直す
     func pause()
+    /// 引っ張った形がそのまま走って戻ってきた(動物)。phase の所から、止まらずに走り続ける
+    func resume(phase: CGFloat)
+    /// 待機中の丸から開くときの `StatusIcon.revealed` の keep(nil なら真ん中から開く)
+    func revealKeep(style: StatusIcon.Style) -> CGFloat?
 }
 
 extension SkinPainter {
@@ -23,6 +27,8 @@ extension SkinPainter {
     var hidesWhileCarried: Bool { false }
     func didFinish(text: String?) {}
     func pause() {}
+    func resume(phase: CGFloat) {}
+    func revealKeep(style: StatusIcon.Style) -> CGFloat? { nil }
 }
 
 /// 描くたびに渡す、その時の様子

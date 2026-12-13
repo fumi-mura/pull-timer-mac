@@ -274,8 +274,10 @@ enum StatusIcon {
     }
 
     /// 器が広がっていく途中(待機中の丸 → カプセル)。画像の幅は width で、メニューバーの幅もこれに合わせて広がる。
-    /// でき上がりの画像を、その幅のカプセルの内側で(真ん中をそろえて)切り抜き、縁はその幅で描く
-    static func revealed(_ image: NSImage, width: CGFloat, style: Style) -> NSImage {
+    /// でき上がりの画像を、その幅のカプセルの内側で切り抜き、縁はその幅で描く。
+    /// - Parameter keep: nil なら真ん中をそろえる。値があれば左端をそろえる(ただし、でき上がりの画像の左から keep までは
+    ///   右端に寄せて見せたままにする。動物スキンで、走っている動物を開く途中も見せる)
+    static func revealed(_ image: NSImage, width: CGFloat, style: Style, keep: CGFloat? = nil) -> NSImage {
         let full = image.size
         let d = min(style.diameter, full.height)
         let w = min(max(width, d), full.width)
@@ -284,7 +286,8 @@ enum StatusIcon {
             NSGraphicsContext.saveGraphicsState()
             capsulePath(capsule.insetBy(dx: style.waterInset, dy: style.waterInset)).addClip()
             // でき上がりの絵の真ん中を、開いている途中のカプセルの真ん中に合わせる
-            image.draw(in: CGRect(x: (w - full.width) / 2, y: 0, width: full.width, height: full.height))
+            let x = keep.map { min(0, w - $0) } ?? (w - full.width) / 2
+            image.draw(in: CGRect(x: x, y: 0, width: full.width, height: full.height))
             NSGraphicsContext.restoreGraphicsState()
             stroke(capsulePath(capsule.insetBy(dx: style.rimWidth / 2, dy: style.rimWidth / 2)), style: style)
             return true

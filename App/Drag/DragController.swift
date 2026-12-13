@@ -187,7 +187,10 @@ final class DragController {
         playHaptics(seconds: seconds)
     }
 
-    func end() {
+    /// - Parameter landing: タイマーが始まるとき、動物が走ったまま入るメニューバーの画像の、絵をずらす量
+    ///   (`StatusIcon.revealed` の keep で左へずれる分。動いているカプセルに入るなら 0)。
+    ///   nil ならタイマーは始まらず、動物は丸の中に座る
+    func end(landing: CGFloat? = nil) {
         // 動物は道を駆け上がって戻る。遠いほど少し長く走る
         if let animal = model.animal, model.distance > 30 {
             let hang = AnimalCarry.hang(animal, model: model, distance: model.distance, angle: model.angle)
@@ -200,12 +203,22 @@ final class DragController {
             let end = animal.holdFeet.applying(hangAt)
             // 道を駆け上がる向きが、今向いている向きと同じなら振り返らないので、向きを変える時間は短い
             let start = AnimalCarry.ringPoint(center: model.origin, radius: model.rootRadius, toward: end)
-            let tangent = AnimalCarry.tangent(start, AnimalCarry.control(start, end), end, 1)
+            let control = AnimalCarry.control(start, end)
+            let tangent = AnimalCarry.tangent(start, control, end, 1)
             let runsLeft = AnimalCarry.orientation(heading: atan2(-tangent.y, -tangent.x)).mirror
+            // 足は進んだ道のりに合わせて動かす。道の真ん中の大きさで、道の終わりまでに進む形の数を決める
+            let middle = AnimalCarry.point(start, control, end, 0.5)
+            let middleScale = AnimalCarry.base(animal, rootRadius: model.rootRadius)
+                * AnimalCarry.grow(animal, hypot(middle.x - model.origin.x, middle.y - model.origin.y))
+            let endPhase = animal.crouchIndex + AnimalCarry.length(start, control, end) / (animal.stride * middleScale)
+            let hop: CGFloat = 0.3
             model.animalReturn = AnimalReturn(
                 turn: runsLeft == (facing < 0) ? 0.22 : 0.32,
                 run: min(max(0.7 + model.distance / 300, 0.8), 1.5),
-                hop: 0.3,
+                hop: hop,
+                endPhase: endPhase,
+                landing: landing,
+                landingPhase: endPhase + hop * AnimalReturn.hopSpeed,
                 scruff: hang.scruff,
                 scale: hang.scale,
                 sway: sway,
@@ -230,9 +243,11 @@ final class DragController {
 
     /// 根元に戻って弾みが収まるまでの時間。
     /// 離してから、本物のアイコンに入れ替えてタイマーが始まるまで。
-    /// 根元に戻ってから(水は弾んで、動物は丸に飛び込んで)始まるまでは、スキンによらず同じ時間
+    /// 水は根元に戻って弾んでから `settleDelay` だけ待つ。
+    /// 動物が走ったままメニューバーに入るときは、待たずにそのまま入れ替える
     private func settleTime(from distance: CGFloat) -> TimeInterval {
-        TimeInterval(model.impactTime + Tuning.shared.settleDelay)
+        if model.animalReturn?.landing != nil { return TimeInterval(model.impactTime) }
+        return TimeInterval(model.impactTime + Tuning.shared.settleDelay)
     }
 
     /// 一定の距離ごとに軽く、1 分・10 分・1 時間の節目では少し強く振動させる。

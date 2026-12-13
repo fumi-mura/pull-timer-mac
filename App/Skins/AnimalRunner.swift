@@ -32,6 +32,14 @@ final class AnimalRunner {
     /// 走っていないもの(座った形や、引っ張られている動物)を描いた。次に走るときは、かがむ所から始める
     func pause() { running = false }
 
+    /// 引っ張った動物が道を駆け上がって、走ったままメニューバーに戻ってきた: かがまずに phase から走り続ける
+    func resume(phase: CGFloat, at now: Date = Date()) {
+        running = true
+        self.phase = phase
+        tick = nil
+        start = now.addingTimeInterval(-(Self.crouch + Self.ramp))
+    }
+
     /// 終わったとき: 止まった形と出ていた文字を覚える
     func finish(_ animal: Animal, text: String?) {
         stop = (animal.runPose(phase: phase), text)

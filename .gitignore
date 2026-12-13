@@ -5,3 +5,6 @@ xcuserdata/
 .DS_Store
 App/Info.plist
 App/PullTimerMac.entitlements
+
+# 参考にしたほかのアプリの録画など(公開リポジトリには入れない)
+Design/refs/

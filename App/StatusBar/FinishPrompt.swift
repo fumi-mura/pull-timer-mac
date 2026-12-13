@@ -75,10 +75,7 @@ final class FinishPromptController {
             if !appeared {
                 appeared = true
                 panel.orderFrontRegardless()
-                NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
-                    .announcement: announcement,
-                    .priority: NSAccessibilityPriorityLevel.high.rawValue,
-                ])
+                VoiceOver.announce(announcement)
             }
             if self.breakPending {
                 let left = max(0, Self.breakCountdown - Int(elapsed))

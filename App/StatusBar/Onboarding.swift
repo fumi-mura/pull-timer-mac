@@ -9,7 +9,7 @@ final class OnboardingController {
     private static let doneKey = "onboardingDone"
 
     private var panel: KeyPanel?
-    private var monitors: [Any] = []
+    private let monitors = EventMonitors()
 
     static var isDone: Bool { UserDefaults.standard.bool(forKey: doneKey) }
 
@@ -30,16 +30,9 @@ final class OnboardingController {
         }
         MenuChrome.fit(panel, rootView: view, width: OnboardingView.width, anchorTop: anchorTop, screen: screen)
         panel.orderFrontRegardless()
-        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
-            .announcement: String(localized: "Drag down from the icon to start a timer."),
-            .priority: NSAccessibilityPriorityLevel.high.rawValue,
-        ])
+        VoiceOver.announce(String(localized: "Drag down from the icon to start a timer."))
         // ほかの所を押したら閉じる(済んだことにはしない)
-        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] _ in
-            self?.close()
-        }) {
-            monitors.append(monitor)
-        }
+        monitors.onClickElsewhere { [weak self] in self?.close() }
     }
 
     /// 使い方が伝わった(タイマーを始めた・メニューを開いた)。閉じて、もう出さない
@@ -56,8 +49,7 @@ final class OnboardingController {
     }
 
     func close() {
-        monitors.forEach(NSEvent.removeMonitor)
-        monitors = []
+        monitors.removeAll()
         panel?.orderOut(nil)
         panel = nil
     }

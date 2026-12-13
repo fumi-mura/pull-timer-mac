@@ -169,7 +169,7 @@ final class TimerStore {
         startTicking()
         updateSleepPrevention()
         tick()
-        announce(String(localized: "\(timer.name) started, \(TimeFormat.spoken(seconds))"))
+        VoiceOver.announce(String(localized: "\(timer.name) started, \(TimeFormat.spoken(seconds))"))
     }
 
     func cancel(_ id: UUID) {
@@ -179,7 +179,7 @@ final class TimerStore {
         NotificationScheduler.shared.cancel(id)
         updateSleepPrevention()
         tick()
-        announce(String(localized: "\(timer.name) canceled"))
+        VoiceOver.announce(String(localized: "\(timer.name) canceled"))
     }
 
     /// 「タイマー1」「タイマー2」… 空いている一番小さい番号を使う。
@@ -235,18 +235,6 @@ final class TimerStore {
         startTicking()
         updateSleepPrevention()
         self.now = now
-    }
-
-    /// VoiceOver に知らせる
-    private func announce(_ text: String) {
-        NSAccessibility.post(
-            element: NSApp as Any,
-            notification: .announcementRequested,
-            userInfo: [
-                .announcement: text,
-                .priority: NSAccessibilityPriorityLevel.high.rawValue,
-            ]
-        )
     }
 
     private func startTicking() {

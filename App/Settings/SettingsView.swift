@@ -137,14 +137,7 @@ final class SettingsWindowController {
             openTuningPanel: openTuningPanel,
             showOnboarding: showOnboarding
         )
-        let window = window ?? {
-            let w = NSWindow(contentViewController: NSHostingController(rootView: view))
-            w.title = String(localized: "Settings")
-            w.styleMask = [.titled, .closable]
-            w.isReleasedWhenClosed = false
-            w.center()
-            return w
-        }()
+        let window = window ?? NSWindow.utility(title: String(localized: "Settings"), rootView: view)
         (window.contentViewController as? NSHostingController<SettingsView>)?.rootView = view
         self.window = window
         NSApp.activate()

@@ -578,13 +578,7 @@ final class StatusItemController: NSObject {
             let panel = TuningPanelView(tuning: .shared, preferences: .shared) { [weak self] seconds in
                 self?.store.start(seconds: seconds)
             }
-            let w = NSWindow(contentViewController: NSHostingController(rootView: panel))
-            w.title = "Tuning"
-            w.styleMask = [.titled, .closable]
-            w.level = .floating
-            w.isReleasedWhenClosed = false
-            w.center()
-            return w
+            return NSWindow.utility(title: "Tuning", rootView: panel, floating: true)
         }()
         tuningWindow = window
         NSApp.activate()

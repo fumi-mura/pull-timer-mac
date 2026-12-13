@@ -20,7 +20,7 @@ final class MenuPanelController {
 
     private var panel: KeyPanel?
     private var hosting: NSHostingView<MenuPanelView>?
-    private var monitors: [Any] = []
+    private let monitors = EventMonitors()
     /// パネルの上端の中央(画面座標)。大きさが変わっても、ここを基準に置き直す
     private var anchorTop = NSPoint.zero
     private var screen: NSScreen?
@@ -61,8 +61,7 @@ final class MenuPanelController {
     }
 
     func close() {
-        monitors.forEach(NSEvent.removeMonitor)
-        monitors = []
+        monitors.removeAll()
         if panel != nil { closedAt = Date() }
         panel?.orderOut(nil)
         panel = nil
@@ -71,13 +70,9 @@ final class MenuPanelController {
 
     private func installMonitors() {
         // ほかのアプリを押したら閉じる
-        if let global = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] _ in
-            self?.close()
-        }) {
-            monitors.append(global)
-        }
+        monitors.onClickElsewhere { [weak self] in self?.close() }
         // このアプリのほかのウインドウを押したとき、Esc を押したとき(名前の入力中でなければ)閉じる
-        if let local = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown], handler: { [weak self] event in
+        monitors.onLocal([.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] event in
             guard let self, let panel = self.panel else { return event }
             switch event.type {
             case .keyDown:
@@ -90,8 +85,6 @@ final class MenuPanelController {
                 if event.window !== panel { self.close() }
             }
             return event
-        }) {
-            monitors.append(local)
         }
     }
 }

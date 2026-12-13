@@ -204,8 +204,7 @@ final class DragController {
             // 道を駆け上がる向きが、今向いている向きと同じなら振り返らないので、向きを変える時間は短い
             let start = AnimalCarry.ringPoint(center: model.origin, radius: model.rootRadius, toward: end)
             let control = AnimalCarry.control(start, end)
-            let tangent = AnimalCarry.tangent(start, control, end, 1)
-            let runsLeft = AnimalCarry.orientation(heading: atan2(-tangent.y, -tangent.x)).mirror
+            let runsLeft = AnimalCarry.runsLeft(from: end, to: start, facing: facing)
             // 足は進んだ道のりに合わせて動かす。道の真ん中の大きさで、道の終わりまでに進む形の数を決める
             let middle = AnimalCarry.point(start, control, end, 0.5)
             let middleScale = AnimalCarry.base(animal, rootRadius: model.rootRadius)
@@ -216,6 +215,7 @@ final class DragController {
                 turn: runsLeft == (facing < 0) ? 0.22 : 0.32,
                 run: min(max(0.7 + model.distance / 300, 0.8), 1.5),
                 hop: hop,
+                runsLeft: runsLeft,
                 endPhase: endPhase,
                 landing: landing,
                 landingPhase: endPhase + hop * AnimalReturn.hopSpeed,

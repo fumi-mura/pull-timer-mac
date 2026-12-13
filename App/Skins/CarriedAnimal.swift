@@ -53,9 +53,9 @@ struct CarriedAnimal: View {
                         let along = AnimalCarry.point(start, control, back.end, k)
                         let scale = base * AnimalCarry.grow(animal, hypot(along.x - origin.x, along.y - origin.y))
                         let tangent = AnimalCarry.tangent(start, control, back.end, max(k, 0.02))
-                        let o = AnimalCarry.orientation(heading: atan2(-tangent.y, -tangent.x))
+                        let angle = AnimalCarry.orientation(heading: atan2(-tangent.y, -tangent.x), mirror: back.runsLeft)
                         let lift = animal.runFeet * scale
-                        return (CGPoint(x: along.x + sin(o.angle) * lift, y: along.y - cos(o.angle) * lift), o.angle, o.mirror, scale)
+                        return (CGPoint(x: along.x + sin(angle) * lift, y: along.y - cos(angle) * lift), angle, back.runsLeft, scale)
                     }
                     func lerp(_ a: CGFloat, _ b: CGFloat, _ e: CGFloat) -> CGFloat { a + (b - a) * e }
                     func lerpPoint(_ a: CGPoint, _ b: CGPoint, _ e: CGFloat) -> CGPoint {
@@ -279,12 +279,25 @@ enum AnimalCarry {
     /// 進む向き(ラジアン)へ走る形(右向き)を向ける回転と、左右を返すか。
     /// 真上や真下は走っているように見えないので、傾きは 65° まで
     static func orientation(heading: CGFloat) -> (angle: CGFloat, mirror: Bool) {
+        let mirror = cos(heading) < 0
+        return (orientation(heading: heading, mirror: mirror), mirror)
+    }
+
+    /// 左右を決めたまま、進む向きへ向ける回転。道が真上・真下をまたいでも左右は返さず、傾きは 65° で止める
+    static func orientation(heading: CGFloat, mirror: Bool) -> CGFloat {
         let limit: CGFloat = 1.13
-        if cos(heading) >= 0 {
-            return (min(max(heading, -limit), limit), false)
-        }
-        let reflected = atan2(sin(heading), -cos(heading))
-        return (-min(max(reflected, -limit), limit), true)
+        let angle = mirror ? atan2(sin(heading), -cos(heading)) : atan2(sin(heading), cos(heading))
+        let clamped = min(max(angle, -limit), limit)
+        return mirror ? -clamped : clamped
+    }
+
+    /// 道を駆け上がるとき左を向くか。走り出す前に一度だけ決め、戻る間は変えない(曲がった道が途中で真上をまたいでも
+    /// 左右に返らないように)。道がほぼ真上へ向かうときは、今向いている向きのまま走る
+    static func runsLeft(from end: CGPoint, to start: CGPoint, facing: CGFloat) -> Bool {
+        let dx = start.x - end.x
+        let length = hypot(dx, start.y - end.y)
+        guard abs(dx) > length * 0.25 else { return facing < 0 }
+        return dx < 0
     }
 
     /// つまんだ動物。メニューバーと同じ色(白か黒)に、道と同じ色の細い縁と、狭くくっきりした影を付けて、
@@ -343,6 +356,8 @@ struct AnimalReturn {
     var turn: CGFloat
     var run: CGFloat
     var hop: CGFloat
+    /// 道を駆け上がるとき左を向くか(戻る間は変えない)
+    var runsLeft: Bool
     /// 道の終わりまで走ったときの、走る形の番号
     var endPhase: CGFloat
     /// タイマーが始まるなら、メニューバーで走る所へ走ったまま入る(値は絵のずれ。`DragController.end`)。nil なら丸の中に座る

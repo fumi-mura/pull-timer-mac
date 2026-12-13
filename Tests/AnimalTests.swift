@@ -146,3 +146,21 @@ final class AnimalCarryTests: XCTestCase {
         XCTAssertEqual(AnimalCarry.facing(model, at: now.addingTimeInterval(0.3)), -1, accuracy: 0.0001)
     }
 }
+
+final class AnimalReturnTests: XCTestCase {
+    /// ほぼ真上へ戻るときは、今の向きのまま。はっきり左右へ戻るときだけ、その向きを向く
+    func testRunDirectionIsDecidedOnce() {
+        let ring = CGPoint(x: 100, y: 10)
+        XCTAssertFalse(AnimalCarry.runsLeft(from: CGPoint(x: 103, y: 200), to: ring, facing: 1))
+        XCTAssertTrue(AnimalCarry.runsLeft(from: CGPoint(x: 97, y: 200), to: ring, facing: -1))
+        XCTAssertTrue(AnimalCarry.runsLeft(from: CGPoint(x: 200, y: 150), to: ring, facing: 1))
+        XCTAssertFalse(AnimalCarry.runsLeft(from: CGPoint(x: 0, y: 150), to: ring, facing: -1))
+    }
+
+    /// 左右を決めたまま進む向きが真上をまたいでも、傾きはつながっている(跳ばない)
+    func testAngleIsContinuousAcrossVertical() {
+        let a = AnimalCarry.orientation(heading: -.pi / 2 + 0.05, mirror: false)
+        let b = AnimalCarry.orientation(heading: -.pi / 2 - 0.05, mirror: false)
+        XCTAssertEqual(a, b, accuracy: 0.0001)
+    }
+}

@@ -178,7 +178,7 @@ final class DragController {
         model.swingAngle = model.swing(at: now) * 0.7 + target * 0.3
         model.lastMove = now
         model.cursor = cursor
-        let seconds = TimeMapping.seconds(progress: Double(model.progress), exponent: Tuning.shared.exponent)
+        let seconds = TimeMapping.seconds(progress: Double(model.progress), exponent: Double(Tuning.shared.exponent))
         if seconds != model.seconds { model.seconds = seconds }
         playHaptics(seconds: seconds)
     }

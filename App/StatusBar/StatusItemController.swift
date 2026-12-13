@@ -484,23 +484,14 @@ final class StatusItemController: NSObject {
     /// 調整パネルで大きさや表示の仕方を変えたら、すぐに描き直す。
     private func observeTuning() {
         withObservationTracking {
-            _ = tuning.iconDiameter
-            _ = tuning.menuBarFontSize
+            tuning.readAll()
             _ = preferences.secondsUnderHour
-            _ = tuning.waterMotion
-            _ = tuning.whiteRim
-            _ = tuning.rimWidth
-            _ = tuning.rimGap
             _ = preferences.colorPreset
             _ = preferences.breakColorPreset
             _ = preferences.skin
             _ = preferences.swapColors
             _ = preferences.customTop
             _ = preferences.customBottom
-            _ = tuning.surfaceShine
-            _ = tuning.textShadow
-            _ = tuning.textShadowBlur
-            _ = tuning.skins
             _ = preferences.userPresets
             _ = preferences.keepDisplayOn
         } onChange: { [owner = WeakRef(self)] in

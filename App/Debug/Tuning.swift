@@ -3,6 +3,8 @@ import SwiftUI
 
 /// 手触りの調整値。設定画面のデベロッパー項目から開く調整パネルで変える。
 /// ここの初期値が製品の値になる。ユーザーが選ぶ値(色・秒の出し方)は Preferences にある。
+/// 値を足すときは、ここに値を足して `fields` に 1 行足す(パネルの行・「値をすべてコピー」・
+/// メニューバーの描き直しは `fields` から作る)。
 /// 調整パネルは開発用なので、文字は訳さない(verbatim)。
 @Observable
 final class Tuning {
@@ -45,7 +47,7 @@ final class Tuning {
     /// 終わったとき、メニューバーで弾ける大きさ(1 が標準)
     var pop: CGFloat = 0.3
     /// 距離→時間カーブの指数。大きいほど近くが細かい
-    var exponent: Double = 3
+    var exponent: CGFloat = 3
     /// 真下に引っ張ったとき、画面下端から何 pt 手前で 12 時間にするか
     var bottomMargin: CGFloat = 40
     /// 何 pt 引っ張るごとに振動させるか
@@ -57,35 +59,306 @@ final class Tuning {
 
     func skin(_ skin: Skin) -> SkinTuning { skins[skin] ?? SkinTuning() }
 
+    /// 調整パネルの 1 項目。並びはパネルの並び
+    struct Field: Identifiable {
+        enum Value {
+            /// スライダー: 値、範囲、表示の書式
+            case number(ReferenceWritableKeyPath<Tuning, CGFloat>, ClosedRange<CGFloat>, String)
+            case toggle(ReferenceWritableKeyPath<Tuning, Bool>)
+        }
+
+        var title: String
+        /// 「値をすべてコピー」での名前
+        var key: String
+        var value: Value
+        var id: String { key }
+
+        /// 値を文字で(「値をすべてコピー」に使う)
+        func text(of tuning: Tuning) -> String {
+            switch value {
+            case .number(let path, _, let format): return String(format: format, Double(tuning[keyPath: path]))
+            case .toggle(let path): return "\(tuning[keyPath: path])"
+            }
+        }
+
+        static func number(
+            _ title: String, _ key: String, _ path: ReferenceWritableKeyPath<Tuning, CGFloat>,
+            _ range: ClosedRange<CGFloat>, _ format: String
+        ) -> Field {
+            Field(title: title, key: key, value: .number(path, range, format))
+        }
+
+        static func toggle(_ title: String, _ key: String, _ path: ReferenceWritableKeyPath<Tuning, Bool>) -> Field {
+            Field(title: title, key: key, value: .toggle(path))
+        }
+    }
+
+    static let fields: [Field] = [
+        .number("丸の大きさ", "iconDiameter", \.iconDiameter, 10...20, "%.1f"),
+        .number("数字の大きさ", "menuBarFontSize", \.menuBarFontSize, 8...14, "%.1f"),
+        .number("先の丸の大きさ", "tipRatio", \.tipRatio, 0.4...2, "%.2f"),
+        .number("首の太さ", "neckWidth", \.neckWidth, 1...10, "%.1f"),
+        .number("くびれのなだらかさ", "fillet", \.fillet, 2...40, "%.1f"),
+        .number("水面のきらめき", "surfaceShine", \.surfaceShine, 0...1, "%.2f"),
+        .number("数字の影の濃さ", "textShadow", \.textShadow, 0...2, "%.2f"),
+        .number("数字の影の太さ", "textShadowBlur", \.textShadowBlur, 0...3, "%.2f"),
+        .number("縁の太さ", "rimWidth", \.rimWidth, 0...2.5, "%.2f"),
+        .number("縁と水のすき間", "rimGap", \.rimGap, 0...2.5, "%.2f"),
+        .toggle("明るいメニューバーでも縁を白にする", "whiteRim", \.whiteRim),
+        .toggle("水面を揺らす", "waterMotion", \.waterMotion),
+        .number("揺れの大きさ", "waveStrength", \.waveStrength, 0.3...2.5, "%.2f"),
+        .number("戻るバネの硬さ", "stiffness", \.stiffness, 40...800, "%.0f"),
+        .number("揺れの収まり", "dampingRatio", \.dampingRatio, 0.1...1.2, "%.2f"),
+        .number("離したあとの弾み", "bounce", \.bounce, 0...2.5, "%.2f"),
+        .number("弾ける大きさ", "pop", \.pop, 0.1...2, "%.2f"),
+        .number("カーブの指数", "exponent", \.exponent, 1...5, "%.2f"),
+        .number("下端からの余白", "bottomMargin", \.bottomMargin, 0...200, "%.0f"),
+        .number("振動の間隔", "hapticSpacing", \.hapticSpacing, 4...80, "%.0f"),
+    ]
+
+    /// すべての値を読む。withObservationTracking の中で呼ぶと、どれかが変わったときに知らせを受けられる
+    func readAll() {
+        for field in Self.fields { _ = field.text(of: self) }
+        _ = skins
+    }
+
     var summary: String {
         let prefs = Preferences.shared
-        return """
-        iconDiameter: \(String(format: "%.1f", iconDiameter))
-        menuBarFontSize: \(String(format: "%.1f", menuBarFontSize))
+        let preferences = """
         secondsUnderHour: \(prefs.secondsUnderHour)
-        tipRatio: \(String(format: "%.2f", tipRatio))
-        neckWidth: \(String(format: "%.1f", neckWidth))
-        fillet: \(String(format: "%.1f", fillet))
         colorPreset: \(prefs.colorPreset) (\(Water.name(preset: prefs.colorPreset)) \(Water.describe(Water.colors(preset: prefs.colorPreset))))
         swapColors: \(prefs.swapColors)
         customTop: \(Water.hex(prefs.customTop))
         customBottom: \(Water.hex(prefs.customBottom))
-        surfaceShine: \(String(format: "%.2f", surfaceShine))
-        textShadow: \(String(format: "%.2f", textShadow))
-        textShadowBlur: \(String(format: "%.2f", textShadowBlur))
-        waveStrength: \(String(format: "%.2f", waveStrength))
-        whiteRim: \(whiteRim)
-        rimWidth: \(String(format: "%.2f", rimWidth))
-        rimGap: \(String(format: "%.2f", rimGap))
-        waterMotion: \(waterMotion)
-        stiffness: \(Int(stiffness))
-        dampingRatio: \(String(format: "%.2f", dampingRatio))
-        bounce: \(String(format: "%.2f", bounce))
-        pop: \(String(format: "%.2f", pop))
-        exponent: \(String(format: "%.2f", exponent))
-        bottomMargin: \(Int(bottomMargin))
-        hapticSpacing: \(Int(hapticSpacing))
-        """ + Skin.animals.map { "\n" + skin($0).summary(for: $0) }.joined()
+        """
+        let values = Self.fields.map { "\($0.key): \($0.text(of: self))" }
+        let skinValues = Skin.animals.map { skin($0).summary(for: $0) }
+        return ([preferences] + values + skinValues).joined(separator: "\n")
+    }
+}
+
+/// 動物スキンの大きさと位置(調整パネルでスキンごとに変える)
+struct SkinTuning: Equatable {
+    /// メニューバーのカプセルの左端の、動物の場所の幅(丸の直径に対する比)
+    var zone: CGFloat = 1.22
+    /// 走っている動物の大きさ(動物の場所に収まる大きさを 1 として)
+    var runSize: CGFloat = 1
+    /// 走っている動物の位置のずれ(pt。右と上が正)
+    var runX: CGFloat = 0
+    var runY: CGFloat = 0
+    /// 待機中、丸の中に座る大きさ(足もとを丸の底に付けたまま変える)
+    var sitSize: CGFloat = 1
+    /// つまんで運ぶときの大きさ(丸から離れたときの大きさに掛ける)
+    var carrySize: CGFloat = 1
+
+    /// 調整パネルの 1 項目。key は「値をすべてコピー」の名前
+    struct Field: Identifiable {
+        var title: String
+        var key: String
+        var path: WritableKeyPath<SkinTuning, CGFloat>
+        var range: ClosedRange<CGFloat>
+        var format: String
+        var id: String { key }
+    }
+
+    static var fields: [Field] {
+        [
+            Field(title: "動物の場所の幅", key: "zone", path: \.zone, range: 0.8...2, format: "%.2f"),
+            Field(title: "走る大きさ", key: "runSize", path: \.runSize, range: 0.5...1.5, format: "%.2f"),
+            Field(title: "走る位置(横)", key: "runX", path: \.runX, range: -4...4, format: "%.1f"),
+            Field(title: "走る位置(縦)", key: "runY", path: \.runY, range: -4...4, format: "%.1f"),
+            Field(title: "座る大きさ", key: "sitSize", path: \.sitSize, range: 0.5...1.3, format: "%.2f"),
+            Field(title: "つまんだときの大きさ", key: "carrySize", path: \.carrySize, range: 0.5...1.6, format: "%.2f"),
+        ]
+    }
+
+    func summary(for skin: Skin) -> String {
+        Self.fields.map { "\(skin.rawValue).\($0.key): " + String(format: $0.format, Double(self[keyPath: $0.path])) }
+            .joined(separator: "\n")
+    }
+}
+
+struct TuningPanelView: View {
+    @Bindable var tuning: Tuning
+    @Bindable var preferences: Preferences
+    /// 複数のタイマーを試すため、決まった長さのタイマーを足す
+    var addTimer: (Int) -> Void
+    /// 直前にコピーした項目。少しの間「コピーしました」と出す
+    @State private var copiedKey: String?
+    /// 大きさを調整するスキン(はじめは選んでいるスキン)
+    @State private var skin: Skin = Skin.animals.contains(Preferences.shared.skin) ? Preferences.shared.skin : .cat
+
+    init(tuning: Tuning, preferences: Preferences, addTimer: @escaping (Int) -> Void = { _ in }) {
+        _tuning = Bindable(tuning)
+        _preferences = Bindable(preferences)
+        self.addTimer = addTimer
+    }
+
+    var body: some View {
+        // 項目が多いので、画面に収まらないときはスクロールする。
+        // ScrollView は自分の高さを持たないので、画面の高さに合わせて決める(決めないとウインドウの高さが 0 になる)
+        ScrollView {
+            content
+        }
+        .frame(width: 380, height: Self.panelHeight)
+    }
+
+    private static let timerButtons: [(seconds: Int, title: String)] = [
+        (60, "1分"), (300, "5分"), (1500, "25分"), (7200, "2時間"),
+    ]
+
+    private static var panelHeight: CGFloat {
+        let available = (NSScreen.main?.visibleFrame.height ?? 800) - 80
+        return max(320, min(780, available))
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(Tuning.fields) { field in
+                fieldRow(field)
+                extras(after: field.key)
+            }
+            Button {
+                copy(tuning.summary, key: "all")
+            } label: {
+                Text(verbatim: copiedKey == "all" ? "コピーしました" : "値をすべてコピー")
+            }
+        }
+        .font(.system(size: 13, design: .rounded))
+        .padding(20)
+    }
+
+    /// 調整値のあいだに挟む、ユーザーが選ぶ値(Preferences)や試すためのボタン
+    @ViewBuilder private func extras(after key: String) -> some View {
+        switch key {
+        case "menuBarFontSize":
+            toggle("1時間未満で秒を出す", isOn: $preferences.secondsUnderHour, key: "secondsUnderHour")
+        case "fillet":
+            HStack {
+                Text(verbatim: "タイマーを足す")
+                Spacer()
+                ForEach(Self.timerButtons, id: \.seconds) { item in
+                    Button { addTimer(item.seconds) } label: { Text(verbatim: item.title) }
+                }
+            }
+            WaterColorPicker(preferences: preferences) { _ in flash("colors") }
+            HStack(alignment: .firstTextBaseline) {
+                Text(verbatim: "今の色")
+                Spacer()
+                copyableValue(Water.describe(Water.colors(preset: preferences.colorPreset)), key: "colors")
+                standardLabel(Water.describe(Water.colors(preset: 0, customTop: 0, customBottom: 0)), key: "colors")
+            }
+            HStack(alignment: .firstTextBaseline) {
+                Text(verbatim: "カスタム")
+                Spacer()
+                copyableValue(Water.hex(preferences.customTop), key: "customTop")
+                copyableValue(Water.hex(preferences.customBottom), key: "customBottom")
+            }
+        case "hapticSpacing":
+            skinRows
+        default:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder private func fieldRow(_ field: Tuning.Field) -> some View {
+        switch field.value {
+        case .number(let path, let range, let format):
+            row(
+                field.title,
+                key: field.key,
+                value: Binding(get: { tuning[keyPath: path] }, set: { tuning[keyPath: path] = $0 }),
+                standard: Tuning.defaults[keyPath: path],
+                range: range,
+                format: format
+            )
+        case .toggle(let path):
+            toggle(field.title, isOn: Binding(get: { tuning[keyPath: path] }, set: { tuning[keyPath: path] = $0 }), key: field.key)
+        }
+    }
+
+    /// スキンごとの大きさと位置。スキンを足したら、ここにそのスキンの初期値を足す
+    var skins: [Skin: SkinTuning] = [
+        .cat: SkinTuning(zone: 1.2, runSize: 0.8, runX: -1, runY: -1, carrySize: 1.5),
+    ]
+
+    func skin(_ skin: Skin) -> SkinTuning { skins[skin] ?? SkinTuning() }
+
+    /// 調整パネルの 1 項目。並びはパネルの並び
+    struct Field: Identifiable {
+        enum Value {
+            /// スライダー: 値、範囲、表示の書式
+            case number(ReferenceWritableKeyPath<Tuning, CGFloat>, ClosedRange<CGFloat>, String)
+            case toggle(ReferenceWritableKeyPath<Tuning, Bool>)
+        }
+
+        var title: String
+        /// 「値をすべてコピー」での名前
+        var key: String
+        var value: Value
+        var id: String { key }
+
+        /// 値を文字で(「値をすべてコピー」に使う)
+        func text(of tuning: Tuning) -> String {
+            switch value {
+            case .number(let path, _, let format): return String(format: format, Double(tuning[keyPath: path]))
+            case .toggle(let path): return "\(tuning[keyPath: path])"
+            }
+        }
+
+        static func number(
+            _ title: String, _ key: String, _ path: ReferenceWritableKeyPath<Tuning, CGFloat>,
+            _ range: ClosedRange<CGFloat>, _ format: String
+        ) -> Field {
+            Field(title: title, key: key, value: .number(path, range, format))
+        }
+
+        static func toggle(_ title: String, _ key: String, _ path: ReferenceWritableKeyPath<Tuning, Bool>) -> Field {
+            Field(title: title, key: key, value: .toggle(path))
+        }
+    }
+
+    static let fields: [Field] = [
+        .number("丸の大きさ", "iconDiameter", \.iconDiameter, 10...20, "%.1f"),
+        .number("数字の大きさ", "menuBarFontSize", \.menuBarFontSize, 8...14, "%.1f"),
+        .number("先の丸の大きさ", "tipRatio", \.tipRatio, 0.4...2, "%.2f"),
+        .number("首の太さ", "neckWidth", \.neckWidth, 1...10, "%.1f"),
+        .number("くびれのなだらかさ", "fillet", \.fillet, 2...40, "%.1f"),
+        .number("水面のきらめき", "surfaceShine", \.surfaceShine, 0...1, "%.2f"),
+        .number("数字の影の濃さ", "textShadow", \.textShadow, 0...2, "%.2f"),
+        .number("数字の影の太さ", "textShadowBlur", \.textShadowBlur, 0...3, "%.2f"),
+        .number("縁の太さ", "rimWidth", \.rimWidth, 0...2.5, "%.2f"),
+        .number("縁と水のすき間", "rimGap", \.rimGap, 0...2.5, "%.2f"),
+        .toggle("明るいメニューバーでも縁を白にする", "whiteRim", \.whiteRim),
+        .toggle("水面を揺らす", "waterMotion", \.waterMotion),
+        .number("揺れの大きさ", "waveStrength", \.waveStrength, 0.3...2.5, "%.2f"),
+        .number("戻るバネの硬さ", "stiffness", \.stiffness, 40...800, "%.0f"),
+        .number("揺れの収まり", "dampingRatio", \.dampingRatio, 0.1...1.2, "%.2f"),
+        .number("離したあとの弾み", "bounce", \.bounce, 0...2.5, "%.2f"),
+        .number("弾ける大きさ", "pop", \.pop, 0.1...2, "%.2f"),
+        .number("カーブの指数", "exponent", \.exponent, 1...5, "%.2f"),
+        .number("下端からの余白", "bottomMargin", \.bottomMargin, 0...200, "%.0f"),
+        .number("振動の間隔", "hapticSpacing", \.hapticSpacing, 4...80, "%.0f"),
+    ]
+
+    /// すべての値を読む。withObservationTracking の中で呼ぶと、どれかが変わったときに知らせを受けられる
+    func readAll() {
+        for field in Self.fields { _ = field.text(of: self) }
+        _ = skins
+    }
+
+    var summary: String {
+        let prefs = Preferences.shared
+        let preferences = """
+        secondsUnderHour: \(prefs.secondsUnderHour)
+        colorPreset: \(prefs.colorPreset) (\(Water.name(preset: prefs.colorPreset)) \(Water.describe(Water.colors(preset: prefs.colorPreset))))
+        swapColors: \(prefs.swapColors)
+        customTop: \(Water.hex(prefs.customTop))
+        customBottom: \(Water.hex(prefs.customBottom))
+        """
+        let values = Self.fields.map { "\($0.key): \($0.text(of: self))" }
+        let skinValues = Skin.animals.map { skin($0).summary(for: $0) }
+        return ([preferences] + values + skinValues).joined(separator: "\n")
     }
 }
 
@@ -307,23 +580,6 @@ struct TuningPanelView: View {
             .contextMenu {
                 Button { copy("\(key): \(isOn.wrappedValue)", key: key) } label: { Text(verbatim: "コピー") }
             }
-    }
-
-    private func row(
-        _ title: String,
-        _ keyPath: ReferenceWritableKeyPath<Tuning, CGFloat>,
-        key: String,
-        range: ClosedRange<CGFloat>,
-        format: String
-    ) -> some View {
-        row(
-            title,
-            key: key,
-            value: Binding(get: { tuning[keyPath: keyPath] }, set: { tuning[keyPath: keyPath] = $0 }),
-            standard: Tuning.defaults[keyPath: keyPath],
-            range: range,
-            format: format
-        )
     }
 
     /// 項目名、今の値(クリックでコピー)、初期値、スライダー。

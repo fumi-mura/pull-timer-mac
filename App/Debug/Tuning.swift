@@ -49,7 +49,7 @@ final class Tuning {
     var settleDelay: CGFloat = 0.7
     /// 動物: 走ったまま丸に入ってから、メニューバーでタイマーが始まる(カプセルが開く)までの時間(秒)。
     /// その間は丸の中でその場で走り続ける
-    var animalSettleDelay: CGFloat = 0
+    var animalSettleDelay: CGFloat = 0.3
     /// 動物スキン: つまんだ動物の頭を引っ張った方へ向けるか(オフならアイコンの方へ向ける)
     var animalHeadsOut = true
     /// 終わったとき、メニューバーで弾ける大きさ(1 が標準)

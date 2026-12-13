@@ -111,7 +111,7 @@ enum StatusIcon {
         }
     }
 
-    private static func drawCapsule(_ running: Running, wave: Wave, in rect: CGRect, style: Style, textAlpha: CGFloat = 1) {
+    static func drawCapsule(_ running: Running, wave: Wave, in rect: CGRect, style: Style, textAlpha: CGFloat = 1) {
         let inner = rect.insetBy(dx: style.waterInset, dy: style.waterInset)
         let colors = style.water
 
@@ -147,7 +147,7 @@ enum StatusIcon {
 
     /// 数字はいつも白。淡い水や透明な所でも読めるよう、水の色を深くした影を敷く(濃さは調整できる)。
     /// scale で中心から拡大する(カウントダウンの数字が弾むとき)
-    private static func drawLabel(
+    static func drawLabel(
         _ string: String,
         in rect: CGRect,
         fontSize: CGFloat,
@@ -200,19 +200,13 @@ enum StatusIcon {
             // 最後の少しで、数字から next の文字へ入れ替える
             let handoff: CGFloat = 0.35
             let swap = max(0, min(1, (t - (CGFloat(total) - handoff)) / handoff))
-            let fill = easeInOut(min(1, t / (CGFloat(total) - handoff)))
+            let fill = Easing.smooth(min(1, t / (CGFloat(total) - handoff)))
             let colors = style.water
 
             NSGraphicsContext.saveGraphicsState()
             if animated, t < 0.5 {
                 // 弾けた所から、小さくぷるんと戻る
-                let u = t / 0.5
-                let scale = max(0.001, 1 - exp(-u * 6) * cos(u * 9))
-                let transform = NSAffineTransform()
-                transform.translateX(by: rect.midX, yBy: rect.midY)
-                transform.scale(by: scale)
-                transform.translateX(by: -rect.midX, yBy: -rect.midY)
-                transform.concat()
+                concatScale(Easing.popIn(t / 0.5), around: CGPoint(x: rect.midX, y: rect.midY))
             }
             var wave = wave
             wave.pour = 1
@@ -267,9 +261,8 @@ enum StatusIcon {
         pop: CGFloat
     ) -> NSImage {
         let d = style.diameter
-        let swell = 1 + 0.45 * pop
-        // ふくらんだ丸と、しずくが上下にも飛べる余白。メニューバーに収まる高さまで(はみ出した分は切れる)
-        let height = max(d, min(22, max(d + 4, ceil(d * swell) + 2)))
+        let swell = finishSwell(pop: pop)
+        let height = finishHeight(style, pop: pop)
         let returnWidth = remaining.map { self.size(for: $0, style: style).width } ?? d
         // 戻ってくるところからは、戻った先の幅にする。メニューバーの項目は右端が動かないので、
         // 弾けた所(真ん中)ではなく、そのあと止まっている位置にぷるんと出す
@@ -280,56 +273,98 @@ enum StatusIcon {
             let rect = CGRect(origin: .zero, size: size)
             let center = CGPoint(x: rect.midX, y: rect.midY)
             let t = CGFloat(t)
-            let spread = CGSize(width: max(size.width / 2, d * 1.4 * pop) + 1, height: height / 2)
-            let morphEnd: CGFloat = 0.3, popTime: CGFloat = 0.78, burstEnd = CGFloat(finishBurstEnd)
+            let morphEnd = finishMorphEnd, popTime = finishPopTime, burstEnd = CGFloat(finishBurstEnd)
             if t < morphEnd {
                 // 丸く縮みながら水で満ちる。数字は消える
-                let u = easeInOut(t / morphEnd)
+                let u = Easing.smooth(t / morphEnd)
                 let w = width + (d - width) * u
                 let capsuleRect = CGRect(x: center.x - w / 2, y: center.y - d / 2, width: w, height: d)
                 let full = Running(text: "", level: startLevel + (1 - startLevel) * u, layers: 1)
                 drawCapsule(full, wave: wave, in: capsuleRect, style: style, textAlpha: 0)
             } else if t < popTime {
                 // 風船のように、震えながらふくらむ(弾ける直前ほど速く、大きく)
-                let u = (t - morphEnd) / (popTime - morphEnd)
-                let grow = 1 + (swell - 1) * u * u
-                let tremble = u * u
-                let shake = 0.6 * tremble * sin(t * 90)
-                let squash = 0.05 * tremble * sin(t * 55)
-                let w = d * grow * (1 + squash), h = d * grow * (1 - squash)
-                drawEllipseBall(CGRect(x: center.x - w / 2 + shake, y: center.y - h / 2, width: w, height: h), style: style)
+                let s = swelling(at: t, swell: swell)
+                let w = d * s.scaleX, h = d * s.scaleY
+                drawEllipseBall(CGRect(x: center.x - w / 2 + s.shake, y: center.y - h / 2, width: w, height: h), style: style)
             } else if t < burstEnd {
-                // ぱんと弾ける: 丸は一瞬で消え、波紋が広がり、しずくが勢いよく散る
-                let u = (t - popTime) / (burstEnd - popTime)
-                drawPopRing(progress: u / 0.55, center: center, from: d * swell / 2, to: spread, style: style)
-                drawDroplets(progress: u, center: center, spread: spread, size: d * 0.2, style: style)
+                drawBurst(at: t, in: rect, style: style, pop: pop)
             } else {
                 // 小さな所からぷるんと戻る。ほかのタイマーが残っていればそのカプセル、なければ待機中の丸
-                let u = min(1, (t - burstEnd) / CGFloat(finishDuration - Double(burstEnd)))
-                let scale = max(0, 1 - exp(-u * 6) * cos(u * 9))
+                let scale = Easing.popIn(min(1, (t - burstEnd) / CGFloat(finishDuration - finishBurstEnd)))
                 if let remaining {
                     let w = self.size(for: remaining, style: style).width
                     let capsuleRect = CGRect(x: center.x - w / 2, y: center.y - d / 2, width: w, height: d)
                     NSGraphicsContext.saveGraphicsState()
-                    let transform = NSAffineTransform()
-                    transform.translateX(by: center.x, yBy: center.y)
-                    transform.scale(by: max(scale, 0.001))
-                    transform.translateX(by: -center.x, yBy: -center.y)
-                    transform.concat()
+                    concatScale(scale, around: center)
                     drawCapsule(remaining, wave: wave, in: capsuleRect, style: style)
                     NSGraphicsContext.restoreGraphicsState()
                 } else {
                     // 待機中の白黒のアイコンに戻る。テンプレート画像と同じ色合いで描く
-                    let color = style.dark ? NSColor.white : NSColor.black.withAlphaComponent(0.85)
-                    drawGlyph(center: center, radius: d / 2 * scale, color: color)
+                    drawGlyph(center: center, radius: d / 2 * scale, color: inkColor(style))
                 }
             }
             return true
         }
     }
 
+    /// 終わる動きの区切り(秒): 丸く縮み終わる時刻と、弾ける時刻。弾け終わるのが `finishBurstEnd`
+    static let finishMorphEnd: CGFloat = 0.3
+    static let finishPopTime: CGFloat = 0.78
+
+    /// 弾ける直前にふくらむ大きさ(丸の直径に対する比)
+    static func finishSwell(pop: CGFloat) -> CGFloat { 1 + 0.45 * pop }
+
+    /// 終わる動きの画像の高さ。ふくらんだ丸と、しずくが上下にも飛べる余白。
+    /// メニューバーに収まる高さまで(はみ出した分は切れる)
+    static func finishHeight(_ style: Style, pop: CGFloat) -> CGFloat {
+        let d = style.diameter
+        return max(d, min(22, max(d + 4, ceil(d * finishSwell(pop: pop)) + 2)))
+    }
+
+    /// 縮み終わってから弾けるまで: 風船のように震えながらふくらむ(弾ける直前ほど速く、大きく)
+    static func swelling(at t: CGFloat, swell: CGFloat) -> (scaleX: CGFloat, scaleY: CGFloat, shake: CGFloat) {
+        let u = (t - finishMorphEnd) / (finishPopTime - finishMorphEnd)
+        let grow = 1 + (swell - 1) * u * u
+        let tremble = u * u
+        let squash = 0.05 * tremble * sin(t * 55)
+        return (grow * (1 + squash), grow * (1 - squash), 0.6 * tremble * sin(t * 90))
+    }
+
+    /// ぱんと弾ける: 丸は一瞬で消え、波紋が広がり、しずくが勢いよく散る(`finishPopTime` から `finishBurstEnd` まで)
+    static func drawBurst(at t: CGFloat, in rect: CGRect, style: Style, pop: CGFloat) {
+        let d = style.diameter
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let u = (t - finishPopTime) / (CGFloat(finishBurstEnd) - finishPopTime)
+        let spread = CGSize(width: max(rect.width / 2, d * 1.4 * pop) + 1, height: rect.height / 2)
+        drawPopRing(progress: u / 0.55, center: center, from: d * finishSwell(pop: pop) / 2, to: spread, style: style)
+        drawDroplets(progress: u, center: center, spread: spread, size: d * 0.2, style: style)
+    }
+
+    /// 次の表示が、小さな所からぷるんと出る(弾けたあとに戻る動き)。t は出始めてからの秒
+    static func popIn(_ image: NSImage, at t: TimeInterval) -> NSImage {
+        let scale = Easing.popIn(CGFloat(min(1, max(0, t / (finishDuration - finishBurstEnd)))))
+        let result = NSImage(size: image.size, flipped: false) { rect in
+            NSGraphicsContext.saveGraphicsState()
+            concatScale(scale, around: CGPoint(x: rect.midX, y: rect.midY))
+            image.draw(in: rect)
+            NSGraphicsContext.restoreGraphicsState()
+            return true
+        }
+        result.isTemplate = image.isTemplate
+        return result
+    }
+
+    /// center を中心に拡大して描く(呼ぶ側で saveGraphicsState / restoreGraphicsState する)
+    static func concatScale(_ scale: CGFloat, around center: CGPoint, scaleY: CGFloat? = nil, shiftX: CGFloat = 0) {
+        let transform = NSAffineTransform()
+        transform.translateX(by: center.x + shiftX, yBy: center.y)
+        transform.scaleX(by: scale, yBy: scaleY ?? scale)
+        transform.translateX(by: -center.x, yBy: -center.y)
+        transform.concat()
+    }
+
     /// 弾けた瞬間の波紋。ふくらんだ丸の大きさから外へ広がって消える。
-    private static func drawPopRing(progress: CGFloat, center: CGPoint, from start: CGFloat, to spread: CGSize, style: Style) {
+    static func drawPopRing(progress: CGFloat, center: CGPoint, from start: CGFloat, to spread: CGSize, style: Style) {
         let u = min(max(progress, 0), 1)
         guard u < 1 else { return }
         let eased = 1 - pow(1 - u, 3)
@@ -341,14 +376,14 @@ enum StatusIcon {
         ring.stroke()
     }
 
-    private static func drawEllipseBall(_ rect: CGRect, style: Style) {
+    static func drawEllipseBall(_ rect: CGRect, style: Style) {
         let inner = rect.insetBy(dx: style.waterInset, dy: style.waterInset)
         fill(NSBezierPath(ovalIn: inner), with: style.water, in: inner, alpha: 1)
         stroke(NSBezierPath(ovalIn: rect.insetBy(dx: style.rimWidth / 2, dy: style.rimWidth / 2)), style: style)
     }
 
     /// 中心から外へ散るしずく。勢いよく飛び出して、進むほど小さく、薄くなり、重さで少し落ちる。
-    private static func drawDroplets(progress: CGFloat, center: CGPoint, spread: CGSize, size: CGFloat, style: Style) {
+    static func drawDroplets(progress: CGFloat, center: CGPoint, spread: CGSize, size: CGFloat, style: Style) {
         let u = min(max(progress, 0), 1)
         guard u < 1 else { return }
         let reach = 1 - pow(1 - u, 4)
@@ -368,219 +403,23 @@ enum StatusIcon {
         }
     }
 
-    // MARK: - ねこ(スキン)
+    // MARK: - 色と縁
 
     /// メニューバーのアイコンの色(テンプレート画像と同じ色合い)。暗いメニューバーなら白、明るいなら黒
     static func inkColor(_ style: Style) -> NSColor {
         style.dark ? .white : NSColor.black.withAlphaComponent(0.85)
     }
 
-    /// 水の色を深くした色(引っ張っている間の道など)。暗いメニューバーでは少しだけ明るくする
-    static func catColor(_ style: Style) -> NSColor {
+    /// 水の色を深くした色(動物スキンで、引っ張っている間の道と、つまんだ動物の縁)。暗いメニューバーでは少しだけ明るくする
+    static func trailColor(_ style: Style) -> NSColor {
         style.water.bottom.blended(withFraction: style.dark ? 0.3 : 0.45, of: .black) ?? style.water.bottom
     }
 
-    /// 待機中の丸の縁の寸法: 縁の半径、太さ、ねこが座る内側の半径(水の待機中の丸と同じ縁)
+    /// 待機中の丸の縁の寸法: 縁の半径、太さ、動物が座る内側の半径(水の待機中の丸と同じ縁)
     static func ringMetrics(radius: CGFloat) -> (ring: CGFloat, line: CGFloat, inner: CGFloat) {
         let r = radius * 0.9
         let line = max(0.6, r * 0.13)
         return (r, line, r - line - 0.4)
-    }
-
-    /// 待機中(ねこ): 器の縁と、中に座ったねこ。白黒のテンプレート画像
-    static func catIdle(_ style: Style) -> NSImage {
-        let d = style.diameter
-        let image = NSImage(size: NSSize(width: d, height: d), flipped: false) { rect in
-            drawCatGlyph(center: CGPoint(x: rect.midX, y: rect.midY), radius: d / 2, color: .black)
-            return true
-        }
-        image.isTemplate = true
-        return image
-    }
-
-    private static func drawCatGlyph(center: CGPoint, radius: CGFloat, color: NSColor) {
-        guard radius > 0.2, let ctx = NSGraphicsContext.current?.cgContext else { return }
-        let m = ringMetrics(radius: radius)
-        color.setStroke()
-        let ring = NSBezierPath(ovalIn: CGRect(x: center.x - m.ring + m.line / 2, y: center.y - m.ring + m.line / 2,
-                                               width: (m.ring - m.line / 2) * 2, height: (m.ring - m.line / 2) * 2))
-        ring.lineWidth = m.line
-        ring.stroke()
-        guard m.inner > 0 else { return }
-        ctx.saveGState()
-        ctx.translateBy(x: center.x, y: center.y)
-        let k = m.inner / CatFigure.ringInner
-        // ねこの形は y が下向きなので、上下を返す
-        ctx.scaleBy(x: k, y: -k)
-        ctx.addEllipse(in: CGRect(x: -CatFigure.ringInner, y: -CatFigure.ringInner,
-                                  width: CatFigure.ringInner * 2, height: CatFigure.ringInner * 2))
-        ctx.clip()
-        // 座る大きさ(調整パネル)。足もとを丸の底に付けたまま変える
-        let sit = Tuning.shared.skin(.cat).sitSize
-        ctx.translateBy(x: 0, y: CatFigure.ringInner * (1 - sit))
-        ctx.scaleBy(x: sit, y: sit)
-        fillCat(ctx, CatFigure.solve(CatFigure.sit), color: color)
-        ctx.restoreGState()
-    }
-
-    private static func fillCat(_ ctx: CGContext, _ solved: CatFigure.Solved, color: NSColor) {
-        ctx.setFillColor(color.cgColor)
-        for part in CatFigure.parts(solved) {
-            ctx.addPath(part)
-            ctx.fillPath()
-        }
-    }
-
-    /// 走っている間(ねこ): 水のカプセルの左端に動物の場所があり、ねこはそこでその場で走る。
-    /// 右に残った水が残り時間で、ねこの側から減っていく。数字は水の部分の真ん中に白で。
-    /// - Parameters:
-    ///   - progress: 経った割合(0 → 1)。水はここから右に残る
-    ///   - pour: 注がれる途中の水の高さの割合(0 → 1)
-    ///   - width: これより狭くしない(終わって文字が消えていく間や、休憩を数える間、幅を保つ)
-    /// 動物スキンの動物の場所の幅(カプセルの左端。水は入らない)。どの動物でも同じ幅で、動物の大きさをこれに合わせる
-    static func animalZone(_ style: Style) -> CGFloat { (style.diameter * Tuning.shared.skin(.cat).zone).rounded() }
-
-    /// 動物スキンのカプセルの大きさ: 左に動物の場所、右に数字(水のカプセルより数字の左右の余白を詰める)
-    static func catSize(for running: Running, style: Style) -> NSSize {
-        let textWidth = attributed(running.text, fontSize: style.fontSize).size().width
-        let d = style.diameter
-        return NSSize(width: max(d, ceil(style.waterInset * 2 + animalZone(style) + textWidth + d * 0.35)), height: d)
-    }
-
-    static func catRunning(
-        _ running: Running,
-        progress: CGFloat,
-        pose: CatFigure.Pose,
-        pour: CGFloat = 1,
-        textAlpha: CGFloat = 1,
-        width: CGFloat = 0,
-        style: Style
-    ) -> NSImage {
-        let size = NSSize(width: max(catSize(for: running, style: style).width, width), height: style.diameter)
-        return NSImage(size: size, flipped: false) { rect in
-            drawCatCapsule(running.text, progress: progress, pose: pose, pour: pour, textAlpha: textAlpha, in: rect, style: style)
-            return true
-        }
-    }
-
-    private static func drawCatCapsule(
-        _ text: String,
-        progress: CGFloat,
-        pose: CatFigure.Pose,
-        pour: CGFloat,
-        textAlpha: CGFloat,
-        in rect: CGRect,
-        style: Style
-    ) {
-        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        let inner = rect.insetBy(dx: style.waterInset, dy: style.waterInset)
-        guard inner.width > 0, inner.height > 0 else { return }
-        NSGraphicsContext.saveGraphicsState()
-        NSBezierPath(roundedRect: inner, xRadius: inner.height / 2, yRadius: inner.height / 2).addClip()
-        // 左が動物の場所(水なし)、右が水。水は動物の側から減っていき、動物から遠ざかる
-        let zone = min(animalZone(style), inner.width)
-        let zoneEnd = inner.minX + zone
-        let p = min(max(progress, 0), 1)
-        let boundary = zoneEnd + (inner.maxX - zoneEnd) * p
-        let water = CGRect(x: boundary, y: inner.minY, width: inner.maxX - boundary,
-                           height: inner.height * min(max(pour, 0), 1.2))
-        if water.width > 0.05, water.height > 0.05 {
-            fill(NSBezierPath(rect: water), with: style.water, in: inner, alpha: 1)
-        }
-        // 動物は、しっぽを除いた体が場所に収まる大きさ(高さいっぱい)。頭を場所の右端に寄せ、
-        // しっぽは後ろへはみ出してカプセルの端で切れてよい。座る形は背が高いので、その分だけ小さくする
-        let bounds = CatFigure.runBodyBounds
-        let poseBounds = CatFigure.bounds(of: [pose])
-        // 大きさと位置は調整パネルでスキンごとに変える。小さくしても足もとはカプセルの底に付けたまま
-        let tune = Tuning.shared.skin(.cat)
-        let k = min(zone / bounds.width, inner.height / bounds.height, inner.height * 0.96 / poseBounds.height) * tune.runSize
-        ctx.saveGState()
-        ctx.translateBy(x: zoneEnd - 0.4 - bounds.maxX * k + tune.runX, y: inner.midY + tune.runY)
-        ctx.scaleBy(x: k, y: -k)
-        // ねこはメニューバーのアイコンと同じ色(暗いメニューバーなら白)。数字とは場所が分かれているので重ならない
-        fillCat(ctx, CatFigure.solve(pose, floor: .flat(inner.height / 2 / k - 0.25)), color: inkColor(style))
-        ctx.restoreGState()
-        NSGraphicsContext.restoreGraphicsState()
-
-        stroke(capsulePath(rect.insetBy(dx: style.rimWidth / 2, dy: style.rimWidth / 2)), style: style)
-        if textAlpha > 0.01, !text.isEmpty {
-            let textRect = CGRect(x: zoneEnd, y: rect.minY, width: max(0, rect.maxX - style.waterInset - zoneEnd), height: rect.height)
-            drawLabel(text, in: textRect, fontSize: style.fontSize, colors: style.water, style: style, alpha: textAlpha)
-        }
-    }
-
-    /// 終わったとき(ねこ): その場で座り、数字は消える。カプセルが真ん中へ縮んで丸になり、
-    /// 右の元の位置(待機中の丸の位置。メニューバーの項目は右端が動かない)へ滑って、待機中の丸(縁と座ったねこ)にぷるんと戻る
-    /// ねこスキンで終わったとき。水のスキンの `finishing` と同じ流れと時間にそろえる:
-    /// ねこがその場で座り、数字が消えて、器が真ん中の丸へ縮む → 震えながらふくらむ → ぱんと弾けて、しずくが散る。
-    /// `finishBurstEnd` から先は、次の表示(休憩までのカウントダウン・残りのタイマー・待機中の丸)が
-    /// 止まる位置にぷるんと出る(`popIn`)。画像の幅はそれまで、今の幅と次の幅の広い方のままにして、
-    /// メニューバーの項目が伸び縮みしないようにする。
-    /// - Parameter next: 次の表示の幅
-    static func catFinishing(
-        at t: TimeInterval, width: CGFloat, next: CGFloat, stopPose: CatFigure.Pose, text: String?,
-        style: Style, pop: CGFloat
-    ) -> NSImage {
-        let d = style.diameter
-        let swell = 1 + 0.45 * pop
-        let height = max(d, min(22, max(d + 4, ceil(d * swell) + 2)))
-        let from = max(width, d)
-        let size = NSSize(width: max(from, next, d), height: height)
-        return NSImage(size: size, flipped: false) { rect in
-            let center = CGPoint(x: rect.midX, y: rect.midY)
-            let t = CGFloat(t)
-            let morphEnd: CGFloat = 0.3, popTime: CGFloat = 0.78, burstEnd = CGFloat(finishBurstEnd)
-            let circle = CGRect(x: center.x - d / 2, y: center.y - d / 2, width: d, height: d)
-            if t < morphEnd {
-                // 座りながら、丸く縮む。数字は消える
-                let u = easeInOut(t / morphEnd)
-                let w = from + (d - from) * u
-                drawCatCapsule(text ?? "", progress: 1, pose: CatFigure.Pose.mix(stopPose, CatFigure.sit, u), pour: 1,
-                               textAlpha: 1 - u, in: CGRect(x: center.x - w / 2, y: circle.minY, width: w, height: d),
-                               style: style)
-            } else if t < popTime {
-                // 座ったねこの入った丸が、風船のように震えながらふくらむ(弾ける直前ほど速く、大きく)
-                let u = (t - morphEnd) / (popTime - morphEnd)
-                let grow = 1 + (swell - 1) * u * u
-                let tremble = u * u
-                let shake = 0.6 * tremble * sin(t * 90)
-                let squash = 0.05 * tremble * sin(t * 55)
-                NSGraphicsContext.saveGraphicsState()
-                let transform = NSAffineTransform()
-                transform.translateX(by: center.x + shake, yBy: center.y)
-                transform.scaleX(by: grow * (1 + squash), yBy: grow * (1 - squash))
-                transform.translateX(by: -center.x, yBy: -center.y)
-                transform.concat()
-                drawCatCapsule("", progress: 1, pose: CatFigure.sit, pour: 1, textAlpha: 0, in: circle, style: style)
-                NSGraphicsContext.restoreGraphicsState()
-            } else if t < burstEnd {
-                // ぱんと弾ける: 丸は一瞬で消え、波紋が広がり、しずくが勢いよく散る
-                let u = (t - popTime) / (burstEnd - popTime)
-                let spread = CGSize(width: max(size.width / 2, d * 1.4 * pop) + 1, height: height / 2)
-                drawPopRing(progress: u / 0.55, center: center, from: d * swell / 2, to: spread, style: style)
-                drawDroplets(progress: u, center: center, spread: spread, size: d * 0.2, style: style)
-            }
-            return true
-        }
-    }
-
-    /// 次の表示が、小さな所からぷるんと出る(水のスキンの、弾けたあとに戻る動きと同じ)。t は出始めてからの秒
-    static func popIn(_ image: NSImage, at t: TimeInterval) -> NSImage {
-        let u = CGFloat(min(1, max(0, t / (finishDuration - finishBurstEnd))))
-        let scale = max(0.001, 1 - exp(-u * 6) * cos(u * 9))
-        let result = NSImage(size: image.size, flipped: false) { rect in
-            NSGraphicsContext.saveGraphicsState()
-            let transform = NSAffineTransform()
-            transform.translateX(by: rect.midX, yBy: rect.midY)
-            transform.scale(by: scale)
-            transform.translateX(by: -rect.midX, yBy: -rect.midY)
-            transform.concat()
-            image.draw(in: rect)
-            NSGraphicsContext.restoreGraphicsState()
-            return true
-        }
-        result.isTemplate = image.isTemplate
-        return result
     }
 
     /// 器が真ん中から左右に広がっていく途中(待機中の丸 → カプセル)。
@@ -602,11 +441,11 @@ enum StatusIcon {
 
     // MARK: - 部品
 
-    private static func capsulePath(_ rect: CGRect) -> NSBezierPath {
+    static func capsulePath(_ rect: CGRect) -> NSBezierPath {
         NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2)
     }
 
-    private static func stroke(_ path: NSBezierPath, style: Style, alpha: CGFloat = 1) {
+    static func stroke(_ path: NSBezierPath, style: Style, alpha: CGFloat = 1) {
         guard style.rimWidth > 0 else { return }
         style.rimColor.withAlphaComponent(style.rimColor.alphaComponent * alpha).setStroke()
         path.lineWidth = style.rimWidth
@@ -646,18 +485,13 @@ enum StatusIcon {
     }
 
     /// 上から下へのグラデーションで塗る。
-    private static func fill(_ path: NSBezierPath, with colors: Water.Colors, in rect: CGRect, alpha: CGFloat) {
+    static func fill(_ path: NSBezierPath, with colors: Water.Colors, in rect: CGRect, alpha: CGFloat) {
         guard !path.isEmpty, alpha > 0.01, let gradient = NSGradient(starting: colors.top, ending: colors.bottom) else { return }
         NSGraphicsContext.saveGraphicsState()
         path.addClip()
         NSGraphicsContext.current?.cgContext.setAlpha(alpha)
         gradient.draw(from: CGPoint(x: rect.midX, y: rect.maxY), to: CGPoint(x: rect.midX, y: rect.minY), options: [])
         NSGraphicsContext.restoreGraphicsState()
-    }
-
-    private static func easeInOut(_ x: CGFloat) -> CGFloat {
-        let x = min(max(x, 0), 1)
-        return x * x * (3 - 2 * x)
     }
 
     private static func textOrigin(_ text: NSAttributedString, in rect: CGRect) -> CGPoint {
@@ -667,10 +501,25 @@ enum StatusIcon {
         return CGPoint(x: rect.minX + (rect.width - size.width) / 2, y: baseline + (font?.descender ?? 0))
     }
 
-    private static func attributed(_ text: String, fontSize: CGFloat) -> NSAttributedString {
+    static func attributed(_ text: String, fontSize: CGFloat) -> NSAttributedString {
         NSAttributedString(string: text, attributes: [
             .font: Fonts.roundedDigits(size: fontSize, weight: .medium),
             .foregroundColor: Water.text,
         ])
+    }
+}
+
+extension StatusIcon.Style {
+    /// 調整値(大きさ・縁)から作る。メニューバーと、それをまねる絵(初回の案内)で同じ見た目にする
+    init(tuning: Tuning, dark: Bool, water: Water.Colors) {
+        self.init(
+            diameter: tuning.iconDiameter,
+            fontSize: tuning.menuBarFontSize,
+            dark: dark,
+            whiteRim: tuning.whiteRim,
+            rimWidth: tuning.rimWidth,
+            rimGap: tuning.rimGap,
+            water: water
+        )
     }
 }

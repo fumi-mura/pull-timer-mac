@@ -41,16 +41,9 @@ final class StatusItemController: NSObject {
     /// 引っ張り始めたときのタイマーの数。離したあとアイコンを戻すとき、増えていたら注いで揺らす
     private var timerCountAtDragStart = 0
 
-    /// ねこスキン: 走りの進み具合(形の番号。1 つ進むと次の形)と、最後に進めた時刻
-    private var catPhase = CatFigure.crouchIndex
-    private var catTick: Date?
-    /// 走り始めた時刻。座った形からかがんでから走り出す
-    private var catRunStart: Date?
-    /// 前に描いたねこが走っていたか。座っていたあと走り出すときに、かがむ所からやり直すため
-    private var catWasRunning = false
-    /// 終わったとき止まった形と、そのとき出ていた文字。ここから座り、文字は消えていく
-    private var catStop: (pose: CatFigure.Pose, text: String?)?
-    private var isCat: Bool { preferences.skin == .cat }
+    /// 動物スキンの動物(水のスキンなら nil)と、メニューバーで走る動きの進み具合
+    private var animal: Animal? { preferences.skin.animal }
+    private let runner = AnimalRunner()
     /// 待機中の丸から始めたとき、離した時点でアイコンの幅をカプセルの幅にしておく。そのときの丸の幅。
     /// 戻ったらここから真ん中を中心に左右へ広げる(メニューバーの項目は右端が動かないので、
     /// 幅をそのまま変えると左にだけ伸びて見える)
@@ -58,9 +51,6 @@ final class StatusItemController: NSObject {
     /// 広げている最中: 始めた時刻と、始めの幅
     private var grow: (start: Date, from: CGFloat)?
     private static let growDuration: TimeInterval = 0.35
-    /// かがむ時間と、走りが一番速くなるまでの時間
-    private static let catCrouch: TimeInterval = 0.22
-    private static let catRamp: TimeInterval = 0.5
 
     init(store: TimerStore) {
         self.store = store
@@ -150,7 +140,6 @@ final class StatusItemController: NSObject {
         guard let front = sorted.first else {
             let changed = running != nil
             running = nil
-            catRunStart = nil
             statusItem.button?.setAccessibilityLabel("Pull Timer")
             statusItem.button?.setAccessibilityHelp(String(localized: "Drag down from the icon to start a timer."))
             statusItem.button?.toolTip = nil
@@ -160,11 +149,6 @@ final class StatusItemController: NSObject {
         }
         let remaining = store.remaining(front)
         let ratio = front.duration > 0 ? CGFloat(remaining) / CGFloat(front.duration) : 0
-        if catRunStart == nil, !isIconHidden {
-            catRunStart = Date()
-            catPhase = CatFigure.crouchIndex
-            catTick = nil
-        }
         let next = StatusIcon.Running(
             text: MenuBarTime.text(remaining, style: preferences.secondsStyle),
             // 水位は 1/100 単位で十分(メニューバーの高さは 14pt ほど)
@@ -187,12 +171,8 @@ final class StatusItemController: NSObject {
 
     private var iconStyle: StatusIcon.Style {
         StatusIcon.Style(
-            diameter: tuning.iconDiameter,
-            fontSize: tuning.menuBarFontSize,
+            tuning: tuning,
             dark: isDarkMenuBar,
-            whiteRim: tuning.whiteRim,
-            rimWidth: tuning.rimWidth,
-            rimGap: tuning.rimGap,
             water: Water.mix(Water.colors(dark: isDarkMenuBar), Water.breakColors, currentColorShift())
         )
     }
@@ -247,7 +227,7 @@ final class StatusItemController: NSObject {
     }
 
     private func currentImage(style: StatusIcon.Style) -> NSImage {
-        if isCat { return catImage(style: style) }
+        if let animal { return animalImage(animal, style: style) }
         // 休憩までの数秒は、アイコンが数字を数える(弾け終わったところから。ほかのタイマーより先に出す)
         if let start = finishPrompt.countdownStart, Date() >= start, let next = countdownNext {
             return StatusIcon.countdown(
@@ -274,94 +254,77 @@ final class StatusItemController: NSObject {
         return StatusIcon.running(running, wave: currentWave(), style: style)
     }
 
-    // MARK: - ねこ
+    // MARK: - 動物スキン
 
-    /// ねこスキンのメニューバー。
-    /// 待機中: 器の縁の中に座ったねこ。
-    /// 走っている間: カプセルの左端の場所でその場で走り、右に残った水が残り時間(ねこの側から減る)。
+    /// 動物スキンのメニューバー(描き方は `StatusIcon+Animal`)。
+    /// 待機中: 器の縁の中に座った動物。
+    /// 走っている間: カプセルの左端の場所でその場で走り、右に残った水が残り時間(動物の側から減る)。
     /// 残りが半分を切ると速くなり、残り 1 割で倍近く、最後の 10 秒は全力。
-    /// 終わったとき: その場で座り、数字が消え、カプセルが縮んで待機中の丸に戻る。
-    /// 休憩を待つ間は、座ったねこの右に水が満ちていき、数字が数える
-    private func catImage(style: StatusIcon.Style) -> NSImage {
+    /// 終わったとき: 水のスキンと同じ流れ(座って縮み、ふくらんで弾け、次の表示がぷるんと出る)。
+    /// 休憩を待つ間は、座った動物の右に水が満ちていき、数字が数える
+    private func animalImage(_ animal: Animal, style: StatusIcon.Style) -> NSImage {
         let now = Date()
-        // 走る形を描くまでは、座っている(下で走る形を描くときに true にする)
-        let wasRunning = catWasRunning
-        catWasRunning = false
-        // 休憩までの数秒は、座ったねこの右に水が満ちていき、数字が数える(ほかのタイマーより先に出す)。
+        // 休憩までの数秒は、座った動物の右に水が満ちていき、数字が数える(ほかのタイマーより先に出す)。
         // 水のスキンと同じく、弾け終わったところから小さくぷるんと出る
         if let start = finishPrompt.countdownStart, now >= start, let next = countdownNext {
+            runner.pause()
             let t = now.timeIntervalSince(start)
             let total = FinishPromptController.breakCountdown
             let number = max(1, total - Int(t))
             let text = t > Double(total) - 0.35 ? next.text : "\(number)"
-            let u = CGFloat(min(1, t / max(0.1, Double(total) - 0.35)))
-            let image = StatusIcon.catRunning(
+            let image = StatusIcon.animalRunning(
+                animal,
                 StatusIcon.Running(text: text, level: 1, layers: 1),
-                progress: 0, pose: CatFigure.sit, pour: u * u * (3 - 2 * u),
-                width: catCountdownWidth(next: next, style: style), style: style
+                progress: 0, pose: animal.sit, pour: Easing.smooth(CGFloat(t / max(0.1, Double(total) - 0.35))),
+                width: animalCountdownWidth(animal, next: next, style: style), style: style
             )
             return reduceMotion ? image : StatusIcon.popIn(image, at: t)
         }
-        // 終わったとき(水のスキンの `finishing` と同じ流れ): 座って縮み、ふくらんで弾け、次の表示がぷるんと出る。
+        // 終わったとき: 座って縮み、ふくらんで弾け、次の表示がぷるんと出る。
         // ほかのタイマーが動いていても、それまでは終わったタイマーのまま
         if let finish {
+            runner.pause()
             let t = now.timeIntervalSince(finish.start)
             if t < StatusIcon.finishBurstEnd {
                 let nextWidth: CGFloat
                 if finishPrompt.countdownStart != nil, let next = countdownNext {
-                    nextWidth = catCountdownWidth(next: next, style: style)
+                    nextWidth = animalCountdownWidth(animal, next: next, style: style)
                 } else if let running {
-                    nextWidth = StatusIcon.catSize(for: running, style: style).width
+                    nextWidth = StatusIcon.animalSize(animal, for: running, style: style).width
                 } else {
                     nextWidth = style.diameter
                 }
-                return StatusIcon.catFinishing(at: t, width: finish.width, next: nextWidth,
-                                               stopPose: catStop?.pose ?? CatFigure.sit, text: catStop?.text,
-                                               style: style, pop: tuning.pop)
+                return StatusIcon.animalFinishing(
+                    animal, at: t, width: finish.width, next: nextWidth,
+                    stopPose: runner.stop?.pose ?? animal.sit, text: runner.stop?.text, style: style, pop: tuning.pop
+                )
             }
             if finishPrompt.countdownStart == nil {
                 let image = running.map {
-                    StatusIcon.catRunning($0, progress: 1 - $0.level, pose: CatFigure.sit, style: style)
-                } ?? StatusIcon.catIdle(style)
+                    StatusIcon.animalRunning(animal, $0, progress: 1 - $0.level, pose: animal.sit, style: style)
+                } ?? StatusIcon.animalIdle(animal, style: style)
                 return StatusIcon.popIn(image, at: t - StatusIcon.finishBurstEnd)
             }
         }
-        guard let running else { return StatusIcon.catIdle(style) }
-        // 座っていたあと(終わりの動きや休憩までのカウントダウンのあと)は、かがんでから走り直す
-        catWasRunning = true
-        if !wasRunning {
-            catRunStart = now
-            catPhase = CatFigure.crouchIndex
-            catTick = nil
+        guard let running else {
+            runner.pause()
+            return StatusIcon.animalIdle(animal, style: style)
         }
-        return StatusIcon.catRunning(running, progress: 1 - running.level, pose: currentCatPose(at: now),
-                                     pour: currentWave().pour, style: style)
+        // 座っていたあとは、かがんでから走り直す(`AnimalRunner`)
+        let pose = runner.pose(animal, at: now, speed: animalSpeed, reduceMotion: reduceMotion)
+        return StatusIcon.animalRunning(animal, running, progress: 1 - running.level, pose: pose,
+                                        pour: currentWave().pour, style: style)
     }
 
     /// 休憩までのカウントダウンの器の幅。数える数字(10 から)でも、数え終わったあとの表示でも変わらない幅
-    private func catCountdownWidth(next: StatusIcon.Running, style: StatusIcon.Style) -> CGFloat {
+    private func animalCountdownWidth(_ animal: Animal, next: StatusIcon.Running, style: StatusIcon.Style) -> CGFloat {
         let count = StatusIcon.Running(text: "\(FinishPromptController.breakCountdown)", level: 1, layers: 1)
-        return max(StatusIcon.catSize(for: next, style: style).width, StatusIcon.catSize(for: count, style: style).width)
-    }
-
-    /// 今の走りの形。描くたびに、経った時間と速さの分だけ進める
-    private func currentCatPose(at now: Date) -> CatFigure.Pose {
-        // 視差効果を減らすなら、走る形のまま止めておく
-        guard !reduceMotion else { return CatFigure.run[4] }
-        let sinceStart = now.timeIntervalSince(catRunStart ?? .distantPast)
-        if sinceStart < Self.catCrouch {
-            let u = CGFloat(max(0, sinceStart) / Self.catCrouch)
-            return CatFigure.Pose.mix(CatFigure.sit, CatFigure.run[Int(CatFigure.crouchIndex)], u * u * (3 - 2 * u))
-        }
-        let dt = min(0.1, max(0, now.timeIntervalSince(catTick ?? now)))
-        catTick = now
-        let ramp = CGFloat(min(1, (sinceStart - Self.catCrouch) / Self.catRamp))
-        catPhase += catSpeed * ramp * CGFloat(dt)
-        return CatFigure.runPose(phase: catPhase)
+        return max(StatusIcon.animalSize(animal, for: next, style: style).width,
+                   StatusIcon.animalSize(animal, for: count, style: style).width)
     }
 
     /// 1 秒に進む形の数。残りが減るほど速い
-    private var catSpeed: CGFloat {
+    private var animalSpeed: CGFloat {
         guard let front = sortedTimers.first else { return 0 }
         let remaining = store.remaining(front)
         if remaining <= 10 { return 22 }
@@ -432,7 +395,7 @@ final class StatusItemController: NSObject {
     private func startFinish(isBreak: Bool) {
         guard !reduceMotion, !isIconHidden else { return }
         let width = statusItem.button?.image?.size.width ?? tuning.iconDiameter
-        catStop = (CatFigure.runPose(phase: catPhase), running?.text)
+        if let animal { runner.finish(animal, text: running?.text) }
         finish = (Date(), width, running?.level ?? 0, isBreak)
 
         startSlosh(strength: 0.8)
@@ -496,7 +459,7 @@ final class StatusItemController: NSObject {
         if let start = finish?.start, now.timeIntervalSince(start) > StatusIcon.finishDuration { finish = nil }
         let lastSeconds = (frontRemaining ?? 99) <= 10
         let shouldAnimate = !reduceMotion && (finish != nil || finishPrompt.countdownStart != nil || isShiftingColor || grow != nil
-            || (running != nil && (!sloshes.isEmpty || pourStart != nil || lastSeconds || isCat)))
+            || (running != nil && (!sloshes.isEmpty || pourStart != nil || lastSeconds || animal != nil)))
         if shouldAnimate, animationTimer == nil {
             let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
                 guard let self else { return }
@@ -534,9 +497,10 @@ final class StatusItemController: NSObject {
             _ = tuning.skins
             _ = preferences.userPresets
             _ = preferences.keepDisplayOn
-        } onChange: { [weak self] in
+        } onChange: { [owner = WeakRef(self)] in
+            // onChange はどのスレッドから呼ばれてもよい形(Sendable)なので、self は弱い参照の箱に入れて渡す
             DispatchQueue.main.async {
-                guard let self else { return }
+                guard let self = owner.value else { return }
                 self.store.refreshSleepPrevention()
                 self.running = nil
                 self.refresh()
@@ -582,8 +546,8 @@ final class StatusItemController: NSObject {
         let size = button.image?.size ?? NSSize(width: tuning.iconDiameter, height: tuning.iconDiameter)
         button.image = NSImage(size: size)
         isIconHidden = true
-        // ねこは引っ張られて止まるので、戻ったらかがむ所から走り直す
-        catRunStart = nil
+        // 動物は引っ張られて止まるので、戻ったらかがむ所から走り直す
+        runner.pause()
         Log.drag.debug("icon hidden")
     }
 
@@ -741,14 +705,14 @@ extension StatusItemController: MouseCatcherDelegate {
                 root: rootCenter(in: anchor.rect),
                 radius: tuning.iconDiameter / 2,
                 colors: Water.colors(dark: isDarkMenuBar),
-                ink: isDarkMenuBar ? .white : NSColor.black.withAlphaComponent(0.85),
-                catColor: StatusIcon.catColor(iconStyle),
+                ink: StatusIcon.inkColor(iconStyle),
+                trailColor: StatusIcon.trailColor(iconStyle),
                 screen: anchor.screen
             )
             timerCountAtDragStart = store.timers.count
             // 待機中はまん丸そのものを引っ張るので、本物のアイコンは隠して描いた丸に任せる。
             // ねこは走っていても止まって引っ張られるので、いつも隠す
-            if running == nil || isCat { hideButton() }
+            if running == nil || animal != nil { hideButton() }
         }
         if isDragging { drag.update(mouse: location) }
     }
@@ -761,7 +725,7 @@ extension StatusItemController: MouseCatcherDelegate {
         let style = iconStyle
         let text = MenuBarTime.text(drag.model.seconds, style: preferences.secondsStyle)
         let next = StatusIcon.Running(text: text, level: 1, layers: 1)
-        let width = (isCat ? StatusIcon.catSize(for: next, style: style) : StatusIcon.size(for: next, style: style)).width
+        let width = (animal.map { StatusIcon.animalSize($0, for: next, style: style) } ?? StatusIcon.size(for: next, style: style)).width
         let current = button.image?.size ?? NSSize(width: style.diameter, height: style.diameter)
         guard width > current.width + 0.5 else { return 0 }
         button.image = NSImage(size: NSSize(width: width, height: current.height))
@@ -807,4 +771,10 @@ final class MouseCatcherView: NSView {
     override func mouseDragged(with event: NSEvent) { delegate?.catcherMouseDragged(event) }
     override func mouseUp(with event: NSEvent) { delegate?.catcherMouseUp(event) }
     override func rightMouseDown(with event: NSEvent) { delegate?.catcherRightMouseDown(event) }
+}
+
+/// 別のスレッドへ渡す閉包で、メインスレッドのものを弱く持つための箱。中身はメインスレッドでだけ触る
+private final class WeakRef<Value: AnyObject>: @unchecked Sendable {
+    weak var value: Value?
+    init(_ value: Value) { self.value = value }
 }

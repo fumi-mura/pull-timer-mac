@@ -159,17 +159,8 @@ struct PullDemo: View {
     }
 
     private var style: StatusIcon.Style {
-        let tuning = Tuning.shared
         let dark = colorScheme == .dark
-        return StatusIcon.Style(
-            diameter: tuning.iconDiameter,
-            fontSize: tuning.menuBarFontSize,
-            dark: dark,
-            whiteRim: tuning.whiteRim,
-            rimWidth: tuning.rimWidth,
-            rimGap: tuning.rimGap,
-            water: Water.colors(dark: dark)
-        )
+        return StatusIcon.Style(tuning: Tuning.shared, dark: dark, water: Water.colors(dark: dark))
     }
 
     /// 残り時間のカプセル(メニューバーと同じ絵)
@@ -198,7 +189,6 @@ struct PullDemo: View {
     /// アイコン → 引っ張る → 少し止まる → 離してぷるんと戻る → カプセルが開いて数える → アイコンに戻る
     private static func pose(at t: TimeInterval) -> Pose {
         let pullStart = 0.6, pullEnd = 1.7, release = 2.2, open = 2.6, close = 5.4, idle = 5.8
-        func ease(_ x: Double) -> Double { let x = min(max(x, 0), 1); return x * x * (3 - 2 * x) }
         var pose = Pose()
         if t < pullStart {
             // アイコンにカーソルが来る
@@ -207,7 +197,7 @@ struct PullDemo: View {
             return pose
         }
         if t < release {
-            let u = ease((t - pullStart) / (pullEnd - pullStart))
+            let u = Easing.smooth((t - pullStart) / (pullEnd - pullStart))
             pose.icon = max(0, 1 - (t - pullStart) / 0.1)
             pose.water = 1
             pose.distance = reach * CGFloat(u)
@@ -238,7 +228,7 @@ struct PullDemo: View {
             return pose
         }
         // 真ん中へ縮んで、アイコンに戻る
-        let u = ease((t - close) / (idle - close))
+        let u = Easing.smooth((t - close) / (idle - close))
         pose.capsule = 1 - u
         pose.open = CGFloat(1 - u)
         pose.remaining = seconds - Int(close - open - 0.4)

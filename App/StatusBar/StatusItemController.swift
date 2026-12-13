@@ -291,16 +291,24 @@ final class StatusItemController: NSObject {
             return StatusIcon.catRunning(
                 StatusIcon.Running(text: text, level: 1, layers: 1),
                 progress: 0, pose: CatFigure.sit, pour: u * u * (3 - 2 * u),
-                width: StatusIcon.catSize(for: next, style: style).width, style: style
+                width: catCountdownWidth(next: next, style: style), style: style
             )
         }
         if let finish, running == nil {
-            return StatusIcon.catFinishing(at: now.timeIntervalSince(finish.start), width: finish.width,
+            // 休憩までのカウントダウンが続くなら、丸に戻さずにその器の幅へ移る
+            let next = finishPrompt.countdownStart != nil ? countdownNext.map { catCountdownWidth(next: $0, style: style) } : nil
+            return StatusIcon.catFinishing(at: now.timeIntervalSince(finish.start), width: finish.width, next: next,
                                            stopPose: catStop?.pose ?? CatFigure.sit, text: catStop?.text, style: style)
         }
         guard let running else { return StatusIcon.catIdle(style) }
         return StatusIcon.catRunning(running, progress: 1 - running.level, pose: currentCatPose(at: now),
                                      pour: currentWave().pour, style: style)
+    }
+
+    /// 休憩までのカウントダウンの器の幅。数える数字(10 から)でも、数え終わったあとの表示でも変わらない幅
+    private func catCountdownWidth(next: StatusIcon.Running, style: StatusIcon.Style) -> CGFloat {
+        let count = StatusIcon.Running(text: "\(FinishPromptController.breakCountdown)", level: 1, layers: 1)
+        return max(StatusIcon.catSize(for: next, style: style).width, StatusIcon.catSize(for: count, style: style).width)
     }
 
     /// 今の走りの形。描くたびに、経った時間と速さの分だけ進める

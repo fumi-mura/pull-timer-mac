@@ -511,10 +511,25 @@ enum StatusIcon {
 
     /// 終わったとき(ねこ): その場で座り、数字は消える。カプセルが真ん中へ縮んで丸になり、
     /// 右の元の位置(待機中の丸の位置。メニューバーの項目は右端が動かない)へ滑って、待機中の丸(縁と座ったねこ)にぷるんと戻る
-    static func catFinishing(at t: TimeInterval, width: CGFloat, stopPose: CatFigure.Pose, text: String?, style: Style) -> NSImage {
+    /// - Parameter next: 休憩までのカウントダウンが続くときの、その器の幅。
+    ///   丸には戻さず、座ったねこのまま器の幅だけをこの幅へ変える(縮んでからまた伸びると落ち着かない)。
+    ///   メニューバーの項目は右端が動かないので、器も右端をそろえて伸び縮みさせる
+    static func catFinishing(
+        at t: TimeInterval, width: CGFloat, next: CGFloat? = nil, stopPose: CatFigure.Pose, text: String?, style: Style
+    ) -> NSImage {
         let d = style.diameter
         let sit: CGFloat = 0.45, shrinkEnd: CGFloat = 0.8, slideEnd: CGFloat = 1.05
         let t = CGFloat(t)
+        if let next {
+            let from = max(width, d), to = max(next, d)
+            return NSImage(size: NSSize(width: max(from, to), height: d), flipped: false) { rect in
+                let pose = CatFigure.Pose.mix(stopPose, CatFigure.sit, easeInOut(min(1, t / sit)))
+                let w = from + (to - from) * easeInOut(min(1, max(0, (t - sit) / (shrinkEnd - sit))))
+                drawCatCapsule(text ?? "", progress: 1, pose: pose, pour: 1, textAlpha: max(0, 1 - t / 0.3),
+                               in: CGRect(x: rect.maxX - w, y: 0, width: w, height: d), style: style)
+                return true
+            }
+        }
         let size = NSSize(width: t < slideEnd ? max(width, d) : d, height: d)
         return NSImage(size: size, flipped: false) { rect in
             if t < slideEnd {

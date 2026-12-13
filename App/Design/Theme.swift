@@ -85,6 +85,26 @@ enum Water {
         colors(preset: Preferences.shared.colorPreset)
     }
 
+    /// 休憩の水の色の標準(Peach)
+    static let breakDefaultPreset = builtInPresets.firstIndex { $0.name == "Peach" } ?? 0
+
+    /// 休憩の間の水の色
+    static var breakColors: Colors {
+        colors(preset: Preferences.shared.breakColorPreset)
+    }
+
+    /// 2 つの色を混ぜる(0 なら a、1 なら b)。色を切り替えるときの途中の色
+    static func mix(_ a: Colors, _ b: Colors, _ t: CGFloat) -> Colors {
+        let t = min(max(t, 0), 1)
+        if t <= 0 { return a }
+        if t >= 1 { return b }
+        func blend(_ x: NSColor, _ y: NSColor) -> NSColor {
+            let x = x.usingColorSpace(.sRGB) ?? x, y = y.usingColorSpace(.sRGB) ?? y
+            return x.blended(withFraction: t, of: y) ?? y
+        }
+        return Colors(top: blend(a.top, b.top), bottom: blend(a.bottom, b.bottom))
+    }
+
     /// 色を "#上 → #下" で表す
     static func describe(_ colors: Colors) -> String {
         hex(hexValue(colors.top)) + " → " + hex(hexValue(colors.bottom))

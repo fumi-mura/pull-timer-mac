@@ -50,6 +50,10 @@ final class Preferences {
     var breakEnabled: Bool {
         didSet { defaults.set(breakEnabled, forKey: Key.breakEnabled) }
     }
+    /// 休憩の間の水の色。Water.presets の番号(カスタムは選べない)
+    var breakColorPreset: Int {
+        didSet { defaults.set(breakColorPreset, forKey: Key.breakColorPreset) }
+    }
     /// 休憩のタイマーの長さ(分)
     var breakMinutes: Int {
         didSet { defaults.set(breakMinutes, forKey: Key.breakMinutes) }
@@ -68,6 +72,7 @@ final class Preferences {
         static let keepDisplayOn = "keepDisplayOn"
         static let breakEnabled = "breakEnabled"
         static let breakMinutes = "breakMinutes"
+        static let breakColorPreset = "breakColorPreset"
     }
 
     init(defaults: UserDefaults = .standard) {
@@ -84,10 +89,14 @@ final class Preferences {
         keepDisplayOn = defaults.object(forKey: Key.keepDisplayOn) as? Bool ?? true
         breakEnabled = defaults.bool(forKey: Key.breakEnabled)
         breakMinutes = defaults.object(forKey: Key.breakMinutes) as? Int ?? 5
+        breakColorPreset = defaults.object(forKey: Key.breakColorPreset) as? Int ?? Water.breakDefaultPreset
         launchAtLogin = SMAppService.mainApp.status == .enabled
         // 消したプリセットを選んだまま終わっていたら、標準に戻す
         if colorPreset < 0 || colorPreset > Water.builtInPresets.count + userPresets.count {
             colorPreset = 0
+        }
+        if breakColorPreset < 0 || breakColorPreset >= Water.builtInPresets.count + userPresets.count {
+            breakColorPreset = Water.breakDefaultPreset
         }
     }
 
@@ -120,6 +129,11 @@ final class Preferences {
             colorPreset = 0
         } else if colorPreset > index {
             colorPreset -= 1
+        }
+        if breakColorPreset == index {
+            breakColorPreset = Water.breakDefaultPreset
+        } else if breakColorPreset > index {
+            breakColorPreset -= 1
         }
     }
 

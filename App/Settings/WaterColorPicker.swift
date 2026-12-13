@@ -148,3 +148,45 @@ struct WaterColorPicker: View {
         onCopy(text)
     }
 }
+
+/// 休憩の間の水の色。ふだんの色と同じ見本を小さく並べ、選んだものは輪で示す(カスタムは選べない)
+struct BreakColorPicker: View {
+    @Bindable var preferences: Preferences
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text("Break Color")
+                Text(Water.name(preset: preferences.breakColorPreset))
+                    .foregroundStyle(.secondary)
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 22), spacing: 4, alignment: .leading)], alignment: .leading, spacing: 6) {
+                ForEach(0..<Water.presets.count, id: \.self) { index in
+                    swatch(index)
+                }
+            }
+        }
+    }
+
+    private func swatch(_ index: Int) -> some View {
+        let colors = Water.colors(preset: index)
+        let selected = preferences.breakColorPreset == index
+        return Button {
+            preferences.breakColorPreset = index
+        } label: {
+            Circle()
+                .fill(LinearGradient(
+                    colors: [Color(nsColor: colors.top), Color(nsColor: colors.bottom)],
+                    startPoint: .top, endPoint: .bottom
+                ))
+                .frame(width: 18, height: 18)
+                .overlay(Circle().stroke(Color.primary.opacity(selected ? 0.8 : 0), lineWidth: 1.5).padding(-2.5))
+                .frame(width: 22, height: 22)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(Text(verbatim: Water.name(preset: index)))
+        .accessibilityLabel(Text(verbatim: Water.name(preset: index)))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}

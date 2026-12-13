@@ -16,7 +16,10 @@ final class StatusItemController: NSObject {
     /// 今メニューバーに出しているもの(nil なら待機中のまん丸)
     private var running: StatusIcon.Running?
     /// 終わる演出。始まった時刻、そのときのカプセルの幅と水位
-    private var finish: (start: Date, width: CGFloat, level: CGFloat)?
+    private var finish: (start: Date, width: CGFloat, level: CGFloat, isBreak: Bool)?
+    /// 水の色の切り替え。0 がふだんの色、1 が休憩の色。切り替わるときは from から to へ混ぜていく
+    private var colorShift: (from: CGFloat, to: CGFloat, start: Date) = (0, 0, .distantPast)
+    private static let colorShiftDuration: TimeInterval = 0.9
     private var shownTimerCount = 0
 
     /// 水面の揺れ。きっかけごとに強さと始まった時刻を持ち、時間とともに収まる
@@ -56,7 +59,7 @@ final class StatusItemController: NSObject {
         }
         drag.onSettled = { [weak self] in self?.showButton() }
         store.onFinish = { [weak self] timer in
-            self?.startFinish()
+            self?.startFinish(isBreak: timer.isBreak)
             self?.showFinishPrompt(for: timer)
         }
         finishPrompt.onCountdownChange = { [weak self] in
@@ -134,8 +137,39 @@ final class StatusItemController: NSObject {
             dark: isDarkMenuBar,
             whiteRim: tuning.whiteRim,
             rimWidth: tuning.rimWidth,
-            rimGap: tuning.rimGap
+            rimGap: tuning.rimGap,
+            water: Water.mix(Water.colors(dark: isDarkMenuBar), Water.breakColors, currentColorShift())
         )
+    }
+
+    /// 今、休憩の色で見せるべきか。
+    /// 休憩までのカウントダウンで水が溜まり始めたら休憩の色、弾けている間は終わったタイマーの色、
+    /// それ以外はメニューバーに出ているタイマーが休憩かどうか
+    private var showsBreakColor: Bool {
+        let now = Date()
+        if let start = finishPrompt.countdownStart, now >= start { return true }
+        if let finish, now.timeIntervalSince(finish.start) < StatusIcon.finishBurstEnd { return finish.isBreak }
+        return sortedTimers.first?.isBreak ?? false
+    }
+
+    /// 色の混ぜ具合。休憩かどうかが変わったら、今の色から 0.9 秒かけて移る(視差効果を減らすなら、すぐ変える)
+    private func currentColorShift() -> CGFloat {
+        let now = Date()
+        let target: CGFloat = showsBreakColor ? 1 : 0
+        let t = now.timeIntervalSince(colorShift.start) / Self.colorShiftDuration
+        let eased = CGFloat(t >= 1 ? 1 : (t <= 0 ? 0 : (1 - cos(t * .pi)) / 2))
+        let value = colorShift.from + (colorShift.to - colorShift.from) * eased
+        guard target != colorShift.to else { return value }
+        colorShift = (reduceMotion ? target : value, target, now)
+        if !reduceMotion, animationTimer == nil {
+            // 切り替えの間は描き直し続ける
+            DispatchQueue.main.async { [weak self] in self?.updateAnimation() }
+        }
+        return colorShift.from
+    }
+
+    private var isShiftingColor: Bool {
+        Date().timeIntervalSince(colorShift.start) < Self.colorShiftDuration
     }
 
     /// 今の状態と水面の動きで、メニューバーの画像を作る。
@@ -231,10 +265,10 @@ final class StatusItemController: NSObject {
         )
     }
 
-    private func startFinish() {
+    private func startFinish(isBreak: Bool) {
         guard !reduceMotion, !isIconHidden else { return }
         let width = statusItem.button?.image?.size.width ?? tuning.iconDiameter
-        finish = (Date(), width, running?.level ?? 0)
+        finish = (Date(), width, running?.level ?? 0, isBreak)
         startSlosh(strength: 0.8)
         updateAnimation()
     }
@@ -295,7 +329,7 @@ final class StatusItemController: NSObject {
 
         if let start = finish?.start, now.timeIntervalSince(start) > StatusIcon.finishDuration { finish = nil }
         let lastSeconds = (frontRemaining ?? 99) <= 10
-        let shouldAnimate = !reduceMotion && (finish != nil || finishPrompt.countdownStart != nil
+        let shouldAnimate = !reduceMotion && (finish != nil || finishPrompt.countdownStart != nil || isShiftingColor
             || (running != nil && (!sloshes.isEmpty || pourStart != nil || lastSeconds)))
         if shouldAnimate, animationTimer == nil {
             let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
@@ -323,6 +357,7 @@ final class StatusItemController: NSObject {
             _ = tuning.rimWidth
             _ = tuning.rimGap
             _ = preferences.colorPreset
+            _ = preferences.breakColorPreset
             _ = preferences.swapColors
             _ = preferences.customTop
             _ = preferences.customBottom

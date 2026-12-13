@@ -114,6 +114,17 @@
         }
       }
     },
+    "Break Color" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "休憩の色"
+          }
+        }
+      }
+    },
     "Break Length" : {
       "extractionState" : "manual",
       "localizations" : {

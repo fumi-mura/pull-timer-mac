@@ -35,6 +35,10 @@ struct SettingsView: View {
                     .fixedSize()
                     .padding(.leading, 20)
                     .disabled(!preferences.breakEnabled)
+                    BreakColorPicker(preferences: preferences)
+                        .padding(.leading, 20)
+                        .disabled(!preferences.breakEnabled)
+                        .opacity(preferences.breakEnabled ? 1 : 0.4)
                 }
                 Toggle("Open at Login", isOn: Binding(
                     get: { preferences.launchAtLogin },

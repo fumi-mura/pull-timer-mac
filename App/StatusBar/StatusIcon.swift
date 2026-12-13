@@ -43,11 +43,13 @@ enum StatusIcon {
         var rimWidth: CGFloat = 1
         /// 縁と水のすき間
         var rimGap: CGFloat = 0.75
+        /// 水の色。ふだんは選んだ色、休憩の間は休憩の色(切り替わるときは混ぜた色)
+        var water: Water.Colors = Water.colors(dark: false)
         var waterInset: CGFloat { rimWidth > 0 ? rimWidth + rimGap : 0 }
 
         var rimColor: NSColor {
             if dark || whiteRim { return NSColor.white.withAlphaComponent(dark ? 0.88 : 1) }
-            return Water.colors(dark: dark).bottom.withAlphaComponent(0.85)
+            return water.bottom.withAlphaComponent(0.85)
         }
     }
 
@@ -111,7 +113,7 @@ enum StatusIcon {
 
     private static func drawCapsule(_ running: Running, wave: Wave, in rect: CGRect, style: Style, textAlpha: CGFloat = 1) {
         let inner = rect.insetBy(dx: style.waterInset, dy: style.waterInset)
-        let colors = Water.colors(dark: style.dark)
+        let colors = style.water
 
         NSGraphicsContext.saveGraphicsState()
         NSBezierPath(roundedRect: inner, xRadius: inner.height / 2, yRadius: inner.height / 2).addClip()
@@ -199,7 +201,7 @@ enum StatusIcon {
             let handoff: CGFloat = 0.35
             let swap = max(0, min(1, (t - (CGFloat(total) - handoff)) / handoff))
             let fill = easeInOut(min(1, t / (CGFloat(total) - handoff)))
-            let colors = Water.colors(dark: style.dark)
+            let colors = style.water
 
             NSGraphicsContext.saveGraphicsState()
             if animated, t < 0.5 {
@@ -330,13 +332,13 @@ enum StatusIcon {
         let ry = start + (spread.height - start) * eased
         let ring = NSBezierPath(ovalIn: CGRect(x: center.x - rx, y: center.y - ry, width: rx * 2, height: ry * 2))
         ring.lineWidth = 1.2 * (1 - u) + 0.3
-        Water.colors(dark: style.dark).top.withAlphaComponent(1 - u).setStroke()
+        style.water.top.withAlphaComponent(1 - u).setStroke()
         ring.stroke()
     }
 
     private static func drawEllipseBall(_ rect: CGRect, style: Style) {
         let inner = rect.insetBy(dx: style.waterInset, dy: style.waterInset)
-        fill(NSBezierPath(ovalIn: inner), with: Water.colors(dark: style.dark), in: inner, alpha: 1)
+        fill(NSBezierPath(ovalIn: inner), with: style.water, in: inner, alpha: 1)
         stroke(NSBezierPath(ovalIn: rect.insetBy(dx: style.rimWidth / 2, dy: style.rimWidth / 2)), style: style)
     }
 
@@ -345,7 +347,7 @@ enum StatusIcon {
         let u = min(max(progress, 0), 1)
         guard u < 1 else { return }
         let reach = 1 - pow(1 - u, 4)
-        let colors = Water.colors(dark: style.dark)
+        let colors = style.water
         let count = 12
         for i in 0..<count {
             let angle = CGFloat(i) / CGFloat(count) * 2 * .pi + 0.3 * sin(CGFloat(i) * 2.3)

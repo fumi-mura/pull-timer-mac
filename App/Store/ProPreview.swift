@@ -63,9 +63,13 @@ struct ProPreview: View {
                             .position(x: (layout.origin.x + frame.anchorWidth / 2) * k - scaled.size.width / 2,
                                       y: layout.origin.y * k)
                     }
-                    DragOverlayView(model: model.drag, showsLabel: false, time: model.overlayTime)
-                        .frame(width: layout.canvas.width, height: layout.canvas.height)
-                        .scaleEffect(k, anchor: .topLeading)
+                    // 引っ張る形は、この見本と同じコマで描く(別の時計で描くと、見本が動かした形を取りこぼして一瞬で伸びて見える)
+                    if frame.image == nil {
+                        DragOverlayFrame(model: model.drag, date: model.overlayTime(context.date), showsLabel: false)
+                            .frame(width: layout.canvas.width, height: layout.canvas.height)
+                            .scaleEffect(k, anchor: .topLeading)
+                            .allowsHitTesting(false)
+                    }
                     Image(systemName: "cursorarrow")
                         .font(.system(size: 20))
                         .foregroundStyle(.primary)

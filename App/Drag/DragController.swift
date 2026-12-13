@@ -334,14 +334,10 @@ final class DragController {
 
 struct DragOverlayView: View {
     let model: DragModel
-    /// 引っ張っている間の時間を出すか(ペイウォールの見本では出さない)
-    var showsLabel = true
-    /// 描く時刻(ペイウォールの見本では、戻る動きが見えるよう離したあとをゆっくりにする)
-    var time: (Date) -> Date = { $0 }
 
     var body: some View {
         TimelineView(.animation(paused: !model.isVisible)) { context in
-            DragOverlayFrame(model: model, date: time(context.date), showsLabel: showsLabel)
+            DragOverlayFrame(model: model, date: context.date)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .opacity(model.isVisible ? 1 : 0)
@@ -349,10 +345,11 @@ struct DragOverlayView: View {
     }
 }
 
-/// ある時刻の、引っ張る形の 1 コマ(テストで、コマごとの形を描いて確かめられるよう分けてある)
+/// ある時刻の、引っ張る形の 1 コマ。ペイウォールの見本は、自分の時計でこれを描く(テストでもコマごとに描いて確かめる)
 struct DragOverlayFrame: View {
     let model: DragModel
     let date: Date
+    /// 引っ張っている間の時間を出すか(ペイウォールの見本では出さない)
     var showsLabel = true
 
     var body: some View {

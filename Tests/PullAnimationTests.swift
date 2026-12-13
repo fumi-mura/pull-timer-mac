@@ -78,3 +78,53 @@ final class PullAnimationTests: XCTestCase {
         return CGRect(x: CGFloat(minX), y: 0, width: 1, height: CGFloat(maxY + 1))
     }
 }
+
+/// 画面に出したときに、引っ張る形が毎コマ少しずつ伸びるか。本物と同じく窓に出して時間を進め、
+/// コマごとに画面の絵を写して、水の色の点の数がどう増えるかを見る
+@MainActor
+final class LivePreviewTests: XCTestCase {
+    func testLivePullGrowsOverManyFrames() {
+        let suite = "LivePreviewTests"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = Preferences(defaults: defaults, pro: Pro(defaults: defaults, purchased: true))
+        preferences.breakEnabled = false
+        let host = NSHostingView(rootView: ProPreview(preferences: preferences, secondsStyle: .underHour, width: 332,
+                                                     margin: 0, darkMenuBar: true))
+        host.frame = NSRect(x: 0, y: 0, width: 332, height: 260)
+        let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 332, height: 260), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+
+        var counts: [(t: Double, water: Int)] = []
+        let start = Date()
+        while Date().timeIntervalSince(start) < 4.6 {
+            RunLoop.main.run(until: Date().addingTimeInterval(1.0 / 30))
+            guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { continue }
+            host.cacheDisplay(in: host.bounds, to: rep)
+            counts.append((Date().timeIntervalSince(start), waterPixels(rep)))
+        }
+        let pulling = counts.filter { $0.t > 0.9 && $0.t < 3.8 }
+        let distinct = Set(pulling.map(\.water)).count
+        print("LivePreview frames \(counts.count), distinct water sizes while pulling \(distinct)")
+        for sample in counts where sample.water > 0 || Int(sample.t * 10) % 5 == 0 {
+            print(String(format: "LivePreview t=%.2f water=%d", sample.t, sample.water))
+        }
+        // 引っ張る 2.8 秒の間に、形の大きさが何段階にも変わる(一瞬で伸びていない)
+        XCTAssertGreaterThan(distinct, 20)
+    }
+
+    /// 水の色(青み)の点の数
+    private func waterPixels(_ rep: NSBitmapImageRep) -> Int {
+        var count = 0
+        for y in stride(from: 0, to: rep.pixelsHigh, by: 2) {
+            for x in stride(from: 0, to: rep.pixelsWide, by: 2) {
+                guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), color.alphaComponent > 0.5 else { continue }
+                if color.blueComponent > color.redComponent + 0.15 { count += 1 }
+            }
+        }
+        return count
+    }
+}

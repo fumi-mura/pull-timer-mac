@@ -20,16 +20,9 @@ final class StatusItemController: NSObject {
     private var running: StatusIcon.Running?
     /// 終わる演出。始まった時刻、そのときのカプセルの幅と水位
     private var finish: (start: Date, width: CGFloat, level: CGFloat, isBreak: Bool)?
-    /// 水の色の切り替え。0 がふだんの色、1 が休憩の色。切り替わるときは from から to へ混ぜていく
-    private var colorShift: (from: CGFloat, to: CGFloat, start: Date) = (0, 0, .distantPast)
-    private static let colorShiftDuration: TimeInterval = 0.9
     private var shownTimerCount = 0
-
-    /// 水面の揺れ。きっかけごとに強さと始まった時刻を持ち、時間とともに収まる
-    private var sloshes: [(start: Date, strength: CGFloat)] = []
-    /// 新しいタイマーの波が注がれ始めた時刻
-    private var pourStart: Date?
-    private var lastMinutePulse: Date?
+    /// 水の揺れ・注ぐ・色の切り替え
+    private let water = WaterMotion()
     private var animationTimer: Timer?
     private var appearanceObservation: NSKeyValueObservation?
 
@@ -134,7 +127,7 @@ final class StatusItemController: NSObject {
         let sorted = sortedTimers
         if sorted.count > shownTimerCount {
             startSlosh(strength: 1)
-            if !reduceMotion, !skipNextPour { pourStart = Date() }
+            if !reduceMotion, !skipNextPour { water.pour() }
         }
         shownTimerCount = sorted.count
         guard let front = sorted.first else {
@@ -189,22 +182,12 @@ final class StatusItemController: NSObject {
 
     /// 色の混ぜ具合。休憩かどうかが変わったら、今の色から 0.9 秒かけて移る(視差効果を減らすなら、すぐ変える)
     private func currentColorShift() -> CGFloat {
-        let now = Date()
-        let target: CGFloat = showsBreakColor ? 1 : 0
-        let t = now.timeIntervalSince(colorShift.start) / Self.colorShiftDuration
-        let eased = CGFloat(t >= 1 ? 1 : (t <= 0 ? 0 : (1 - cos(t * .pi)) / 2))
-        let value = colorShift.from + (colorShift.to - colorShift.from) * eased
-        guard target != colorShift.to else { return value }
-        colorShift = (reduceMotion ? target : value, target, now)
-        if !reduceMotion, animationTimer == nil {
+        let shift = water.colorShift(toward: showsBreakColor ? 1 : 0, at: Date(), immediately: reduceMotion)
+        if shift.started, !reduceMotion, animationTimer == nil {
             // 切り替えの間は描き直し続ける
             DispatchQueue.main.async { [weak self] in self?.updateAnimation() }
         }
-        return colorShift.from
-    }
-
-    private var isShiftingColor: Bool {
-        Date().timeIntervalSince(colorShift.start) < Self.colorShiftDuration
+        return shift.value
     }
 
     /// 今の状態と水面の動きで、メニューバーの画像を作る。
@@ -410,36 +393,13 @@ final class StatusItemController: NSObject {
 
     private func startSlosh(strength: CGFloat) {
         guard !reduceMotion else { return }
-        sloshes.append((Date(), strength))
+        water.slosh(strength: strength)
         updateAnimation()
     }
 
-    /// 揺れの大きさと速さ。傾きはシーソーのように左右に振れて、約 2 秒で収まる。
-    private static let sloshDuration: TimeInterval = 2.6
-    private static let pourDuration: TimeInterval = 1.0
-
     private func currentWave() -> StatusIcon.Wave {
         guard !reduceMotion else { return .still }
-        let now = Date()
-        let strength = tuning.waveStrength
-        var wave = StatusIcon.Wave.still
-        for slosh in sloshes {
-            let t = CGFloat(now.timeIntervalSince(slosh.start))
-            let decay = exp(-t / 0.9) * slosh.strength * strength
-            wave.tilt += 3.2 * decay * cos(t * 5.5)
-            wave.amplitude += 1.4 * decay
-        }
-        wave.phase = CGFloat(now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1000)) * 7
-        // 残り 10 秒は揺れ続ける
-        if let seconds = frontRemaining, seconds <= 10 {
-            wave.amplitude = max(wave.amplitude, 1.0 * strength)
-        }
-        if let pourStart {
-            // 下から注がれて、少し行き過ぎてから落ち着く
-            let t = CGFloat(now.timeIntervalSince(pourStart))
-            wave.pour = max(0, 1 - exp(-t / 0.16) * cos(t * 7))
-        }
-        return wave
+        return water.wave(at: Date(), strength: tuning.waveStrength, frontRemaining: frontRemaining)
     }
 
     private var frontRemaining: Int? {
@@ -449,23 +409,12 @@ final class StatusItemController: NSObject {
     /// 動いている間だけ、画像を 30 コマ/秒で描き直す。動きがないときは何もしない。
     private func updateAnimation() {
         let now = Date()
-        sloshes.removeAll { now.timeIntervalSince($0.start) > Self.sloshDuration }
-        if let start = pourStart, now.timeIntervalSince(start) > Self.pourDuration { pourStart = nil }
-
-        // 残り 1 分は 10 秒ごとに大きく一揺れ
-        if let seconds = frontRemaining, seconds <= 60, !reduceMotion {
-            if lastMinutePulse.map({ now.timeIntervalSince($0) >= 10 }) ?? true {
-                lastMinutePulse = now
-                sloshes.append((now, 0.8))
-            }
-        } else {
-            lastMinutePulse = nil
-        }
+        water.update(at: now, frontRemaining: frontRemaining, pulses: !reduceMotion)
 
         if let start = finish?.start, now.timeIntervalSince(start) > StatusIcon.finishDuration { finish = nil }
         let lastSeconds = (frontRemaining ?? 99) <= 10
-        let shouldAnimate = !reduceMotion && (finish != nil || finishPrompt.countdownStart != nil || isShiftingColor || grow != nil
-            || (running != nil && (!sloshes.isEmpty || pourStart != nil || lastSeconds || animal != nil)))
+        let shouldAnimate = !reduceMotion && (finish != nil || finishPrompt.countdownStart != nil || water.isShiftingColor(at: now)
+            || grow != nil || (running != nil && (water.isSloshing || water.isPouring || lastSeconds || animal != nil)))
         if shouldAnimate, animationTimer == nil {
             let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
                 guard let self else { return }
@@ -558,7 +507,7 @@ final class StatusItemController: NSObject {
         refresh()
         // 引っ張っている間は隠れていて見えなかったので、戻ったところで注いで揺らす
         if store.timers.count > timerCountAtDragStart, !reduceMotion {
-            pourStart = Date()
+            water.pour()
             startSlosh(strength: 1)
         }
         render()
@@ -740,28 +689,6 @@ extension StatusItemController: MouseCatcherDelegate {
             if !clickClosedMenu { showMenu() }
         }
     }
-}
-
-protocol MouseCatcherDelegate: AnyObject {
-    func catcherMouseDown(_ event: NSEvent)
-    func catcherMouseDragged(_ event: NSEvent)
-    func catcherMouseUp(_ event: NSEvent)
-    func catcherRightMouseDown(_ event: NSEvent)
-}
-
-/// ステータスボタンの上に重ねる透明なビュー。マウスを直接受け取り、
-/// ボタン標準のクリック処理(独自のイベントループ)に入らないようにする。
-/// こうするとドラッグ中も通常のランループが回り、水玉のアニメーションが止まらない。
-final class MouseCatcherView: NSView {
-    weak var delegate: MouseCatcherDelegate?
-
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    // VoiceOver には下のボタンだけを見せる
-    override func isAccessibilityElement() -> Bool { false }
-    override func mouseDown(with event: NSEvent) { delegate?.catcherMouseDown(event) }
-    override func mouseDragged(with event: NSEvent) { delegate?.catcherMouseDragged(event) }
-    override func mouseUp(with event: NSEvent) { delegate?.catcherMouseUp(event) }
-    override func rightMouseDown(with event: NSEvent) { delegate?.catcherRightMouseDown(event) }
 }
 
 /// 別のスレッドへ渡す閉包で、メインスレッドのものを弱く持つための箱。中身はメインスレッドでだけ触る

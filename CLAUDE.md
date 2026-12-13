@@ -6,6 +6,7 @@
 
 - コードはClaude Codeのクラウド環境で書き、GitHubにpushする。
 - ビルドとテストはGitHub Actions(`.github/workflows/build.yml`、macOSランナー)で行う。結果を見て直す。
+- テスト(`Tests/`)はアプリの中で動かし、`@testable import PullTimerMac` で中を見る(モジュール名は `PullTimerMac`)。テストで起動したときは、アプリはメニューバーの項目などを作らない。
 - 手触りの確認は開発者が手元のMacで行う: `git pull` → `xcodegen generate` → Xcodeで実行。
 - プロジェクトはXcodeGen(`project.yml`)で生成する。`.xcodeproj` はコミットしない。
 - 対応OSはmacOS 14以降。macOS 26以降でしか使えないAPIは `#available` で分ける。
@@ -15,7 +16,9 @@
 - `App/`: Mac版のコード
 - `App/Drag/PullShape.swift`: 引っ張ったときの形(根元の丸・くびれ・首・先の丸)。Mac版はiOS版のゼリーではなく、まん丸を基本にする。
 - `App/StatusBar/StatusIcon.swift`: メニューバーの水の丸と、動いている間の残り時間のカプセル(水位で残りを表す)。メニューバーの項目は右端が動かず、幅を変えると左にだけ伸び縮みする。真ん中から広がって見せるため、始めるときは離した時点で幅を取っておき、引っ張った形を新しい真ん中へ戻してから左右に開く(`revealed`)。終わるときは真ん中へ縮めてふくらみ、弾けたあと、次の表示が止まる位置にぷるんと出る(弾ける部分は動物スキンと共通)。
-- `App/Debug/Tuning.swift`: 手触りの調整値と調整パネル(開発用)。初期値がそのまま製品の値になる。調整パネルは設定画面の開発用の項目(Developer)から開く。スキンごとの大きさと位置(動物の場所の幅・走る大きさと位置・座る大きさ・つまんだときの大きさ)もここで変える(`SkinTuning`。スキンを足したら `Tuning.skins` に初期値を足す)。同じ所に初回の案内をもう一度出すボタンもある(Debug ビルドはいつも、配布版は option キーを押しながら設定を開いたときだけ出る)。
+- `App/StatusBar/StatusItemController.swift`: メニューバーの項目。何を出すかは `IconPhase`(`IconPhase.swift`)が決める: 休憩までのカウントダウン → 終わったタイマーが弾け終わるまで → 動いているタイマー → 待機中、の順。水の揺れ・注ぐ・色の切り替えは `WaterMotion.swift`、クリックと引っ張りを受け取る透明な面は `MouseCatcherView.swift`。
+- `App/Support/AppKitSupport.swift`: AppKit まわりの共通の道具(VoiceOver の読み上げ、イベントの見張り、小さなウインドウ)。
+- `App/Debug/Tuning.swift`: 手触りの調整値と調整パネル(開発用)。初期値がそのまま製品の値になる。調整パネルは設定画面の開発用の項目(Developer)から開く。スキンごとの大きさと位置(動物の場所の幅・走る大きさと位置・座る大きさ・つまんだときの大きさ)もここで変える(`SkinTuning`。スキンを足したら `Tuning.skins` に初期値を足す)。調整値を足すときは `Tuning.fields` に 1 行足せば、パネル・変更の見張り・まとめの文字に出る。同じ所に初回の案内をもう一度出すボタンもある(Debug ビルドはいつも、配布版は option キーを押しながら設定を開いたときだけ出る)。
 - `App/Settings/`: 設定画面と、ユーザーが選ぶ値(`Preferences`、UserDefaults に保存)。水の色の選択は `WaterColorPicker` を設定画面と調整パネルで共有する。
 - `App/StatusBar/MenuPanel.swift`: アイコンを押すと出るメニュー。標準のメニュー(NSMenu)の中の入力欄はキー入力を受け取れないため、名前をその場で変えられるよう、メニューと同じ見た目のパネルで作っている。
 - `App/StatusBar/Onboarding.swift`: 初めて起動したときにアイコンの下に出す案内(動きの見本と 2 行の説明)。見本はメニューバーと同じ絵(`StatusIcon`)で、アイコンから引っ張る → 離して戻る → カプセルが開いて数え始める → アイコンに戻る、をくり返す。タイマーを始めるかメニューを開くと、もう出さない。

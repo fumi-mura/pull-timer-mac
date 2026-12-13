@@ -39,6 +39,8 @@ final class PaywallController {
         guard let placement = placement() else { return }
         let draft = Self.makeDraft()
         (choices ?? ProChoices(preferences)).restore(to: draft)
+        // 初めての人にも、タイマーのあとに休憩が続く流れが見えるよう、休憩はオンで開く(下書きだけ。買うとこのまま設定になる)
+        draft.breakEnabled = true
         self.draft = draft
         let view = PaywallView(
             choices: draft,

@@ -432,6 +432,16 @@
         }
       }
     },
+    "Pull" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "引っ張る"
+          }
+        }
+      }
+    },
     "Purchased" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -450,6 +460,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pull Timer を終了"
+          }
+        }
+      }
+    },
+    "Release" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "離す"
           }
         }
       }
@@ -607,6 +627,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "上下の色を入れ替える"
+          }
+        }
+      }
+    },
+    "Timer" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タイマー"
           }
         }
       }

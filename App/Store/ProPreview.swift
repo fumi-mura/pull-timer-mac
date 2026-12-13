@@ -9,6 +9,7 @@ import SwiftUI
 /// →(休憩がオンなら)休憩までのカウントダウン → 休憩 → 終わって弾ける。
 /// 見本ではメニューバーと違い、カプセルもいつも真ん中に置く(弾けている間は、そのときの形が真ん中に来るように)。
 /// 上の帯は、使っている人のメニューバーの明るさ(暗いメニューバーなら暗い帯に白い絵)。
+/// 下には今していることを短く出す(引っ張る・離す・タイマー・休憩)。
 /// 「視差効果を減らす」がオンなら、数えている途中で止めておく。
 struct ProPreview: View {
     /// ペイウォールで選んでいるもの(設定とは別)
@@ -63,6 +64,16 @@ struct ProPreview: View {
                     .opacity(frame.cursorOpacity)
             }
             .frame(width: width, height: layout.canvas.height * k, alignment: .topLeading)
+            .overlay(alignment: .bottom) {
+                // 今していること(引っ張る・離す・タイマー・休憩)。待機中は出さない
+                Text(frame.caption?.title ?? "Timer")
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .foregroundStyle(.secondary)
+                    .opacity(frame.caption == nil ? 0 : 1)
+                    .id(frame.caption)
+                    .transition(.opacity)
+                    .animation(.easeInOut(duration: 0.25), value: frame.caption)
+            }
         }
         .accessibilityHidden(true)
     }
@@ -136,6 +147,22 @@ final class ProPreviewModel {
         var anchorWidth: CGFloat = 0
         var cursor: CGPoint
         var cursorOpacity: Double
+        /// 今していることの短い名前(待機中は nil)
+        var caption: Caption?
+    }
+
+    /// 見本の下に出す、今していることの名前
+    enum Caption: Equatable {
+        case pull, release, timer, rest
+
+        var title: LocalizedStringKey {
+            switch self {
+            case .pull: return "Pull"
+            case .release: return "Release"
+            case .timer: return "Timer"
+            case .rest: return "Break"
+            }
+        }
     }
 
     private func painter(for skin: Skin) -> SkinPainter {
@@ -206,7 +233,7 @@ final class ProPreviewModel {
         if reduceMotion {
             let remaining = running * 0.6
             let image = draw(.running(timer(remaining, of: running)))
-            return Frame(image: image, anchorWidth: image.size.width, cursor: origin, cursorOpacity: 0)
+            return Frame(image: image, anchorWidth: image.size.width, cursor: origin, cursorOpacity: 0, caption: .timer)
         }
 
         // 待機中 → 引っ張る
@@ -228,7 +255,7 @@ final class ProPreviewModel {
             // 少し斜めに引っ張る(動物が向きを変えるのが見えるように)
             let cursor = CGPoint(x: origin.x - 12 * u, y: origin.y + Self.reach * u)
             drag.move(to: cursor, at: now)
-            return Frame(image: nil, cursor: cursor, cursorOpacity: 1)
+            return Frame(image: nil, cursor: cursor, cursorOpacity: 1, caption: .pull)
         }
         // 離す → 戻る
         if settle == nil {
@@ -240,7 +267,7 @@ final class ProPreviewModel {
         let cursorOpacity = max(0, 1 - (t - releaseAt) / 0.25)
         if t < runStart {
             enter(.returning, painter: painter)
-            return Frame(image: nil, cursor: drag.cursor, cursorOpacity: cursorOpacity)
+            return Frame(image: nil, cursor: drag.cursor, cursorOpacity: cursorOpacity, caption: .release)
         }
 
         // 数える → 弾ける →(休憩)
@@ -256,6 +283,7 @@ final class ProPreviewModel {
 
         let image: NSImage
         var anchorWidth: CGFloat?
+        var caption = Caption.timer
         if t < finishStart {
             if lastStep != .running {
                 drag.isVisible = false
@@ -289,11 +317,13 @@ final class ProPreviewModel {
             }
         } else if t < breakStart {
             enter(.countdown, painter: painter)
+            caption = .rest
             style.water = Water.mix(style.water, breakColors, CGFloat(min(1, (t - countdownStart) / Self.colorShift)))
             let u = (t - countdownStart) / Self.countdown
             image = draw(.countdown(t: u * Double(FinishPromptController.breakCountdown), next: breakTimer))
         } else if t < breakFinishStart {
             enter(.breakRunning, painter: painter)
+            caption = .rest
             style.water = breakColors
             let remaining = Double(breakSeconds) - (t - breakStart)
             let capsule = timer(remaining, of: Double(breakSeconds))
@@ -301,13 +331,15 @@ final class ProPreviewModel {
             image = draw(.running(capsule), front: (Int(ceil(remaining)), breakSeconds))
         } else {
             enter(.breakFinishing, painter: painter)
+            caption = .rest
             style.water = breakColors
             let width = painter.size(for: breakTimer, style: style).width
             let tf = t - breakFinishStart
             image = draw(.finishing(t: tf, width: width, level: 1, next: .idle))
             anchorWidth = tf < StatusIcon.finishBurstEnd ? width : d
         }
-        return Frame(image: image, anchorWidth: anchorWidth ?? image.size.width, cursor: drag.cursor, cursorOpacity: 0)
+        return Frame(image: image, anchorWidth: anchorWidth ?? image.size.width, cursor: drag.cursor, cursorOpacity: 0,
+                     caption: caption)
     }
 
     /// 場面が変わったら、描き方へ知らせる(動物は終わったときの姿勢を覚える)

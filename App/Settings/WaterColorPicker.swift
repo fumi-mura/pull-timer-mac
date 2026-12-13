@@ -40,18 +40,23 @@ struct WaterColorPicker: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            LazyVGrid(columns: grid, alignment: .leading, spacing: 8) {
-                ForEach(0..<Water.builtInPresets.count, id: \.self) { index in
-                    swatch(index)
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 10) {
+                LazyVGrid(columns: grid, alignment: .leading, spacing: 8) {
+                    ForEach(0..<Water.builtInPresets.count, id: \.self) { index in
+                        swatch(index)
+                    }
+                }
+                LazyVGrid(columns: grid, alignment: .leading, spacing: 8) {
+                    ForEach(Water.builtInPresets.count...preferences.customIndex, id: \.self) { index in
+                        swatch(index)
+                    }
                 }
             }
-            LazyVGrid(columns: grid, alignment: .leading, spacing: 8) {
-                ForEach(Water.builtInPresets.count...preferences.customIndex, id: \.self) { index in
-                    swatch(index)
-                }
-            }
+            .padding(12)
+            RowDivider()
             colorEditor
+                .settingRowPadding()
         }
     }
 

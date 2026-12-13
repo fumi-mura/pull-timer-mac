@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// 設定画面。見出しや枠は付けず、余白でまとまりを分ける。
+/// 設定画面。ふつうの macOS の設定と同じく、まとまりを薄い箱で囲んで短い名前を付け、行は左に名前、右端にコントロール。
 struct SettingsView: View {
     @Bindable var preferences: Preferences
     /// 開発用の項目(調整パネル・初回の案内)を出すか
@@ -18,14 +18,14 @@ struct SettingsView: View {
     static let privacyURL = URL(string: "https://fumi-mura.github.io/pulltimer-mac/privacy/")!
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
+        VStack(alignment: .leading, spacing: 20) {
             ProSettings(
                 preferences: preferences,
                 willChangeToPro: willChangeToPro,
                 showsProMark: !preferences.pro.isPurchased
             )
 
-            VStack(alignment: .leading, spacing: 10) {
+            SettingsGroup("General") {
                 // 終わったタイマーをメニューから消す時刻
                 SettingRow("Clear Finished Timers At") {
                     Picker("Clear Finished Timers At", selection: $preferences.historyClearHour) {
@@ -34,40 +34,48 @@ struct SettingsView: View {
                         }
                     }
                 }
+                RowDivider()
                 SelectableToggle("Haptic Feedback", isOn: $preferences.hapticsEnabled)
+                RowDivider()
                 SelectableToggle("Keep Display On While a Timer Runs", isOn: $preferences.keepDisplayOn)
+                RowDivider()
                 SelectableToggle("Open at Login", isOn: Binding(
                     get: { preferences.launchAtLogin },
                     set: { preferences.setLaunchAtLogin($0) }
                 ))
                 if !notificationsAllowed {
+                    RowDivider()
                     Button("Allow Notifications") {
                         NotificationScheduler.shared.openSettings()
                     }
+                    .settingRowPadding()
                 }
             }
 
             // Pro を買っていなければ、ペイウォールを開くボタンと、購入の復元
             if !preferences.pro.isPurchased {
-                HStack(spacing: 10) {
-                    Button { openPaywall(nil) } label: { Text(verbatim: "Pull Timer Pro") }
-                    Button("Restore Purchase") { Task { await preferences.pro.restore() } }
-                        .disabled(preferences.pro.isBusy)
+                SettingsGroup {
+                    HStack(spacing: 8) {
+                        Text(verbatim: "Pull Timer Pro")
+                        Spacer(minLength: 12)
+                        Button("Restore Purchase") { Task { await preferences.pro.restore() } }
+                            .disabled(preferences.pro.isBusy)
+                        Button("Buy") { openPaywall(nil) }
+                    }
+                    .settingRowPadding()
                 }
             }
 
-            // 開発用の項目は製品の設定と見分けられるよう、例外として見出しを付ける。
-            // Xcode や TestFlight で動いているときも、無料と Pro を切り替えられるように出す
+            // 開発用の項目。Xcode や TestFlight で動いているときも、無料と Pro を切り替えられるように出す
             if showsDeveloper || preferences.pro.canTry {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Developer")
-                        .font(.system(size: 11, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.secondary)
+                SettingsGroup("Developer") {
                     HStack(spacing: 10) {
                         Button("Tuning Panel", action: openTuningPanel)
                         Button("Show Onboarding", action: showOnboarding)
                     }
+                    .settingRowPadding()
                     if preferences.pro.canTry {
+                        RowDivider()
                         // 無料と Pro を切り替えて、ペイウォールや鍵の出方を試す(Xcode・TestFlight・Debug ビルドだけ)
                         SettingRow("Plan") {
                             Picker("Plan", selection: Binding(

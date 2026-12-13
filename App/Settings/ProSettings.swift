@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Pro の機能の設定(水の色・休憩・色の入れ替え・マスコット)。設定画面とペイウォールで同じものを使う
+/// Pro の機能の設定(水の色・休憩・見た目)。まとまりごとに薄い箱で囲む。設定画面とペイウォールで同じものを使う
 /// (ペイウォールでは下書きの設定を渡すので、本物の設定やメニューバーには効かない)。
 struct ProSettings: View {
     @Bindable var preferences: Preferences
@@ -10,56 +10,61 @@ struct ProSettings: View {
     var showsProMark = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            WaterColorPicker(preferences: preferences, willChangeToPro: willChangeToPro, showsProMark: showsProMark)
-
-            breakSettings
-
-            SwapColorsToggle(preferences: preferences, willChangeToPro: willChangeToPro, showsProMark: showsProMark)
-
-            SettingRow("Mascot", showsProMark: showsProMark) {
-                Picker("Mascot", selection: Binding(
-                    get: { preferences.skin },
-                    set: {
-                        if $0 != .none { willChangeToPro() }
-                        preferences.skin = $0
-                    }
-                )) {
-                    ForEach(Skin.allCases) { skin in
-                        Text(skin.title).tag(skin)
-                    }
-                }
+        VStack(alignment: .leading, spacing: 20) {
+            SettingsGroup("Water Color") {
+                WaterColorPicker(preferences: preferences, willChangeToPro: willChangeToPro, showsProMark: showsProMark)
             }
-        }
-    }
 
-    /// 休憩。休憩の長さと色は、その下に少し下げて並べる(休憩がオフなら薄くする)
-    private var breakSettings: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SelectableToggle("Start a Break When a Timer Ends", isOn: Binding(
-                get: { preferences.breakEnabled },
-                set: {
-                    if $0 { willChangeToPro() }
-                    preferences.breakEnabled = $0
-                }
-            ), showsProMark: showsProMark)
-            VStack(alignment: .leading, spacing: 8) {
-                SettingRow("Break Length") {
-                    Picker("Break Length", selection: $preferences.breakMinutes) {
-                        ForEach(Preferences.breakChoices, id: \.self) { minutes in
-                            Text(verbatim: TimeFormat.spoken(minutes * 60)).tag(minutes)
+            SettingsGroup("Break") {
+                breakSettings
+            }
+
+            SettingsGroup("Appearance") {
+                SwapColorsToggle(preferences: preferences, willChangeToPro: willChangeToPro, showsProMark: showsProMark)
+                RowDivider()
+                SettingRow("Mascot", showsProMark: showsProMark) {
+                    Picker("Mascot", selection: Binding(
+                        get: { preferences.skin },
+                        set: {
+                            if $0 != .none { willChangeToPro() }
+                            preferences.skin = $0
+                        }
+                    )) {
+                        ForEach(Skin.allCases) { skin in
+                            Text(skin.title).tag(skin)
                         }
                     }
                 }
-                BreakColorPicker(preferences: preferences)
             }
-            .padding(.leading, 20)
-            .disabled(!preferences.breakEnabled)
-            .opacity(preferences.breakEnabled ? 1 : 0.4)
         }
     }
-}
 
+    /// 休憩。休憩の長さと色は、休憩がオフなら薄くする
+    @ViewBuilder
+    private var breakSettings: some View {
+        SelectableToggle("Start a Break When a Timer Ends", isOn: Binding(
+            get: { preferences.breakEnabled },
+            set: {
+                if $0 { willChangeToPro() }
+                preferences.breakEnabled = $0
+            }
+        ), showsProMark: showsProMark)
+        RowDivider()
+        Group {
+            SettingRow("Break Length") {
+                Picker("Break Length", selection: $preferences.breakMinutes) {
+                    ForEach(Preferences.breakChoices, id: \.self) { minutes in
+                        Text(verbatim: TimeFormat.spoken(minutes * 60)).tag(minutes)
+                    }
+                }
+            }
+            RowDivider()
+            BreakColorPicker(preferences: preferences)
+        }
+        .disabled(!preferences.breakEnabled)
+        .opacity(preferences.breakEnabled ? 1 : 0.4)
+    }
+}
 /// Pro の機能の印。買っていない人に、買うと使える項目を鍵で示す(お試し中と購入後は出さない)
 struct ProMark: View {
     var body: some View {

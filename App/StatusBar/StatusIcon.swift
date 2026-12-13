@@ -365,86 +365,144 @@ enum StatusIcon {
 
     // MARK: - ねこ(スキン)
 
-    /// ねこの表示の大きさ: 左に回し車(待機中の丸と同じ直径)、右に残り時間
-    static func catSize(text: String?, style: Style) -> NSSize {
-        let d = style.diameter
-        guard let text, !text.isEmpty else { return NSSize(width: d, height: d) }
-        let width = catText(text, fontSize: style.fontSize).size().width
-        return NSSize(width: ceil(d + catTextGap(style) + width + 1), height: d)
+    /// ねこの色: 水の色を深くした色。暗いメニューバーでは少しだけ明るくする。
+    /// 数字はいつも白なので、白いねこにはしない(重なると見分けられない)
+    static func catColor(_ style: Style) -> NSColor {
+        style.water.bottom.blended(withFraction: style.dark ? 0.3 : 0.45, of: .black) ?? style.water.bottom
     }
 
-    private static func catTextGap(_ style: Style) -> CGFloat { style.diameter * 0.18 }
+    /// 待機中の丸の縁の寸法: 縁の半径、太さ、ねこが座る内側の半径(水の待機中の丸と同じ縁)
+    static func ringMetrics(radius: CGFloat) -> (ring: CGFloat, line: CGFloat, inner: CGFloat) {
+        let r = radius * 0.9
+        let line = max(0.6, r * 0.13)
+        return (r, line, r - line - 0.4)
+    }
 
-    /// 回し車の中のねこと、右に残り時間。白黒のテンプレート画像(色はメニューバーに合わせてシステムが決める)。
-    /// - Parameters:
-    ///   - pose: ねこの形
-    ///   - rotation: 回し車の回り具合(ラジアン)
-    ///   - width: これより狭くしない(終わって文字が消えていく間、幅を保つ)
-    static func cat(
-        pose: CatFigure.Pose,
-        rotation: CGFloat,
-        text: String?,
-        textAlpha: CGFloat = 1,
-        width: CGFloat = 0,
-        style: Style
-    ) -> NSImage {
-        let natural = catSize(text: text, style: style)
-        let size = NSSize(width: max(natural.width, width), height: natural.height)
-        let image = NSImage(size: size, flipped: false) { rect in
-            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
-            let d = style.diameter
-            ctx.saveGState()
-            // ねこの形は y が下向きなので、上下を返して描く
-            ctx.translateBy(x: 0, y: rect.height)
-            ctx.scaleBy(x: 1, y: -1)
-            drawCat(ctx, center: CGPoint(x: d / 2, y: rect.height / 2), scale: d / (2 * CatFigure.wheelRadius),
-                    pose: pose, rotation: rotation)
-            ctx.restoreGState()
-            if let text, !text.isEmpty, textAlpha > 0.01 {
-                let attributed = catText(text, fontSize: style.fontSize)
-                let font = attributed.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
-                let baseline = (rect.height - (font?.capHeight ?? attributed.size().height)) / 2
-                ctx.saveGState()
-                ctx.setAlpha(textAlpha)
-                attributed.draw(at: CGPoint(x: d + catTextGap(style), y: baseline + (font?.descender ?? 0)))
-                ctx.restoreGState()
-            }
+    /// 待機中(ねこ): 器の縁と、中に座ったねこ。白黒のテンプレート画像
+    static func catIdle(_ style: Style) -> NSImage {
+        let d = style.diameter
+        let image = NSImage(size: NSSize(width: d, height: d), flipped: false) { rect in
+            drawCatGlyph(center: CGPoint(x: rect.midX, y: rect.midY), radius: d / 2, color: .black)
             return true
         }
         image.isTemplate = true
         return image
     }
 
-    /// 回し車(輪と薄い輻)と、その内側のねこ。ctx は y が下向きの座標
-    private static func drawCat(_ ctx: CGContext, center: CGPoint, scale: CGFloat, pose: CatFigure.Pose, rotation: CGFloat) {
+    private static func drawCatGlyph(center: CGPoint, radius: CGFloat, color: NSColor) {
+        guard radius > 0.2, let ctx = NSGraphicsContext.current?.cgContext else { return }
+        let m = ringMetrics(radius: radius)
+        color.setStroke()
+        let ring = NSBezierPath(ovalIn: CGRect(x: center.x - m.ring + m.line / 2, y: center.y - m.ring + m.line / 2,
+                                               width: (m.ring - m.line / 2) * 2, height: (m.ring - m.line / 2) * 2))
+        ring.lineWidth = m.line
+        ring.stroke()
+        guard m.inner > 0 else { return }
         ctx.saveGState()
         ctx.translateBy(x: center.x, y: center.y)
-        ctx.scaleBy(x: scale, y: scale)
-        let wheel = CatFigure.wheel(rotation: rotation)
-        ctx.setFillColor(NSColor.black.withAlphaComponent(CatFigure.spokeAlpha).cgColor)
-        for spoke in wheel.spokes {
-            ctx.addPath(spoke)
-            ctx.fillPath()
-        }
-        ctx.setStrokeColor(NSColor.black.cgColor)
-        ctx.setLineWidth(CatFigure.rim)
-        ctx.addPath(wheel.ring)
-        ctx.strokePath()
-        ctx.addPath(CatFigure.innerClip)
+        let k = m.inner / CatFigure.ringInner
+        // ねこの形は y が下向きなので、上下を返す
+        ctx.scaleBy(x: k, y: -k)
+        ctx.addEllipse(in: CGRect(x: -CatFigure.ringInner, y: -CatFigure.ringInner,
+                                  width: CatFigure.ringInner * 2, height: CatFigure.ringInner * 2))
         ctx.clip()
-        ctx.setFillColor(NSColor.black.cgColor)
-        for part in CatFigure.parts(CatFigure.solve(pose)) {
-            ctx.addPath(part)
-            ctx.fillPath()
-        }
+        fillCat(ctx, CatFigure.solve(CatFigure.sit), color: color)
         ctx.restoreGState()
     }
 
-    private static func catText(_ text: String, fontSize: CGFloat) -> NSAttributedString {
-        NSAttributedString(string: text, attributes: [
-            .font: Fonts.roundedDigits(size: fontSize, weight: .medium),
-            .foregroundColor: NSColor.black,
-        ])
+    private static func fillCat(_ ctx: CGContext, _ solved: CatFigure.Solved, color: NSColor) {
+        ctx.setFillColor(color.cgColor)
+        for part in CatFigure.parts(solved) {
+            ctx.addPath(part)
+            ctx.fillPath()
+        }
+    }
+
+    /// 走っている間(ねこ): 今の水のカプセル(幅も同じ)。ねこが左から右へ走り、ねこの前(右)に残った水が残り時間。
+    /// 数字は真ん中に白で、ねこはその後ろを通る。
+    /// - Parameters:
+    ///   - progress: 経った割合(0 → 1)。水はここから右に残る
+    ///   - pour: 注がれる途中の水の高さの割合(0 → 1)
+    ///   - width: これより狭くしない(終わって文字が消えていく間や、休憩を数える間、幅を保つ)
+    static func catRunning(
+        _ running: Running,
+        progress: CGFloat,
+        pose: CatFigure.Pose,
+        pour: CGFloat = 1,
+        textAlpha: CGFloat = 1,
+        width: CGFloat = 0,
+        style: Style
+    ) -> NSImage {
+        let size = NSSize(width: max(self.size(for: running, style: style).width, width), height: style.diameter)
+        return NSImage(size: size, flipped: false) { rect in
+            drawCatCapsule(running.text, progress: progress, pose: pose, pour: pour, textAlpha: textAlpha, in: rect, style: style)
+            return true
+        }
+    }
+
+    private static func drawCatCapsule(
+        _ text: String,
+        progress: CGFloat,
+        pose: CatFigure.Pose,
+        pour: CGFloat,
+        textAlpha: CGFloat,
+        in rect: CGRect,
+        style: Style
+    ) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        let inner = rect.insetBy(dx: style.waterInset, dy: style.waterInset)
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(roundedRect: inner, xRadius: inner.height / 2, yRadius: inner.height / 2).addClip()
+        let p = min(max(progress, 0), 1)
+        let boundary = inner.minX + inner.width * p
+        let water = CGRect(x: boundary, y: inner.minY, width: inner.maxX - boundary,
+                           height: inner.height * min(max(pour, 0), 1.2))
+        if water.width > 0.05, water.height > 0.05 {
+            fill(NSBezierPath(rect: water), with: style.water, in: inner, alpha: 1)
+        }
+        // ねこはカプセルの高さいっぱい。鼻先が水の端に来るよう置き、カプセルの中から出ないようにする
+        let k = inner.height / 14.5
+        let half = 6.4 * k
+        let x = inner.maxX - half > inner.minX + half
+            ? min(max(boundary - 4 * k, inner.minX + half), inner.maxX - half)
+            : inner.midX
+        ctx.saveGState()
+        ctx.translateBy(x: x, y: inner.midY)
+        ctx.scaleBy(x: k, y: -k)
+        fillCat(ctx, CatFigure.solve(pose, floor: .flat(inner.height / 2 / k - 0.25)), color: catColor(style))
+        ctx.restoreGState()
+        NSGraphicsContext.restoreGraphicsState()
+
+        stroke(capsulePath(rect.insetBy(dx: style.rimWidth / 2, dy: style.rimWidth / 2)), style: style)
+        if textAlpha > 0.01, !text.isEmpty {
+            drawLabel(text, in: rect, fontSize: style.fontSize, colors: style.water, style: style, alpha: textAlpha)
+        }
+    }
+
+    /// 終わったとき(ねこ): 右端で止まって座り、数字は消える。カプセルが縮んで、
+    /// 待機中の丸(縁と座ったねこ)がぷるんと戻る
+    static func catFinishing(at t: TimeInterval, width: CGFloat, stopPose: CatFigure.Pose, text: String?, style: Style) -> NSImage {
+        let d = style.diameter
+        let size = NSSize(width: max(width, d), height: d)
+        return NSImage(size: size, flipped: false) { rect in
+            let t = CGFloat(t)
+            let sit: CGFloat = 0.45, shrinkEnd: CGFloat = 0.8
+            if t < shrinkEnd {
+                let u = easeInOut(t / sit)
+                let pose = CatFigure.Pose.mix(stopPose, CatFigure.sit, u)
+                let w = t < sit ? width : width + (d - width) * easeInOut((t - sit) / (shrinkEnd - sit))
+                let capsuleRect = CGRect(x: rect.midX - w / 2, y: 0, width: w, height: d)
+                drawCatCapsule(text ?? "", progress: 1, pose: pose, pour: 1, textAlpha: max(0, 1 - t / 0.3),
+                               in: capsuleRect, style: style)
+            } else {
+                // 待機中の白黒のアイコンに戻る。テンプレート画像と同じ色合いで描く
+                let u = min(1, (t - shrinkEnd) / 0.6)
+                let scale = max(0.001, 1 - exp(-u * 6) * cos(u * 9) * 0.4)
+                let color = style.dark ? NSColor.white : NSColor.black.withAlphaComponent(0.85)
+                drawCatGlyph(center: CGPoint(x: rect.midX, y: rect.midY), radius: d / 2 * scale, color: color)
+            }
+            return true
+        }
     }
 
     // MARK: - 部品

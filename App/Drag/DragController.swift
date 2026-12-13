@@ -14,6 +14,10 @@ final class DragModel {
     var bottomColor: Color = .blue
     /// ねこスキンの色。メニューバーの白黒のアイコンと同じ(明るいメニューバーなら黒、暗いなら白)
     var ink: Color = .black
+    /// ねこスキン: つままれたねこの揺れ(回転、ラジアン)と、最後にカーソルが動いた時刻。
+    /// 右へ動かすと体は左に残り、止めると揺れが収まる
+    var swingAngle: CGFloat = 0
+    var lastMove: Date = .distantPast
     /// 12 時間になる距離。真下に引っ張ったとき画面下端の少し上に来るよう画面ごとに決める
     var maxDistance: CGFloat = 600
     var isDragging = false
@@ -49,6 +53,12 @@ final class DragModel {
         let stretch = 1 + 0.38 * strength * wobble
         let shift = -rootRadius * 0.45 * strength * wobble
         return (0, release.angle, max(0.6, stretch), shift)
+    }
+
+    /// ある時刻のねこの揺れ。カーソルが止まると振れながら収まる
+    func swing(at date: Date) -> CGFloat {
+        let t = CGFloat(max(0, date.timeIntervalSince(lastMove)))
+        return swingAngle * exp(-t / 0.35) * cos(t * 9)
     }
 }
 
@@ -121,6 +131,8 @@ final class DragController {
         model.maxDistance = max(120, root.y - screen.frame.minY - Tuning.shared.bottomMargin)
         model.seconds = TimeMapping.minSeconds
         model.release = nil
+        model.swingAngle = 0
+        model.lastMove = .distantPast
         model.isDragging = true
         model.isVisible = true
         lastHapticDistance = 0
@@ -130,7 +142,13 @@ final class DragController {
     }
 
     func update(mouse: NSPoint) {
-        model.cursor = toCanvas(mouse)
+        let cursor = toCanvas(mouse)
+        let now = Date()
+        let dx = cursor.x - model.cursor.x
+        let target = min(max(dx * 0.05, -0.7), 0.7)
+        model.swingAngle = model.swing(at: now) * 0.7 + target * 0.3
+        model.lastMove = now
+        model.cursor = cursor
         let seconds = TimeMapping.seconds(progress: Double(model.progress), exponent: Tuning.shared.exponent)
         if seconds != model.seconds { model.seconds = seconds }
         playHaptics(seconds: seconds)
@@ -233,7 +251,7 @@ struct DragOverlayView: View {
             )
             ZStack(alignment: .topLeading) {
                 if Preferences.shared.skin == .cat {
-                    PulledCat(model: model, shape: shape, time: context.date.timeIntervalSinceReferenceDate)
+                    CarriedCat(model: model, shape: shape, date: context.date)
                 } else {
                     pull.fill(gradient(distance: shape.distance, angle: shape.angle))
                 }
@@ -300,69 +318,62 @@ private struct TimeLabel: View {
 
 // MARK: - ねこ
 
-/// ねこスキンの引っ張る形。回し車と座ったねこはそのまま、腰(根元の丸)から先が伸びて、
-/// 先に後ろ足としっぽが付く。伸びるほど腰と胴を太くして、細いひもに見えないようにする。
-/// 形は水と同じ `PullShape`(根元の丸 = 座っている腰)で、離したときのバネと弾みも同じ。
-private struct PulledCat: View {
+/// ねこスキンの引っ張る形。ねこだけをつまんで運び、器の縁(空の丸)はメニューバーの位置に残る。
+/// ねこは首の後ろをつままれてぶら下がり、動かした向きと逆に揺れる。デスクトップでは大きく見せる。
+/// 離すとバネで縁の中へ飛び込み(水と同じ `ReleaseSpring`)、縁が弾んで、座った形に収まる。
+private struct CarriedCat: View {
     let model: DragModel
     let shape: (distance: CGFloat, angle: CGFloat, stretch: CGFloat, shift: CGFloat)
-    let time: TimeInterval
+    let date: Date
 
     var body: some View {
         Canvas { context, _ in
-            let s = model.rootRadius / CatFigure.wheelRadius
-            let toCanvas = CGAffineTransform(translationX: model.origin.x, y: model.origin.y).scaledBy(x: s, y: s)
-            func fill(_ path: CGPath, _ color: Color) {
-                context.fill(Path(path).applying(toCanvas), with: .color(color))
-            }
             let ink = model.ink
-            let wheel = CatFigure.wheel(rotation: 0)
-            for spoke in wheel.spokes { fill(spoke, ink.opacity(CatFigure.spokeAlpha)) }
-            context.stroke(Path(wheel.ring).applying(toCanvas), with: .color(ink), lineWidth: CatFigure.rim * s)
+            let metrics = StatusIcon.ringMetrics(radius: model.rootRadius)
+            guard metrics.inner > 0 else { return }
+            let landed = !model.isDragging && model.release != nil && shape.distance <= 0.5
+            // 縁。飛び込んだあとは引っ張った向きに沿って弾む
+            let wobble = landed ? 1 + (shape.stretch - 1) * 0.3 : 1
+            let ringRadius = (metrics.ring - metrics.line / 2) * wobble
+            let ring = Path(ellipseIn: CGRect(x: model.origin.x - ringRadius, y: model.origin.y - ringRadius,
+                                              width: ringRadius * 2, height: ringRadius * 2))
+            context.stroke(ring, with: .color(ink), lineWidth: metrics.line)
 
-            let sit = CatFigure.sitSolved
-            for part in CatFigure.parts(sit, pulled: true) { fill(part, ink) }
-
-            // 腰: 引っ張る形。根元の丸は座っている腰
-            let direction = CGPoint(x: cos(shape.angle), y: sin(shape.angle))
-            let grow = min(1, shape.distance / (120 * s))
-            let tipRadius = (3.6 + 2.6 * grow) * s
-            let neck = (4.2 + 1.8 * grow) * s
-            let rootRadius = CatFigure.sitHipRadius * s
-            let hip = sit.hip.center.applying(toCanvas)
-            let pull = PullShape(
-                origin: hip,
-                angle: shape.angle,
-                distance: shape.distance,
-                rootRadius: rootRadius,
-                tipRadius: tipRadius,
-                neckWidth: neck,
-                fillet: 30,
-                rootStretch: shape.stretch,
-                rootShift: shape.shift
-            )
-            context.fill(pull.path(in: .zero), with: .color(ink))
-
-            // 先の丸が育ったら、そこに後ろ足としっぽ。まだ小さい間は、しっぽは座ったまま
-            let tip = PullGeometry(
-                distance: shape.distance, rootRadius: rootRadius, tipRadius: tipRadius, neckWidth: neck, fillet: 30
-            ).currentTipRadius
-            let sway = CGFloat(sin(time * 5)) * 0.4
-            let parts: [CGPath]
-            if tip > 0.8 * s {
-                let local = CGPoint(
-                    x: sit.hip.center.x + direction.x * shape.distance / s,
-                    y: sit.hip.center.y + direction.y * shape.distance / s
-                )
-                parts = CatFigure.pulledEnd(tip: local, radius: tip / s, direction: direction, grow: grow, sway: sway)
-            } else {
-                let root = CGPoint(
-                    x: sit.hip.center.x + direction.x * shape.shift / s,
-                    y: sit.hip.center.y + direction.y * shape.shift / s
-                )
-                parts = CatFigure.sittingTail(hipCenter: root, sway: sway)
+            let base = metrics.inner / CatFigure.ringInner * wobble
+            func fill(_ parts: [CGPath], _ transform: CGAffineTransform) {
+                for part in parts {
+                    context.fill(Path(part).applying(transform), with: .color(ink))
+                }
             }
-            for part in parts { fill(part, ink) }
+            if landed {
+                // 縁の中に座る。メニューバーの待機中のアイコンと同じ形
+                var inside = context
+                inside.clip(to: Path(ellipseIn: CGRect(x: model.origin.x - metrics.inner * wobble,
+                                                       y: model.origin.y - metrics.inner * wobble,
+                                                       width: metrics.inner * 2 * wobble, height: metrics.inner * 2 * wobble)))
+                let transform = CGAffineTransform(translationX: model.origin.x, y: model.origin.y).scaledBy(x: base, y: base)
+                for part in CatFigure.parts(CatFigure.solve(CatFigure.sit)) {
+                    inside.fill(Path(part).applying(transform), with: .color(ink))
+                }
+                return
+            }
+
+            // つまんで運ぶ。縁の近くでは座った形に近づけ、つまむ所も体の真ん中に寄せる
+            let direction = CGPoint(x: cos(shape.angle), y: sin(shape.angle))
+            let position = CGPoint(x: model.origin.x + direction.x * shape.distance,
+                                   y: model.origin.y + direction.y * shape.distance)
+            let near = min(max(1 - shape.distance / 40, 0), 1)
+            let blend = near * near * (3 - 2 * near)
+            let pose = CatFigure.Pose.mix(CatFigure.hold, CatFigure.sit, blend)
+            let anchor = CGPoint(x: CatFigure.scruff.x * (1 - blend), y: CatFigure.scruff.y * (1 - blend))
+            let grow = 1 + 1.3 * min(1, shape.distance / 70)
+            let time = date.timeIntervalSinceReferenceDate
+            let sway = model.swing(at: date) + 0.08 * CGFloat(sin(time * 3)) * (1 - blend)
+            let transform = CGAffineTransform(translationX: position.x, y: position.y)
+                .rotated(by: sway * (1 - blend))
+                .scaledBy(x: base * grow, y: base * grow)
+                .translatedBy(x: -anchor.x, y: -anchor.y)
+            fill(CatFigure.parts(CatFigure.solve(pose, floor: .none)), transform)
         }
     }
 }

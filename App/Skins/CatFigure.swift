@@ -1,18 +1,16 @@
 import CoreGraphics
 import Foundation
 
-/// ねこスキン: 回し車の中のねこ。
+/// ねこスキンのねこ。
 ///
-/// 座る形も走る形も、同じ部品(胸・腰・頭・前足・後ろ足・しっぽ)の値(`Pose`)で表し、形の間を補間してつなぐ。
-/// 座る → 引っ張られて伸びる → 飛び込む → かがむ → 走る、が同じ横向きの絵で続く。
-/// 走りは 6 つの形(ロータリーギャロップ)を順に補間し、残り時間が減るほど速く回す。
+/// 座る形・走る形・つままれた形を、同じ部品(胸・腰・頭・前足・後ろ足・しっぽ)の値(`Pose`)で表し、
+/// 形の間を補間してつなぐ。走りは 6 つの形(ロータリーギャロップ)を順に補間して、速さを自由に変えられる。
 ///
-/// 座標は回し車の半径 9pt のときの pt。回し車の中心が原点で、y は下向き。
-/// 角度(度)は 0 が真下、+ が前(右)。描く側で大きさに合わせて拡大し、置く。
+/// 座標は「単位」で表す(待機中の丸の中に座る大きさで、内側の半径が 8.2)。原点は体の真ん中あたり、
+/// y は下向き。角度(度)は 0 が真下、+ が前(右)。描く側で大きさに合わせて拡大し、置く。
 enum CatFigure {
-    static let wheelRadius: CGFloat = 9
-    static let rim: CGFloat = 0.8
-    static var inner: CGFloat { wheelRadius - rim }
+    /// 待機中の丸の内側の半径(単位)。座る形はこの丸の底に座る
+    static let ringInner: CGFloat = 8.2
     static let paw: CGFloat = 0.72
 
     struct Pose {
@@ -63,6 +61,14 @@ enum CatFigure {
         [-1.0, 2.8, -0.3, 2.7, 2.3, -2.7, 0.0, 2.6, 2.4, 5.6, -2.0, 2.5, 4.2, 26, 14, 2.7, 2.6, -14, -46, -24, -58, 200, 15, 0],
     ].map { Pose($0).scaled(0.8) }
 
+    /// 首の後ろをつままれて、ぶら下がる形。体は縦、足としっぽは下へ垂れる
+    static let hold = Pose([
+        0.0, 0.4, -1.2, 2.0, 2.6, 0.0, 3.6, 2.3, 2.8, 1.0, -5.0, 2.4,
+        3.6, 8, -4, 2.0, 2.0, 10, -6, -6, 4, 100, -40, 0,
+    ])
+    /// つまむ所(首の後ろ)。ぶら下がる形はここで吊る
+    static let scruff = CGPoint(x: 0.4, y: -2.6)
+
     /// 走り始める前にかがむ形(縮んで宙に浮く形)。走りはこの番号から数え始める
     static let crouchIndex: CGFloat = 3
 
@@ -75,7 +81,17 @@ enum CatFigure {
 
     // MARK: - 形を置く
 
-    /// 形の値から、足先などが床(回し車の内側の弧)に付く位置を求めた、部品の位置
+    /// 足を着く床
+    enum Floor {
+        /// 待機中の丸の底(半径 ringInner の円の内側)
+        case ring
+        /// 平らな床。原点からの y(単位)
+        case flat(CGFloat)
+        /// 床なし(つままれて宙にいる)。形の値のまま置く
+        case none
+    }
+
+    /// 形の値から求めた、部品の位置
     struct Solved {
         var chest: (center: CGPoint, rx: CGFloat, ry: CGFloat)
         var hip: (center: CGPoint, rx: CGFloat, ry: CGFloat)
@@ -93,26 +109,33 @@ enum CatFigure {
         }
     }
 
-    private static func floorY(at x: CGFloat) -> CGFloat {
-        sqrt(max(inner * inner - x * x, 0))
-    }
-
     private static func leg(_ origin: CGPoint, _ angle: CGFloat, _ length: CGFloat) -> CGPoint {
         let a = angle * .pi / 180
         return CGPoint(x: origin.x + length * sin(a), y: origin.y + length * cos(a))
     }
 
-    static func solve(_ p: Pose) -> Solved {
+    /// 足先などの一番低い所が床にちょうど付くように置く
+    static func solve(_ p: Pose, floor: Floor = .ring) -> Solved {
         let shoulder = CGPoint(x: p[.cx] + 0.25 * p[.crx], y: p[.cy] + 0.35 * p[.cry])
         let hipJoint = CGPoint(x: p[.hx] - 0.05 * p[.hrx], y: p[.hy] + 0.25 * p[.hry])
         let fronts = [leg(shoulder, p[.f1], p[.lf]), leg(shoulder, p[.f2], p[.lf])]
         let knees = [leg(hipJoint, p[.t1], p[.lt]), leg(hipJoint, p[.t2], p[.lt])]
         let backs = [leg(knees[0], p[.s1], p[.ls]), leg(knees[1], p[.s2], p[.ls])]
-        // 一番低い所(足先・お尻・胸の下)が床にちょうど付く高さ
         var contacts = (fronts + backs).map { CGPoint(x: $0.x, y: $0.y + paw) }
         contacts.append(CGPoint(x: p[.hx], y: p[.hy] + p[.hry]))
         contacts.append(CGPoint(x: p[.cx], y: p[.cy] + p[.cry]))
-        let oy = contacts.map { floorY(at: p[.x] + $0.x) - $0.y }.min()! - p[.lift]
+        let oy: CGFloat
+        switch floor {
+        case .ring:
+            oy = contacts.map { point -> CGFloat in
+                let x = p[.x] + point.x
+                return sqrt(max(ringInner * ringInner - x * x, 0)) - point.y
+            }.min()! - p[.lift]
+        case .flat(let y):
+            oy = contacts.map { y - $0.y }.min()! - p[.lift]
+        case .none:
+            oy = 0
+        }
         let o = CGPoint(x: p[.x], y: oy)
         func a(_ point: CGPoint) -> CGPoint { CGPoint(x: point.x + o.x, y: point.y + o.y) }
         return Solved(
@@ -131,100 +154,34 @@ enum CatFigure {
 
     // MARK: - 形
 
-    /// 座っている形の腰。引っ張るときは、ここを根元の丸にする
-    static let sitSolved = solve(sit)
-    static var sitHipRadius: CGFloat { (sitSolved.hip.rx + sitSolved.hip.ry) / 2 }
-
-    /// ねこの部品の形。部品ごとに塗る(重なりで穴があかないように、1 つの形にまとめない)。
-    /// - Parameter pulled: 引っ張っている間。腰・後ろ足・しっぽは描かない(引っ張る形と `pulledEnd` で描く)
-    static func parts(_ s: Solved, pulled: Bool = false) -> [CGPath] {
+    /// ねこの部品の形。部品ごとに塗る(重なりで穴があかないように、1 つの形にまとめない)
+    static func parts(_ s: Solved) -> [CGPath] {
         var parts: [CGPath] = []
         for f in s.fronts {
             parts += taper(s.shoulder, f, 1.35, 0.95)
             parts.append(circle(f, paw * 0.85))
         }
-        if !pulled {
-            for (knee, back) in zip(s.knees, s.backs) {
-                parts += taper(s.hipJoint, knee, 1.9, 1.3)
-                parts += taper(knee, back, 1.1, 0.9)
-                parts.append(circle(back, paw * 0.85))
-            }
+        for (knee, back) in zip(s.knees, s.backs) {
+            parts += taper(s.hipJoint, knee, 1.9, 1.3)
+            parts += taper(knee, back, 1.1, 0.9)
+            parts.append(circle(back, paw * 0.85))
         }
         let (cc, crx, cry) = s.chest
         let (hc, hrx, hry) = s.hip
         parts.append(ellipse(cc, crx, cry))
-        if pulled {
-            parts.append(polygon([
-                CGPoint(x: cc.x, y: cc.y - cry * 0.92), CGPoint(x: hc.x, y: hc.y - hry * 0.5),
-                CGPoint(x: hc.x, y: hc.y + hry * 0.3), CGPoint(x: cc.x, y: cc.y + cry * 0.6),
-            ]))
-        } else {
-            parts.append(ellipse(hc, hrx, hry))
-            // 胸と腰をつなぐ胴。背中はまっすぐ、おなかは少し上がる
-            parts.append(polygon([
-                CGPoint(x: cc.x, y: cc.y - cry * 0.92), CGPoint(x: hc.x, y: hc.y - hry * 0.92),
-                CGPoint(x: hc.x, y: hc.y + hry * 0.6), CGPoint(x: cc.x, y: cc.y + cry * 0.6),
-            ]))
-        }
+        parts.append(ellipse(hc, hrx, hry))
+        // 胸と腰をつなぐ胴。背中はまっすぐ、おなかは少し上がる
+        parts.append(polygon([
+            CGPoint(x: cc.x, y: cc.y - cry * 0.92), CGPoint(x: hc.x, y: hc.y - hry * 0.92),
+            CGPoint(x: hc.x, y: hc.y + hry * 0.6), CGPoint(x: cc.x, y: cc.y + cry * 0.6),
+        ]))
         let (hd, hr) = s.head
         parts.append(circle(hd, hr))
         parts += taper(hd, CGPoint(x: cc.x + crx * 0.3, y: cc.y - cry * 0.3), hr * 1.3, cry * 1.3)
         parts += ears(hd, hr)
-        if !pulled {
-            parts += tail(from: s.tailStart, angle: s.tail0, curl: s.curl, length: hr * 2.7)
-        }
+        parts += tail(from: s.tailStart, angle: s.tail0, curl: s.curl, length: hr * 2.7)
         return parts
     }
-
-    /// 引っ張っている間の腰の先: 後ろ足 2 本としっぽ。
-    /// - Parameters:
-    ///   - tip: 先の丸の中心
-    ///   - radius: 先の丸の今の半径
-    ///   - direction: 引っ張る向き(単位ベクトル)
-    ///   - grow: 伸びた割合(0 → 1)。伸びるほど足としっぽを大きくする
-    ///   - sway: しっぽの揺れ(-1 → 1)
-    static func pulledEnd(tip: CGPoint, radius: CGFloat, direction: CGPoint, grow: CGFloat, sway: CGFloat) -> [CGPath] {
-        let perp = CGPoint(x: -direction.y, y: direction.x)
-        var parts: [CGPath] = []
-        for side: CGFloat in [-1, 1] {
-            let paw = CGPoint(
-                x: tip.x + direction.x * radius * 0.85 + perp.x * side * radius * 0.5,
-                y: tip.y + direction.y * radius * 0.85 + perp.y * side * radius * 0.5
-            )
-            parts.append(circle(paw, 1.1 + 0.6 * grow))
-        }
-        let theta = atan2(perp.y, perp.x) * 180 / .pi + 30 * sway
-        let start = CGPoint(x: tip.x + perp.x * radius * 0.7, y: tip.y + perp.y * radius * 0.7)
-        parts += tail(from: start, angle: theta, curl: 70, length: 9.5 * grow + 1, width: 1.3 + 0.5 * grow)
-        return parts
-    }
-
-    /// 座っているときのしっぽ(引っ張り始め、先の丸がまだ小さい間)
-    static func sittingTail(hipCenter: CGPoint, sway: CGFloat) -> [CGPath] {
-        let r = sitHipRadius
-        let start = CGPoint(x: hipCenter.x - r * 0.85, y: hipCenter.y + r * 0.1)
-        return tail(from: start, angle: sit[.tail0] + 6 * sway, curl: sit[.curl], length: sit[.headR] * 2.7)
-    }
-
-    /// 回し車の輪と、薄い輻(や)。輻が回って、走っているのが分かる
-    static func wheel(rotation: CGFloat) -> (ring: CGPath, spokes: [CGPath]) {
-        let r = wheelRadius - rim / 2
-        let ring = CGPath(ellipseIn: CGRect(x: -r, y: -r, width: r * 2, height: r * 2), transform: nil)
-        let spokes = (0..<4).flatMap { k -> [CGPath] in
-            let a = rotation + CGFloat(k) * .pi / 2
-            return taper(.zero, CGPoint(x: inner * cos(a), y: inner * sin(a)), 0.45, 0.45)
-        }
-        return (ring, spokes)
-    }
-
-    /// 回し車の内側(走るねこの足やしっぽが外へ出ないよう、ここで切る)
-    static var innerClip: CGPath {
-        let r = inner - 0.1
-        return CGPath(ellipseIn: CGRect(x: -r, y: -r, width: r * 2, height: r * 2), transform: nil)
-    }
-
-    /// 輻の濃さ
-    static let spokeAlpha: CGFloat = 0.31
 
     // MARK: - 部品の形
 

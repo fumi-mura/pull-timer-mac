@@ -52,7 +52,6 @@ final class StatusItemController: NSObject {
     /// かがむ時間と、走りが一番速くなるまでの時間
     private static let catCrouch: TimeInterval = 0.22
     private static let catRamp: TimeInterval = 0.5
-    private static let catSitDuration: TimeInterval = 0.45
 
     init(store: TimerStore) {
         self.store = store
@@ -261,33 +260,33 @@ final class StatusItemController: NSObject {
     // MARK: - ねこ
 
     /// ねこスキンのメニューバー。
-    /// 走っている間: 回し車の中を走る。残りが半分を切ると速くなり、残り 1 割で倍、最後の 10 秒は全力。
-    /// 終わったとき: 止まって座り、残り時間の文字は消える。休憩を待つなら座ったまま数を数える
+    /// 待機中: 器の縁の中に座ったねこ。
+    /// 走っている間: 水のカプセルの中を左から右へ走り、ねこの前(右)に残った水が残り時間。
+    /// 残りが半分を切ると速くなり、残り 1 割で倍近く、最後の 10 秒は全力。
+    /// 終わったとき: 右端で座り、数字が消え、カプセルが縮んで待機中の丸に戻る。
+    /// 休憩を待つ間は、左端に座ったねこの前に水が満ちていき、数字が数える
     private func catImage(style: StatusIcon.Style) -> NSImage {
         let now = Date()
-        let sit = CatFigure.sit
         if let start = finishPrompt.countdownStart, now >= start, let next = countdownNext {
             let t = now.timeIntervalSince(start)
             let total = FinishPromptController.breakCountdown
             let number = max(1, total - Int(t))
             let text = t > Double(total) - 0.35 ? next.text : "\(number)"
-            return StatusIcon.cat(pose: sit, rotation: 0, text: text,
-                                  width: StatusIcon.catSize(text: next.text, style: style).width, style: style)
+            let u = CGFloat(min(1, t / max(0.1, Double(total) - 0.35)))
+            return StatusIcon.catRunning(
+                StatusIcon.Running(text: text, level: 1, layers: 1),
+                progress: 0, pose: CatFigure.sit, pour: u * u * (3 - 2 * u),
+                width: StatusIcon.size(for: next, style: style).width, style: style
+            )
         }
         if let finish, running == nil {
-            let t = now.timeIntervalSince(finish.start)
-            let u = CGFloat(min(1, t / Self.catSitDuration))
-            let pose = CatFigure.Pose.mix(catStop?.pose ?? sit, sit, u * u * (3 - 2 * u))
-            return StatusIcon.cat(pose: pose, rotation: catRotation, text: catStop?.text,
-                                  textAlpha: max(0, 1 - CGFloat(t) / 0.3), width: finish.width, style: style)
+            return StatusIcon.catFinishing(at: now.timeIntervalSince(finish.start), width: finish.width,
+                                           stopPose: catStop?.pose ?? CatFigure.sit, text: catStop?.text, style: style)
         }
-        guard let running else {
-            return StatusIcon.cat(pose: sit, rotation: 0, text: nil, style: style)
-        }
-        return StatusIcon.cat(pose: currentCatPose(at: now), rotation: catRotation, text: running.text, style: style)
+        guard let running else { return StatusIcon.catIdle(style) }
+        return StatusIcon.catRunning(running, progress: 1 - running.level, pose: currentCatPose(at: now),
+                                     pour: currentWave().pour, style: style)
     }
-
-    private var catRotation: CGFloat { -catPhase * 0.5 }
 
     /// 今の走りの形。描くたびに、経った時間と速さの分だけ進める
     private func currentCatPose(at now: Date) -> CatFigure.Pose {

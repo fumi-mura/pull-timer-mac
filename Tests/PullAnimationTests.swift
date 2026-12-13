@@ -89,8 +89,11 @@ final class LivePreviewTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = Preferences(defaults: defaults, pro: Pro(defaults: defaults, purchased: true))
         preferences.breakEnabled = false
+        print("LivePreview reduceMotion(system) \(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)")
+        // 走らせる Mac の「視差効果を減らす」によらず、動く見本を確かめる
         let host = NSHostingView(rootView: ProPreview(preferences: preferences, secondsStyle: .underHour, width: 332,
-                                                     margin: 0, darkMenuBar: true))
+                                                     margin: 0, darkMenuBar: true)
+            .environment(\.accessibilityReduceMotion, false))
         host.frame = NSRect(x: 0, y: 0, width: 332, height: 260)
         let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 332, height: 260), styleMask: [.borderless],
                               backing: .buffered, defer: false)

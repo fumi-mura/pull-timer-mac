@@ -31,7 +31,7 @@ struct WaterColorPicker: View {
     var onCopy: (String) -> Void = { _ in }
     /// Pro の色(最初の色のほか・カスタム・入れ替え)に変える前に呼ぶ。設定画面では、Pro でなければペイウォールを開く
     var willChangeToPro: () -> Void = {}
-    /// 色の名前の横に「Pro」と出すか
+    /// 色の名前の横に鍵を出すか
     var showsProMark = false
     @State private var hoveredIndex: Int?
 

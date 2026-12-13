@@ -20,7 +20,7 @@ struct SettingsView: View {
             ProSettings(
                 preferences: preferences,
                 willChangeToPro: { if !preferences.pro.isUnlocked { openPaywall() } },
-                showsProMark: !preferences.pro.isPurchased
+                showsProMark: !preferences.pro.isUnlocked
             )
 
             VStack(alignment: .leading, spacing: 10) {

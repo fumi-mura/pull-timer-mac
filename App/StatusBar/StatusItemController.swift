@@ -18,7 +18,9 @@ final class StatusItemController: NSObject {
         openPaywall: { [weak self] in self?.paywall.show() }
     )
     /// Pull Timer Pro のペイウォール(開いている間は Pro をお試しで使える)
-    private lazy var paywall = PaywallController(store: store, preferences: preferences)
+    private lazy var paywall = PaywallController(store: store, preferences: preferences) { [weak self] in
+        self?.panelTop
+    }
     /// 今メニューバーに出しているもの(nil なら待機中のまん丸)
     private var running: StatusIcon.Running?
     /// 終わる演出。始まった時刻、そのときのカプセルの幅と水位
@@ -105,13 +107,24 @@ final class StatusItemController: NSObject {
     private func showOnboarding() {
         guard !OnboardingController.isDone else { return }
         let anchor = self.anchor
-        // ノッチの後ろに隠れているなど、アイコンが見えていないときは画面の上の真ん中に出す
-        var iconVisible = false
-        if let anchor, let window = statusItem.button?.window {
-            let center = NSPoint(x: anchor.rect.midX, y: anchor.rect.midY)
-            iconVisible = window.occlusionState.contains(.visible) && anchor.screen.frame.contains(center)
+        onboarding.showIfNeeded(below: anchor?.rect, on: anchor?.screen, iconVisible: iconVisible(anchor))
+    }
+
+    /// ノッチの後ろに隠れているなどで、アイコンが見えていないか
+    private func iconVisible(_ anchor: (rect: NSRect, screen: NSScreen)?) -> Bool {
+        guard let anchor, let window = statusItem.button?.window else { return false }
+        let center = NSPoint(x: anchor.rect.midX, y: anchor.rect.midY)
+        return window.occlusionState.contains(.visible) && anchor.screen.frame.contains(center)
+    }
+
+    /// アイコンから垂らすパネル(ペイウォール)の上端の中央。アイコンが見えていないときは画面の上の真ん中
+    private var panelTop: (point: NSPoint, screen: NSScreen)? {
+        let anchor = self.anchor
+        if let anchor, iconVisible(anchor) {
+            return (NSPoint(x: anchor.rect.midX, y: anchor.rect.minY - 4), anchor.screen)
         }
-        onboarding.showIfNeeded(below: anchor?.rect, on: anchor?.screen, iconVisible: iconVisible)
+        guard let screen = anchor?.screen ?? NSScreen.main else { return nil }
+        return (NSPoint(x: screen.visibleFrame.midX, y: screen.visibleFrame.maxY - 8), screen)
     }
 
     /// 開発用: 案内を済ませた記録を消して、もう一度出す

@@ -6,7 +6,7 @@ struct ProSettings: View {
     @Bindable var preferences: Preferences
     /// Pro の機能に変える前に呼ぶ(設定画面では、Pro でなければペイウォールを開く)
     var willChangeToPro: () -> Void = {}
-    /// 項目の横に「Pro」と出すか(買っていない人の設定画面)
+    /// 項目の横に鍵を出すか(買っていない人の設定画面)
     var showsProMark = false
 
     var body: some View {
@@ -66,11 +66,13 @@ struct ProSettings: View {
     }
 }
 
-/// Pro の機能の印(買っていない人に、どれが Pro かを文字で示す。装飾のアイコンは使わない)
+/// Pro の機能の印。買っていない人に、買うと使える項目を鍵で示す(お試し中と購入後は出さない)
 struct ProMark: View {
     var body: some View {
-        Text(verbatim: "Pro")
-            .font(.system(size: 11, weight: .semibold, design: .rounded))
+        Image(systemName: "lock.fill")
+            .font(.system(size: 10))
             .foregroundStyle(.secondary)
+            .help(Text(verbatim: "Pull Timer Pro"))
+            .accessibilityLabel(Text(verbatim: "Pull Timer Pro"))
     }
 }

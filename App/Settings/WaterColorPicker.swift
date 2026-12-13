@@ -8,16 +8,13 @@ struct SwapColorsToggle: View {
     var showsProMark = false
 
     var body: some View {
-        HStack(spacing: 8) {
-            SelectableToggle("Swap Top and Bottom Colors", isOn: Binding(
-                get: { preferences.swapColors },
-                set: {
-                    if $0 { willChangeToPro() }
-                    preferences.swapColors = $0
-                }
-            ))
-            if showsProMark { ProMark() }
-        }
+        SelectableToggle("Swap Top and Bottom Colors", isOn: Binding(
+            get: { preferences.swapColors },
+            set: {
+                if $0 { willChangeToPro() }
+                preferences.swapColors = $0
+            }
+        ), showsProMark: showsProMark)
     }
 }
 
@@ -187,15 +184,14 @@ struct WaterColorPicker: View {
     }
 }
 
-/// 休憩の間の水の色。休憩の長さの右に、今の色の小さな見本を置き、押すとふだんの色と同じ見本が並ぶ小さな窓を出す
+/// 休憩の間の水の色。右端に今の色の小さな見本を置き、押すとふだんの色と同じ見本が並ぶ小さな窓を出す
 /// (選んだものは輪で示す。カスタムの「＋」はない)
 struct BreakColorPicker: View {
     @Bindable var preferences: Preferences
     @State private var choosing = false
 
     var body: some View {
-        HStack(spacing: 6) {
-            Text("Break Color")
+        SettingRow("Break Color") {
             Button {
                 choosing = true
             } label: {

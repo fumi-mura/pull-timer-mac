@@ -41,13 +41,13 @@ struct SettingsView: View {
 
             VStack(alignment: .leading, spacing: 10) {
                 // 終わったタイマーをメニューから消す時刻
-                Picker("Clear Finished Timers At", selection: $preferences.historyClearHour) {
-                    ForEach(FinishedCleanup.hourChoices, id: \.self) { hour in
-                        Text(verbatim: String(format: "%d:00", hour)).tag(hour)
+                SettingRow("Clear Finished Timers At") {
+                    Picker("Clear Finished Timers At", selection: $preferences.historyClearHour) {
+                        ForEach(FinishedCleanup.hourChoices, id: \.self) { hour in
+                            Text(verbatim: String(format: "%d:00", hour)).tag(hour)
+                        }
                     }
                 }
-                .fixedSize()
-                .selectableTitle("Clear Finished Timers At")
                 SelectableToggle("Haptic Feedback", isOn: $preferences.hapticsEnabled)
                 SelectableToggle("Keep Display On While a Timer Runs", isOn: $preferences.keepDisplayOn)
                 SelectableToggle("Open at Login", isOn: Binding(
@@ -106,7 +106,7 @@ struct SettingsView: View {
             .font(.system(size: 11, design: .rounded))
         }
         .font(.system(size: 13, design: .rounded))
-        // 設定の名前や版を選んでコピーできるように(SelectableToggle と selectableTitle)
+        // 設定の名前や版を選んでコピーできるように(`SettingRow`・`SelectableToggle`)
         .textSelection(.enabled)
         .padding(24)
         .frame(width: 380, alignment: .leading)

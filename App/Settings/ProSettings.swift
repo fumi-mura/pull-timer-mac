@@ -17,7 +17,7 @@ struct ProSettings: View {
 
             SwapColorsToggle(preferences: preferences, willChangeToPro: willChangeToPro, showsProMark: showsProMark)
 
-            HStack(spacing: 8) {
+            SettingRow("Mascot", showsProMark: showsProMark) {
                 Picker("Mascot", selection: Binding(
                     get: { preferences.skin },
                     set: {
@@ -29,39 +29,33 @@ struct ProSettings: View {
                         Text(skin.title).tag(skin)
                     }
                 }
-                .fixedSize()
-                .selectableTitle("Mascot")
-                if showsProMark { ProMark() }
             }
         }
     }
 
-    /// 休憩。名前が長い言語でも切れないよう、休憩の長さと色は次の行に並べる
+    /// 休憩。休憩の長さと色は、その下に少し下げて並べる(休憩がオフなら薄くする)
     private var breakSettings: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                SelectableToggle("Start a Break When a Timer Ends", isOn: Binding(
-                    get: { preferences.breakEnabled },
-                    set: {
-                        if $0 { willChangeToPro() }
-                        preferences.breakEnabled = $0
-                    }
-                ))
-                if showsProMark { ProMark() }
-            }
-            HStack(spacing: 16) {
-                Picker("Break Length", selection: $preferences.breakMinutes) {
-                    ForEach(Preferences.breakChoices, id: \.self) { minutes in
-                        Text(verbatim: TimeFormat.spoken(minutes * 60)).tag(minutes)
+        VStack(alignment: .leading, spacing: 8) {
+            SelectableToggle("Start a Break When a Timer Ends", isOn: Binding(
+                get: { preferences.breakEnabled },
+                set: {
+                    if $0 { willChangeToPro() }
+                    preferences.breakEnabled = $0
+                }
+            ), showsProMark: showsProMark)
+            VStack(alignment: .leading, spacing: 8) {
+                SettingRow("Break Length") {
+                    Picker("Break Length", selection: $preferences.breakMinutes) {
+                        ForEach(Preferences.breakChoices, id: \.self) { minutes in
+                            Text(verbatim: TimeFormat.spoken(minutes * 60)).tag(minutes)
+                        }
                     }
                 }
-                .fixedSize()
-                .selectableTitle("Break Length")
                 BreakColorPicker(preferences: preferences)
-                    .opacity(preferences.breakEnabled ? 1 : 0.4)
             }
             .padding(.leading, 20)
             .disabled(!preferences.breakEnabled)
+            .opacity(preferences.breakEnabled ? 1 : 0.4)
         }
     }
 }

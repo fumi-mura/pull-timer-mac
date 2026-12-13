@@ -73,8 +73,8 @@ struct SettingsView: View {
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
                 Spacer()
-                Link("Support", destination: Self.supportURL)
-                Link("Privacy Policy", destination: Self.privacyURL)
+                QuietLink("Support", destination: Self.supportURL)
+                QuietLink("Privacy Policy", destination: Self.privacyURL)
             }
             .font(.system(size: 11, design: .rounded))
         }
@@ -113,6 +113,31 @@ struct SettingsView: View {
         let version = info?["CFBundleShortVersionString"] as? String ?? "?"
         let build = info?["CFBundleVersion"] as? String ?? "?"
         return "Pull Timer \(version) (\(build))"
+    }
+}
+
+/// 目立たせないリンク。ふだんは版の表示と同じ薄い文字で、カーソルを乗せると下線と指のカーソルでリンクだとわかる
+private struct QuietLink: View {
+    let title: LocalizedStringKey
+    let destination: URL
+    @State private var hovering = false
+
+    init(_ title: LocalizedStringKey, destination: URL) {
+        self.title = title
+        self.destination = destination
+    }
+
+    var body: some View {
+        Link(destination: destination) {
+            Text(title)
+                .underline(hovering)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .onHover { inside in
+            hovering = inside
+            if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+        }
     }
 }
 

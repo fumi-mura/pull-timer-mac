@@ -5,7 +5,7 @@ import Foundation
 enum FinishedCleanup {
     static let defaultHour = 3
     /// 設定で選べる時刻
-    static let hourChoices = [0, 2, 3, 4, 5, 6]
+    static let hourChoices = Array(0...5)
 
     /// now 以前で一番新しい hour 時。これより前に終わったものは消す
     static func cutoff(before now: Date, hour: Int = defaultHour, calendar: Calendar = .current) -> Date {

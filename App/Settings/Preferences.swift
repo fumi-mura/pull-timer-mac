@@ -110,6 +110,9 @@ final class Preferences {
         if colorPreset < 0 || colorPreset > Water.builtInPresets.count + userPresets.count {
             colorPreset = 0
         }
+        if !FinishedCleanup.hourChoices.contains(historyClearHour) {
+            historyClearHour = FinishedCleanup.defaultHour
+        }
         if breakColorPreset < 0 || breakColorPreset >= Water.builtInPresets.count + userPresets.count {
             breakColorPreset = Water.breakDefaultPreset
         }

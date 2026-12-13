@@ -92,8 +92,7 @@ final class LivePreviewTests: XCTestCase {
         print("LivePreview reduceMotion(system) \(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)")
         // 走らせる Mac の「視差効果を減らす」によらず、動く見本を確かめる
         let host = NSHostingView(rootView: ProPreview(preferences: preferences, secondsStyle: .underHour, width: 332,
-                                                     margin: 0, darkMenuBar: true)
-            .environment(\.accessibilityReduceMotion, false))
+                                                     margin: 0, darkMenuBar: true, reduceMotionOverride: false))
         host.frame = NSRect(x: 0, y: 0, width: 332, height: 260)
         let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 332, height: 260), styleMask: [.borderless],
                               backing: .buffered, defer: false)

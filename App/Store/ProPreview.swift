@@ -20,7 +20,10 @@ struct ProPreview: View {
     var margin: CGFloat
     /// 使っている人のメニューバーが暗いか
     var darkMenuBar: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 「視差効果を減らす」を、システムの設定の代わりに決める(テストで動きを確かめるため)
+    var reduceMotionOverride: Bool?
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private var reduceMotion: Bool { reduceMotionOverride ?? systemReduceMotion }
     @State private var model = ProPreviewModel()
 
     var body: some View {

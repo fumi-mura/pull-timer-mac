@@ -19,7 +19,7 @@ final class StatusItemController: NSObject {
     )
     /// Pull Timer Pro のペイウォール(開いている間は Pro をお試しで使える)
     private lazy var paywall = PaywallController(preferences: preferences) { [weak self] in
-        self?.panelTop
+        self?.panelPlacement
     }
     /// 今メニューバーに出しているもの(nil なら待機中のまん丸)
     private var running: StatusIcon.Running?
@@ -106,8 +106,7 @@ final class StatusItemController: NSObject {
 
     private func showOnboarding() {
         guard !OnboardingController.isDone else { return }
-        let anchor = self.anchor
-        onboarding.showIfNeeded(below: anchor?.rect, on: anchor?.screen, iconVisible: iconVisible(anchor))
+        onboarding.showIfNeeded(at: panelPlacement)
     }
 
     /// ノッチの後ろに隠れているなどで、アイコンが見えていないか
@@ -117,8 +116,8 @@ final class StatusItemController: NSObject {
         return window.occlusionState.contains(.visible) && anchor.screen.frame.contains(center)
     }
 
-    /// アイコンから垂らすパネル(ペイウォール)の上端の中央。アイコンが見えていないときは画面の上の真ん中
-    private var panelTop: PanelPlacement? {
+    /// アイコンから垂らすパネル(初回の案内・ペイウォール)の上端の中央。アイコンが見えていないときは画面の上の真ん中
+    private var panelPlacement: PanelPlacement? {
         let anchor = self.anchor
         if let anchor, iconVisible(anchor) {
             return PanelPlacement(point: NSPoint(x: anchor.rect.midX, y: anchor.rect.minY - 4), screen: anchor.screen,

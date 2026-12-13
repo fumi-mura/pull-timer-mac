@@ -79,6 +79,70 @@ final class ProPreviewTests: XCTestCase {
             }
         }
     }
+
+    /// 初回の案内の見本も一周描ける。引っ張っている間は時間が決まり、数えたあとは丸へ縮んで戻る
+    func testOnboardingPreviewDrawsWholeCycle() {
+        let style = StatusIcon.Style(tuning: Tuning.shared, dark: false, water: Water.standardColors)
+        let model = ProPreviewModel(options: .onboarding)
+        let layout = model.layout(skin: .none, style: style, breakSeconds: 300, secondsStyle: .underHour, width: 208)
+        XCTAssertEqual(layout.scale, 1)
+        let start = Date()
+        var pulled = 0
+        for step in 0..<120 {
+            let frame = model.frame(
+                at: start.addingTimeInterval(Double(step) * 0.05), skin: .none, style: style,
+                breakColors: Water.colors(builtIn: Water.breakDefaultPreset), breakEnabled: false,
+                breakSeconds: 300, secondsStyle: .underHour, layout: layout, reduceMotion: false
+            )
+            if frame.caption == .pull { pulled = max(pulled, model.drag.seconds) }
+        }
+        XCTAssertGreaterThan(pulled, TimeMapping.minSeconds)
+    }
+
+    /// 一周の場面の順番(ペイウォール: 弾けて終わり、休憩が続く)
+    func testFinishScheduleWithBreak() {
+        typealias Schedule = ProPreviewModel.Schedule
+        var schedule = Schedule(ending: .finish, release: nil)
+        XCTAssertEqual(schedule.scene(at: 0.1, breakEnabled: true).rounded, .idle)
+        XCTAssertEqual(schedule.scene(at: Schedule.idle, breakEnabled: true).rounded, .pulling(progress: 0))
+        XCTAssertEqual(schedule.scene(at: Schedule.idle + Schedule.pull + 0.1, breakEnabled: true).rounded, .pulling(progress: 1))
+        schedule.release = .init(settle: 1, impact: 0.5, returnSpeed: 1)
+        let runStart = schedule.releaseAt + 1
+        XCTAssertEqual(schedule.scene(at: runStart - 0.5, breakEnabled: true).rounded, .returning(sinceRelease: 0.5))
+        XCTAssertEqual(schedule.scene(at: runStart + 1, breakEnabled: true).rounded, .running(elapsed: 1))
+        let finish = runStart + Double(ProPreviewModel.timerSeconds)
+        XCTAssertEqual(schedule.scene(at: finish + 0.1, breakEnabled: true).rounded, .finishing(0.1))
+        let countdown = finish + StatusIcon.finishDuration
+        XCTAssertEqual(schedule.scene(at: countdown + 0.1, breakEnabled: true).rounded, .countdown(0.1))
+        XCTAssertEqual(schedule.scene(at: countdown + 0.1, breakEnabled: false).rounded, .over)
+        let rest = countdown + Schedule.countdown
+        XCTAssertEqual(schedule.scene(at: rest + 0.1, breakEnabled: true).rounded, .breakRunning(0.1))
+        let restFinish = rest + Schedule.breakShown
+        XCTAssertEqual(schedule.scene(at: restFinish + 0.1, breakEnabled: true).rounded, .breakFinishing(0.1))
+        XCTAssertEqual(schedule.scene(at: restFinish + StatusIcon.finishDuration + 0.1, breakEnabled: true).rounded, .over)
+    }
+
+    /// 根元に届くまでをゆっくり描くときは、届くまでの時間だけが延びる
+    func testSlowReturnOnlyStretchesUntilImpact() {
+        let schedule = ProPreviewModel.Schedule(ending: .finish, release: .init(settle: 1, impact: 0.5, returnSpeed: 0.5))
+        let runStart = schedule.releaseAt + 0.5 / 0.5 + 0.5
+        XCTAssertEqual(schedule.scene(at: runStart - 0.01, breakEnabled: false).rounded, .returning(sinceRelease: runStart - 0.01 - schedule.releaseAt).rounded)
+        XCTAssertEqual(schedule.scene(at: runStart + 0.01, breakEnabled: false).rounded, .running(elapsed: 0.01))
+    }
+
+    /// 初回の案内: 少し数えたら丸へ縮み、初めに戻る
+    func testCloseSchedule() {
+        typealias Schedule = ProPreviewModel.Schedule
+        let schedule = Schedule(ending: .close, release: .init(settle: 1, impact: 0.5, returnSpeed: 1))
+        let runStart = schedule.releaseAt + 1
+        XCTAssertEqual(schedule.scene(at: runStart + 1, breakEnabled: true).rounded, .running(elapsed: 1))
+        if case .closing(_, let progress) = schedule.scene(at: runStart + Schedule.runShown + Schedule.close / 2, breakEnabled: true) {
+            XCTAssertEqual(progress, 0.5, accuracy: 0.01)
+        } else {
+            XCTFail("closing")
+        }
+        XCTAssertEqual(schedule.scene(at: runStart + Schedule.runShown + Schedule.close + 0.1, breakEnabled: true).rounded, .over)
+    }
 }
 
 final class ProChoicesTests: XCTestCase {
@@ -147,5 +211,23 @@ final class ProChoicesTests: XCTestCase {
         XCTAssertEqual(prefs.userPresets[1].top, Water.builtInPresets[1].top)
         XCTAssertEqual(prefs.userPresets[1].bottom, 0x123456)
         XCTAssertEqual(Set(prefs.userPresets.map(\.name)).count, 2)
+    }
+}
+
+private extension ProPreviewModel.Schedule.Scene {
+    /// 時刻の足し引きの小さな誤差をなくして比べる
+    var rounded: Self {
+        func r(_ x: Double) -> Double { (x * 1_000_000).rounded() / 1_000_000 }
+        switch self {
+        case .idle, .over: return self
+        case .pulling(let p): return .pulling(progress: r(p))
+        case .returning(let t): return .returning(sinceRelease: r(t))
+        case .running(let t): return .running(elapsed: r(t))
+        case .closing(let t, let p): return .closing(elapsed: r(t), progress: r(p))
+        case .finishing(let t): return .finishing(r(t))
+        case .countdown(let t): return .countdown(r(t))
+        case .breakRunning(let t): return .breakRunning(r(t))
+        case .breakFinishing(let t): return .breakFinishing(r(t))
+        }
     }
 }

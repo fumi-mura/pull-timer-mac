@@ -349,8 +349,15 @@ struct DragOverlayView: View {
 struct DragOverlayFrame: View {
     let model: DragModel
     let date: Date
-    /// 引っ張っている間の時間を出すか(ペイウォールの見本では出さない)
-    var showsLabel = true
+    /// 引っ張っている間に出す時間(nil なら出さない。ペイウォールの見本では出さない)
+    var label: LabelStyle? = .full
+
+    enum LabelStyle {
+        /// 合計時間と終了時刻(本物)
+        case full
+        /// 合計時間だけを小さく(初回の案内)
+        case compact
+    }
 
     var body: some View {
         let shape = model.shape(at: date)
@@ -375,8 +382,11 @@ struct DragOverlayFrame: View {
             }
 
             // 取り消しになる所では時間を出さない(離しても始まらないことが分かる)
-            if showsLabel, model.isDragging, !model.isInCancelZone {
-                label
+            if let label, model.isDragging, !model.isInCancelZone {
+                switch label {
+                case .full: fullLabel
+                case .compact: compactLabel
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -402,7 +412,7 @@ struct DragOverlayFrame: View {
     }
 
     /// 合計時間と終了時刻。カーソルの右に置き、画面の右端に近いときは左に置く。
-    private var label: some View {
+    private var fullLabel: some View {
         let gap = model.rootRadius * Tuning.shared.tipRatio + 14
         let width: CGFloat = 160
         let fitsRight = model.cursor.x + gap + width < model.canvas.width
@@ -412,6 +422,19 @@ struct DragOverlayFrame: View {
                 x: model.cursor.x + (fitsRight ? gap + width / 2 : -(gap + width / 2)),
                 y: model.cursor.y
             )
+    }
+}
+
+extension DragOverlayFrame {
+    /// 合計時間だけ。先の丸の右に置く
+    fileprivate var compactLabel: some View {
+        let gap = model.rootRadius * Tuning.shared.tipRatio + 8
+        return Text(verbatim: TimeFormat.duration(model.seconds))
+            .font(.system(size: 13, design: .rounded).monospacedDigit())
+            .foregroundStyle(.secondary)
+            .fixedSize()
+            .frame(width: 60, alignment: .leading)
+            .position(x: model.cursor.x + gap + 30, y: model.cursor.y)
     }
 }
 

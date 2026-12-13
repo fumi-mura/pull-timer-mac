@@ -56,7 +56,7 @@ final class PullAnimationTests: XCTestCase {
 
     /// 1 コマを 2 倍で描いて、透明でない所の範囲を返す(左上原点、px)
     private func drawnBox(model: DragModel, date: Date, size: CGSize) -> CGRect? {
-        let renderer = ImageRenderer(content: DragOverlayFrame(model: model, date: date, showsLabel: false)
+        let renderer = ImageRenderer(content: DragOverlayFrame(model: model, date: date, label: nil)
             .frame(width: size.width, height: size.height))
         renderer.scale = 2
         guard let image = renderer.cgImage else { return nil }

@@ -1,13 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// ペイウォールを出す場所: パネルの上端の中央と画面(メニューバーのアイコンの真下)、メニューバーが暗いか
-struct PanelPlacement {
-    var point: NSPoint
-    var screen: NSScreen
-    var darkMenuBar: Bool
-}
-
 /// ペイウォール。メニューバーのアイコンの真下に垂れるパネルで出す(設定のウインドウと見分けられるように)。
 /// パネルはアプリの地の色(`Theme.base`。明るい・暗いはシステムに合わせる)。見本の上の帯だけをメニューバーの明るさにする。
 /// 上に選んでいる Pro の見た目で動く見本(`ProPreview`)を置き、その下で設定画面と同じ部品(`ProSettings`)で選ぶ。
@@ -81,15 +74,7 @@ final class PaywallController {
     /// 中身の高さが変わったら、上端をアイコンの下にそろえたまま合わせる
     private func fit(height: CGFloat) {
         guard let panel, height > 0 else { return }
-        let size = NSSize(width: PaywallView.width, height: ceil(height))
-        var frame = NSRect(x: anchorTop.x - size.width / 2, y: anchorTop.y - size.height, width: size.width, height: size.height)
-        if let visible = screen?.visibleFrame {
-            frame.origin.x = min(max(frame.origin.x, visible.minX + 4), visible.maxX - frame.width - 4)
-        }
-        guard frame != panel.frame else { return }
-        panel.setFrame(frame, display: true)
-        // 透明な角丸のパネルは、大きさを変えたら影を描き直さないと前の大きさの影が残る
-        panel.invalidateShadow()
+        MenuChrome.place(panel, size: NSSize(width: PaywallView.width, height: ceil(height)), anchorTop: anchorTop, screen: screen)
     }
 
     func close() {

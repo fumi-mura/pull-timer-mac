@@ -159,12 +159,28 @@ enum MenuChrome {
             Log.app.error("panel: empty size \(size.debugDescription, privacy: .public)")
             return
         }
+        place(panel, size: size, anchorTop: anchorTop, screen: screen)
+    }
+
+    /// 決まった大きさで、上端の中央を anchorTop にそろえて置く(画面の左右からはみ出さない)
+    static func place(_ panel: NSPanel, size: NSSize, anchorTop: NSPoint, screen: NSScreen?) {
         var frame = NSRect(x: anchorTop.x - size.width / 2, y: anchorTop.y - size.height, width: size.width, height: size.height)
         if let visible = screen?.visibleFrame {
             frame.origin.x = min(max(frame.origin.x, visible.minX + 4), visible.maxX - frame.width - 4)
         }
+        guard frame != panel.frame else { return }
         panel.setFrame(frame, display: true)
+        // 透明な角丸のパネルは、大きさを変えたら影を描き直さないと前の大きさの影が残る
+        panel.invalidateShadow()
     }
+}
+
+/// アイコンから垂らすパネル(初回の案内・ペイウォール)を出す場所: パネルの上端の中央と画面、メニューバーが暗いか。
+/// アイコンが見えていない(ノッチの後ろなど)ときは、画面の上の真ん中(`StatusItemController.panelPlacement`)
+struct PanelPlacement {
+    var point: NSPoint
+    var screen: NSScreen
+    var darkMenuBar: Bool
 }
 
 /// パネルの中身。標準のメニューと同じく、タイマーの一覧・タイマーを始める・設定と終了の間に薄い線を引く。

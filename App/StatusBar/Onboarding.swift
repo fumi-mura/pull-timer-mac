@@ -64,7 +64,7 @@ final class OnboardingController {
 }
 
 struct OnboardingView: View {
-    static let width: CGFloat = 230
+    static let width: CGFloat = 240
 
     var body: some View {
         VStack(spacing: 8) {
@@ -83,81 +83,166 @@ struct OnboardingView: View {
     }
 }
 
-/// 使い方の見本: 水玉を下に引っ張ると時間が増え、離すとぷるんと戻る。これを繰り返す。
+/// 使い方の見本: メニューバーのアイコンから下へ引っ張ると時間が増え、離すとぷるんと戻って、
+/// アイコンが残り時間のカプセルに開き、数え始める。少し数えたら、アイコンに戻ってくり返す。
+/// アイコンとカプセルはメニューバーと同じ絵(`StatusIcon`)を使う。
 /// 「視差効果を減らす」がオンなら、引っ張った途中の形で止めておく。
 struct PullDemo: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
-    private static let cycle: TimeInterval = 3.4
+    private static let cycle: TimeInterval = 6.6
     private static let reach: CGFloat = 58
-    private static let radius: CGFloat = 9
+    /// 引っ張って決める時間
+    private static let seconds = 300
 
     var body: some View {
         TimelineView(.animation(paused: reduceMotion)) { context in
             let t = reduceMotion ? 1.5 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: Self.cycle)
             let pose = Self.pose(at: t)
-            let colors = Water.colors(dark: false)
+            let style = self.style
+            let radius = style.diameter / 2
             GeometryReader { geo in
-                let origin = CGPoint(x: geo.size.width / 2, y: Self.radius + 4)
+                let origin = CGPoint(x: geo.size.width / 2, y: radius + 4)
                 let tip = CGPoint(x: origin.x, y: origin.y + pose.distance)
                 ZStack(alignment: .topLeading) {
-                    PullShape(
-                        origin: origin,
-                        angle: .pi / 2,
-                        distance: pose.distance,
-                        rootRadius: Self.radius,
-                        tipRadius: Self.radius,
-                        neckWidth: Tuning.shared.neckWidth,
-                        fillet: Tuning.shared.fillet
-                    )
-                    .fill(LinearGradient(
-                        colors: [Color(nsColor: colors.top), Color(nsColor: colors.bottom)],
-                        startPoint: UnitPoint(x: 0.5, y: 0),
-                        endPoint: UnitPoint(x: 0.5, y: min(1, (tip.y + Self.radius) / max(geo.size.height, 1)))
-                    ))
+                    // 待機中のアイコン(メニューバーと同じ白黒の絵)
+                    Image(nsImage: StatusIcon.idle(style))
+                        .renderingMode(.template)
+                        .foregroundStyle(.primary)
+                        .position(origin)
+                        .opacity(pose.icon)
+                    // 引っ張っている水
+                    if pose.water > 0 {
+                        PullShape(
+                            origin: origin,
+                            angle: .pi / 2,
+                            distance: pose.distance,
+                            rootRadius: radius,
+                            tipRadius: radius * Tuning.shared.tipRatio,
+                            neckWidth: Tuning.shared.neckWidth,
+                            fillet: Tuning.shared.fillet
+                        )
+                        .fill(LinearGradient(
+                            colors: [Color(nsColor: style.water.top), Color(nsColor: style.water.bottom)],
+                            startPoint: UnitPoint(x: 0.5, y: 0),
+                            endPoint: UnitPoint(x: 0.5, y: min(1, (tip.y + radius) / max(geo.size.height, 1)))
+                        ))
+                        .opacity(pose.water)
+                    }
+                    // 始まったタイマー: アイコンの真ん中から左右に開くカプセル
+                    if pose.capsule > 0 {
+                        let image = capsule(remaining: pose.remaining, style: style)
+                        Image(nsImage: StatusIcon.revealed(
+                            image,
+                            width: style.diameter + (image.size.width - style.diameter) * pose.open,
+                            style: style
+                        ))
+                        .position(origin)
+                        .opacity(pose.capsule)
+                    }
                     // 引っ張っている手(カーソル)。離すとその場で消える
                     Image(systemName: "cursorarrow")
                         .font(.system(size: 15))
                         .foregroundStyle(.primary)
-                        .position(x: pose.cursor.x + origin.x + 7, y: pose.cursor.y + origin.y + 9)
-                        .opacity(pose.cursorAlpha)
+                        .position(x: origin.x + 7, y: pose.cursorY + origin.y + 9)
+                        .opacity(pose.cursor)
                     // 引っ張った距離で決まる時間
-                    Text(verbatim: TimeFormat.duration(pose.seconds))
+                    Text(verbatim: TimeFormat.duration(pose.pulled))
                         .font(.system(size: 13, design: .rounded).monospacedDigit())
                         .foregroundStyle(.secondary)
                         .position(x: origin.x + 46, y: tip.y)
-                        .opacity(pose.labelAlpha)
+                        .opacity(pose.label)
                 }
             }
         }
     }
 
-    private struct Pose {
-        var distance: CGFloat
-        var cursor: CGPoint
-        var cursorAlpha: Double
-        var seconds: Int
-        var labelAlpha: Double
+    private var style: StatusIcon.Style {
+        let tuning = Tuning.shared
+        let dark = colorScheme == .dark
+        return StatusIcon.Style(
+            diameter: tuning.iconDiameter,
+            fontSize: tuning.menuBarFontSize,
+            dark: dark,
+            whiteRim: tuning.whiteRim,
+            rimWidth: tuning.rimWidth,
+            rimGap: tuning.rimGap,
+            water: Water.colors(dark: dark)
+        )
     }
 
-    /// 一周の中の時刻 t での形。待つ → 引っ張る → 少し止まる → 離してぷるんと戻る → 待つ
+    /// 残り時間のカプセル(メニューバーと同じ絵)
+    private func capsule(remaining: Int, style: StatusIcon.Style) -> NSImage {
+        let text = MenuBarTime.text(remaining, style: Preferences.shared.secondsStyle)
+        let level = CGFloat(remaining) / CGFloat(Self.seconds)
+        return StatusIcon.running(StatusIcon.Running(text: text, level: level, layers: 1), wave: .still, style: style)
+    }
+
+    private struct Pose {
+        /// 待機中のアイコン・引っ張っている水・カプセルの見え方(0 → 1)
+        var icon: Double = 0
+        var water: Double = 0
+        var capsule: Double = 0
+        var distance: CGFloat = 0
+        var cursorY: CGFloat = 0
+        var cursor: Double = 0
+        var pulled: Int = 10
+        var label: Double = 0
+        /// カプセルの開き具合(0: アイコンの大きさ → 1: いっぱい)と、残り時間
+        var open: CGFloat = 0
+        var remaining: Int = PullDemo.seconds
+    }
+
+    /// 一周の中の時刻 t での形。
+    /// アイコン → 引っ張る → 少し止まる → 離してぷるんと戻る → カプセルが開いて数える → アイコンに戻る
     private static func pose(at t: TimeInterval) -> Pose {
-        let pullStart = 0.5, pullEnd = 1.6, release = 2.1
+        let pullStart = 0.6, pullEnd = 1.7, release = 2.2, open = 2.6, close = 5.4, idle = 5.8
         func ease(_ x: Double) -> Double { let x = min(max(x, 0), 1); return x * x * (3 - 2 * x) }
+        var pose = Pose()
         if t < pullStart {
-            let appear = min(1, t / 0.3)
-            return Pose(distance: 0, cursor: .zero, cursorAlpha: appear, seconds: 10, labelAlpha: 0)
+            // アイコンにカーソルが来る
+            pose.icon = 1
+            pose.cursor = min(1, t / 0.3)
+            return pose
         }
         if t < release {
             let u = ease((t - pullStart) / (pullEnd - pullStart))
-            let distance = reach * CGFloat(u)
-            let seconds = TimeMapping.snap(Int(10 + 290 * pow(u, 2)))
-            return Pose(distance: distance, cursor: CGPoint(x: 0, y: distance), cursorAlpha: 1, seconds: seconds, labelAlpha: min(1, u * 4))
+            pose.icon = max(0, 1 - (t - pullStart) / 0.1)
+            pose.water = 1
+            pose.distance = reach * CGFloat(u)
+            pose.cursorY = pose.distance
+            pose.cursor = 1
+            pose.pulled = TimeMapping.snap(Int(10 + Double(seconds - 10) * pow(u, 2)))
+            pose.label = min(1, u * 4)
+            return pose
         }
-        // 離すと根元へ跳ね戻り、少し行き過ぎて止まる
-        let r = t - release
-        let distance = max(0, reach * CGFloat(exp(-r * 9) * cos(r * 16)))
-        let fade = max(0, 1 - r / 0.25)
-        return Pose(distance: distance, cursor: CGPoint(x: 0, y: reach), cursorAlpha: fade, seconds: 300, labelAlpha: fade)
+        if t < open {
+            // 離すと根元へ跳ね戻る
+            let r = t - release
+            let fade = max(0, 1 - r / 0.25)
+            pose.water = 1
+            pose.distance = max(0, reach * CGFloat(exp(-r * 9) * cos(r * 16)))
+            pose.cursorY = reach
+            pose.cursor = fade
+            pose.pulled = seconds
+            pose.label = fade
+            return pose
+        }
+        if t < close {
+            // カプセルが真ん中から開き、数え始める
+            let u = min(1, (t - open) / 0.35)
+            pose.capsule = 1
+            pose.open = CGFloat(1 - pow(1 - u, 3))
+            pose.remaining = seconds - Int(max(0, t - open - 0.4))
+            return pose
+        }
+        // 真ん中へ縮んで、アイコンに戻る
+        let u = ease((t - close) / (idle - close))
+        pose.capsule = 1 - u
+        pose.open = CGFloat(1 - u)
+        pose.remaining = seconds - Int(close - open - 0.4)
+        pose.icon = u
+        return pose
     }
 }

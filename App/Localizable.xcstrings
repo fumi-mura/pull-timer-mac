@@ -250,10 +250,16 @@
     "Drag down from the icon to start a timer." : {
       "extractionState" : "manual",
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drag down from the icon\nto start a timer."
+          }
+        },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "アイコンから引っ張って離すと、タイマーが始まります。"
+            "value" : "アイコンから引っ張って離すと、\nタイマーが始まります。"
           }
         }
       }

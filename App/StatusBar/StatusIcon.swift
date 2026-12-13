@@ -45,8 +45,6 @@ enum StatusIcon {
         var rimGap: CGFloat = 0.75
         /// 水の色。ふだんは選んだ色、休憩の間は休憩の色(切り替わるときは混ぜた色)
         var water: Water.Colors = Water.colors(dark: false)
-        /// 待機中の丸に付ける飾り(目・耳)
-        var skin: Skin = .none
         var waterInset: CGFloat { rimWidth > 0 ? rimWidth + rimGap : 0 }
 
         var rimColor: NSColor {
@@ -60,7 +58,7 @@ enum StatusIcon {
     static func idle(_ style: Style) -> NSImage {
         let d = style.diameter
         let image = NSImage(size: NSSize(width: d, height: d), flipped: false) { rect in
-            drawGlyph(center: CGPoint(x: rect.midX, y: rect.midY), radius: d / 2, color: .black, skin: style.skin)
+            drawGlyph(center: CGPoint(x: rect.midX, y: rect.midY), radius: d / 2, color: .black)
             return true
         }
         image.isTemplate = true
@@ -68,11 +66,9 @@ enum StatusIcon {
     }
 
     /// 待機中の白黒の形: 器の縁と、7 分目ほどの水。水面は少しだけ波打つ
-    private static func drawGlyph(center: CGPoint, radius: CGFloat, color: NSColor, skin: Skin = .none) {
+    private static func drawGlyph(center: CGPoint, radius: CGFloat, color: NSColor) {
         guard radius > 0.2 else { return }
-        // 耳を付けるときは、耳が上に収まるよう丸を少し小さくして下げる
-        let center = skin.hasEars ? CGPoint(x: center.x, y: center.y - radius * 0.12) : center
-        let r = radius * (skin.hasEars ? 0.8 : 0.9)
+        let r = radius * 0.9
         let line = max(0.6, r * 0.13)
         color.setStroke()
         color.setFill()
@@ -96,32 +92,7 @@ enum StatusIcon {
         wave.line(to: CGPoint(x: innerRect.maxX, y: innerRect.minY))
         wave.close()
         wave.fill()
-        if skin.hasEyes {
-            // 目は水をくり抜いて描く(白黒のテンプレート画像なので、穴にする)
-            NSGraphicsContext.current?.compositingOperation = .destinationOut
-            let dot = max(0.85, r * 0.13)
-            for side in [-1.0, 1.0] {
-                let x = center.x + CGFloat(side) * r * 0.34
-                let y = center.y - r * 0.12
-                NSBezierPath(ovalIn: CGRect(x: x - dot, y: y - dot, width: dot * 2, height: dot * 2)).fill()
-            }
-        }
         NSGraphicsContext.restoreGraphicsState()
-        if skin.hasEars {
-            // 縁の上に、ねこの耳を 2 つ
-            for side in [-1.0, 1.0] {
-                let mid = CGFloat.pi / 2 - CGFloat(side) * 0.68
-                func point(_ angle: CGFloat, _ length: CGFloat) -> CGPoint {
-                    CGPoint(x: center.x + cos(angle) * length, y: center.y + sin(angle) * length)
-                }
-                let ear = NSBezierPath()
-                ear.move(to: point(mid - 0.36, r * 0.9))
-                ear.curve(to: point(mid, r * 1.5), controlPoint1: point(mid - 0.3, r * 1.15), controlPoint2: point(mid - 0.08, r * 1.45))
-                ear.curve(to: point(mid + 0.36, r * 0.9), controlPoint1: point(mid + 0.08, r * 1.45), controlPoint2: point(mid + 0.3, r * 1.15))
-                ear.close()
-                ear.fill()
-            }
-        }
     }
 
     // MARK: - 動いている間
@@ -345,7 +316,7 @@ enum StatusIcon {
                 } else {
                     // 待機中の白黒のアイコンに戻る。テンプレート画像と同じ色合いで描く
                     let color = style.dark ? NSColor.white : NSColor.black.withAlphaComponent(0.85)
-                    drawGlyph(center: center, radius: d / 2 * scale, color: color, skin: style.skin)
+                    drawGlyph(center: center, radius: d / 2 * scale, color: color)
                 }
             }
             return true
@@ -390,6 +361,90 @@ enum StatusIcon {
             (i.isMultiple(of: 2) ? colors.bottom : colors.top).withAlphaComponent(1 - u * u).setFill()
             drop.fill()
         }
+    }
+
+    // MARK: - ねこ(スキン)
+
+    /// ねこの表示の大きさ: 左に回し車(待機中の丸と同じ直径)、右に残り時間
+    static func catSize(text: String?, style: Style) -> NSSize {
+        let d = style.diameter
+        guard let text, !text.isEmpty else { return NSSize(width: d, height: d) }
+        let width = catText(text, fontSize: style.fontSize).size().width
+        return NSSize(width: ceil(d + catTextGap(style) + width + 1), height: d)
+    }
+
+    private static func catTextGap(_ style: Style) -> CGFloat { style.diameter * 0.18 }
+
+    /// 回し車の中のねこと、右に残り時間。白黒のテンプレート画像(色はメニューバーに合わせてシステムが決める)。
+    /// - Parameters:
+    ///   - pose: ねこの形
+    ///   - rotation: 回し車の回り具合(ラジアン)
+    ///   - width: これより狭くしない(終わって文字が消えていく間、幅を保つ)
+    static func cat(
+        pose: CatFigure.Pose,
+        rotation: CGFloat,
+        text: String?,
+        textAlpha: CGFloat = 1,
+        width: CGFloat = 0,
+        style: Style
+    ) -> NSImage {
+        let natural = catSize(text: text, style: style)
+        let size = NSSize(width: max(natural.width, width), height: natural.height)
+        let image = NSImage(size: size, flipped: false) { rect in
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            let d = style.diameter
+            ctx.saveGState()
+            // ねこの形は y が下向きなので、上下を返して描く
+            ctx.translateBy(x: 0, y: rect.height)
+            ctx.scaleBy(x: 1, y: -1)
+            drawCat(ctx, center: CGPoint(x: d / 2, y: rect.height / 2), scale: d / (2 * CatFigure.wheelRadius),
+                    pose: pose, rotation: rotation)
+            ctx.restoreGState()
+            if let text, !text.isEmpty, textAlpha > 0.01 {
+                let attributed = catText(text, fontSize: style.fontSize)
+                let font = attributed.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
+                let baseline = (rect.height - (font?.capHeight ?? attributed.size().height)) / 2
+                ctx.saveGState()
+                ctx.setAlpha(textAlpha)
+                attributed.draw(at: CGPoint(x: d + catTextGap(style), y: baseline + (font?.descender ?? 0)))
+                ctx.restoreGState()
+            }
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+
+    /// 回し車(輪と薄い輻)と、その内側のねこ。ctx は y が下向きの座標
+    private static func drawCat(_ ctx: CGContext, center: CGPoint, scale: CGFloat, pose: CatFigure.Pose, rotation: CGFloat) {
+        ctx.saveGState()
+        ctx.translateBy(x: center.x, y: center.y)
+        ctx.scaleBy(x: scale, y: scale)
+        let wheel = CatFigure.wheel(rotation: rotation)
+        ctx.setFillColor(NSColor.black.withAlphaComponent(CatFigure.spokeAlpha).cgColor)
+        for spoke in wheel.spokes {
+            ctx.addPath(spoke)
+            ctx.fillPath()
+        }
+        ctx.setStrokeColor(NSColor.black.cgColor)
+        ctx.setLineWidth(CatFigure.rim)
+        ctx.addPath(wheel.ring)
+        ctx.strokePath()
+        ctx.addPath(CatFigure.innerClip)
+        ctx.clip()
+        ctx.setFillColor(NSColor.black.cgColor)
+        for part in CatFigure.parts(CatFigure.solve(pose)) {
+            ctx.addPath(part)
+            ctx.fillPath()
+        }
+        ctx.restoreGState()
+    }
+
+    private static func catText(_ text: String, fontSize: CGFloat) -> NSAttributedString {
+        NSAttributedString(string: text, attributes: [
+            .font: Fonts.roundedDigits(size: fontSize, weight: .medium),
+            .foregroundColor: NSColor.black,
+        ])
     }
 
     // MARK: - 部品

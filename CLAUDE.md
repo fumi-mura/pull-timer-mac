@@ -19,7 +19,7 @@
 - `App/Settings/`: 設定画面と、ユーザーが選ぶ値(`Preferences`、UserDefaults に保存)。水の色の選択は `WaterColorPicker` を設定画面と調整パネルで共有する。
 - `App/StatusBar/MenuPanel.swift`: アイコンを押すと出るメニュー。標準のメニュー(NSMenu)の中の入力欄はキー入力を受け取れないため、名前をその場で変えられるよう、メニューと同じ見た目のパネルで作っている。
 - `App/StatusBar/Onboarding.swift`: 初めて起動したときにアイコンの下に出す案内(引っ張る動きの見本と 1 行)。タイマーを始めるかメニューを開くと、もう出さない。
-- スキン(`Skin`、試作): 顔・泡・ねこ。形の計算は変えず、水の上に描き足す(`DragController.swift` の末尾、待機中の丸は `StatusIcon.drawGlyph`)。Pro にする予定。
+- `App/Skins/CatFigure.swift`: ねこスキン(試作、Pro にする予定)。回し車の中のねこを、部品(胸・腰・頭・足・しっぽ)の値で描き、形の間を補間して動かす。待機中は座り、引っ張ると腰から先が伸び(形は水と同じ `PullShape`、`DragController.swift` の `PulledCat`)、離すと飛び込んでかがんでから走り出す。残り時間が減るほど速く走る(`StatusItemController` の「ねこ」)。メニューバーでは白黒のテンプレート画像。
 - `App/Localizable.xcstrings`: 文字列。
 - `App/Assets.xcassets/AppIcon.appiconset`: アプリのアイコン。元の画像は `Design/AppIcon/source.png`(画像生成)。macOS の角丸と影を付けて各サイズに縮めてある。
 

@@ -136,17 +136,6 @@
         }
       }
     },
-    "Bubbles" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "泡"
-          }
-        }
-      }
-    },
     "Cancel" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -276,17 +265,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@に終了"
-          }
-        }
-      }
-    },
-    "Face" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "顔"
           }
         }
       }

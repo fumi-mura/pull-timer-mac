@@ -189,27 +189,18 @@ extension NSColor {
     }
 }
 
-/// 水の見た目の飾り(試作)。どれも形の計算は変えず、水の上に描き足す。
-/// 顔: 引っ張った先の玉とメニューバーの丸に、アイコンと同じ 2 つの目。遠くまで引っ張るとぎゅっと目をつぶる
-/// 泡: 引っ張っている水の中を、根元へ向かって泡が上っていく
-/// ねこ: 顔に、水と同じ色の耳を足す
+/// メニューバーと引っ張る形の見た目。
+/// なし: 水。ねこ: 回し車の中のねこ(`CatFigure`)。待機中は座っていて、引っ張ると胴が伸び、
+/// 離すと回し車に飛び込んで走り出す。残り時間が減るほど速く走る
 enum Skin: String, CaseIterable, Identifiable {
-    case none, face, bubbles, cat
+    case none, cat
 
     var id: String { rawValue }
 
     var title: LocalizedStringKey {
         switch self {
         case .none: "None"
-        case .face: "Face"
-        case .bubbles: "Bubbles"
         case .cat: "Cat"
         }
     }
-
-    var hasEyes: Bool { self == .face || self == .cat }
-    var hasEars: Bool { self == .cat }
-
-    /// 目の色。水の上で読める濃い紺(アイコンの目と同じ)
-    static let eye = NSColor(hex: 0x1F2D4D)
 }

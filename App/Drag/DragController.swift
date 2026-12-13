@@ -12,6 +12,8 @@ final class DragModel {
     /// 水の色(根元から先へのグラデーション)
     var topColor: Color = .blue
     var bottomColor: Color = .blue
+    /// ねこスキンの色。メニューバーの白黒のアイコンと同じ(明るいメニューバーなら黒、暗いなら白)
+    var ink: Color = .black
     /// 12 時間になる距離。真下に引っ張ったとき画面下端の少し上に来るよう画面ごとに決める
     var maxDistance: CGFloat = 600
     var isDragging = false
@@ -102,7 +104,7 @@ final class DragController {
     /// - Parameters:
     ///   - root: 根元の丸の中心(画面座標)
     ///   - radius: 根元の丸の半径(メニューバーの丸と同じ)
-    func begin(root: NSPoint, radius: CGFloat, colors: Water.Colors, screen: NSScreen) {
+    func begin(root: NSPoint, radius: CGFloat, colors: Water.Colors, ink: NSColor, screen: NSScreen) {
         pending.forEach { $0.cancel() }
         pending = []
         screenFrame = screen.frame
@@ -115,6 +117,7 @@ final class DragController {
         model.rootRadius = radius
         model.topColor = Color(nsColor: colors.top)
         model.bottomColor = Color(nsColor: colors.bottom)
+        model.ink = Color(nsColor: ink)
         model.maxDistance = max(120, root.y - screen.frame.minY - Tuning.shared.bottomMargin)
         model.seconds = TimeMapping.minSeconds
         model.release = nil
@@ -217,7 +220,6 @@ struct DragOverlayView: View {
         TimelineView(.animation(paused: !model.isVisible)) { context in
             let shape = model.shape(at: context.date)
             let tuning = Tuning.shared
-            let skin = Preferences.shared.skin
             let pull = PullShape(
                 origin: model.origin,
                 angle: shape.angle,
@@ -229,26 +231,11 @@ struct DragOverlayView: View {
                 rootStretch: shape.stretch,
                 rootShift: shape.shift
             )
-            let face = faceCircle(distance: shape.distance, angle: shape.angle)
             ZStack(alignment: .topLeading) {
-                // 耳は水と同じグラデーションで先に描き、形とつながって見えるようにする
-                if skin.hasEars {
-                    EarsShape(center: face.center, radius: face.radius)
-                        .fill(gradient(distance: shape.distance, angle: shape.angle))
-                }
-                pull.fill(gradient(distance: shape.distance, angle: shape.angle))
-                if skin == .bubbles {
-                    Bubbles(
-                        from: face.center,
-                        to: model.origin,
-                        width: max(face.radius, model.rootRadius) * 0.55,
-                        time: context.date.timeIntervalSinceReferenceDate
-                    )
-                    .mask(pull.fill(Color.black))
-                }
-                if skin.hasEyes {
-                    // 遠くまで(長い時間を)引っ張ると、ぎゅっと目をつぶる
-                    Eyes(center: face.center, radius: face.radius, squint: model.isDragging && model.progress > 0.35)
+                if Preferences.shared.skin == .cat {
+                    PulledCat(model: model, shape: shape, time: context.date.timeIntervalSinceReferenceDate)
+                } else {
+                    pull.fill(gradient(distance: shape.distance, angle: shape.angle))
                 }
 
                 // 取り消しになる所では時間を出さない(離しても始まらないことが分かる)
@@ -260,21 +247,6 @@ struct DragOverlayView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .opacity(model.isVisible ? 1 : 0)
         .allowsHitTesting(false)
-    }
-
-    /// 顔を置く丸。先の玉が育つまでは根元の丸に置く
-    private func faceCircle(distance: CGFloat, angle: CGFloat) -> (center: CGPoint, radius: CGFloat) {
-        let tuning = Tuning.shared
-        let tip = PullGeometry(
-            distance: distance,
-            rootRadius: model.rootRadius,
-            tipRadius: model.rootRadius * tuning.tipRatio,
-            neckWidth: tuning.neckWidth,
-            fillet: tuning.fillet
-        ).currentTipRadius
-        guard tip >= model.rootRadius * 0.6 else { return (model.origin, model.rootRadius) }
-        let center = CGPoint(x: model.origin.x + cos(angle) * distance, y: model.origin.y + sin(angle) * distance)
-        return (center, tip)
     }
 
     /// 根元の端から先の丸の端まで、引っ張る向きに沿った水のグラデーション。
@@ -326,92 +298,71 @@ private struct TimeLabel: View {
     }
 }
 
-// MARK: - スキン(試作)
+// MARK: - ねこ
 
-/// 2 つの目。アイコンと同じく、丸の真ん中より少し下に横に並べる。つぶると「> <」
-private struct Eyes: View {
-    let center: CGPoint
-    let radius: CGFloat
-    let squint: Bool
-
-    var body: some View {
-        let dx = radius * 0.34, y = center.y + radius * 0.1
-        let dot = max(1.1, radius * 0.13)
-        let color = Color(nsColor: Skin.eye)
-        if squint {
-            Path { path in
-                let s = max(1.6, radius * 0.18)
-                // 左は「>」、右は「<」
-                path.move(to: CGPoint(x: center.x - dx - s * 0.6, y: y - s))
-                path.addLine(to: CGPoint(x: center.x - dx + s * 0.6, y: y))
-                path.addLine(to: CGPoint(x: center.x - dx - s * 0.6, y: y + s))
-                path.move(to: CGPoint(x: center.x + dx + s * 0.6, y: y - s))
-                path.addLine(to: CGPoint(x: center.x + dx - s * 0.6, y: y))
-                path.addLine(to: CGPoint(x: center.x + dx + s * 0.6, y: y + s))
-            }
-            .stroke(color, style: StrokeStyle(lineWidth: max(1, radius * 0.11), lineCap: .round, lineJoin: .round))
-        } else {
-            ZStack(alignment: .topLeading) {
-                Circle().fill(color).frame(width: dot * 2, height: dot * 2)
-                    .position(x: center.x - dx, y: y)
-                Circle().fill(color).frame(width: dot * 2, height: dot * 2)
-                    .position(x: center.x + dx, y: y)
-            }
-        }
-    }
-}
-
-/// ねこの耳。丸の上(画面の上向き)の左右に、少しふくらんだ三角を立てる
-struct EarsShape: Shape {
-    let center: CGPoint
-    let radius: CGFloat
-
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        for side in [-1.0, 1.0] {
-            let mid = -CGFloat.pi / 2 + CGFloat(side) * 0.68
-            func point(_ angle: CGFloat, _ r: CGFloat) -> CGPoint {
-                CGPoint(x: center.x + cos(angle) * r, y: center.y + sin(angle) * r)
-            }
-            let a = point(mid - 0.36, radius * 0.86)
-            let b = point(mid + 0.36, radius * 0.86)
-            let tip = point(mid, radius * 1.55)
-            path.move(to: a)
-            path.addQuadCurve(to: tip, control: point(mid - 0.22, radius * 1.3))
-            path.addQuadCurve(to: b, control: point(mid + 0.22, radius * 1.3))
-            path.closeSubpath()
-        }
-        return path
-    }
-}
-
-/// 水の中を上っていく泡。先の玉から根元へ向かって流れ、左右に少し揺れる
-private struct Bubbles: View {
-    let from: CGPoint
-    let to: CGPoint
-    let width: CGFloat
+/// ねこスキンの引っ張る形。回し車と座ったねこはそのまま、腰(根元の丸)から先が伸びて、
+/// 先に後ろ足としっぽが付く。伸びるほど腰と胴を太くして、細いひもに見えないようにする。
+/// 形は水と同じ `PullShape`(根元の丸 = 座っている腰)で、離したときのバネと弾みも同じ。
+private struct PulledCat: View {
+    let model: DragModel
+    let shape: (distance: CGFloat, angle: CGFloat, stretch: CGFloat, shift: CGFloat)
     let time: TimeInterval
 
-    private static let count = 9
-
     var body: some View {
-        let dx = to.x - from.x, dy = to.y - from.y
-        let length = max(1, hypot(dx, dy))
-        let normal = CGPoint(x: -dy / length, y: dx / length)
-        ZStack(alignment: .topLeading) {
-            ForEach(0..<Self.count, id: \.self) { i in
-                let seed = Double(i) / Double(Self.count)
-                let progress = (seed + time * 0.32).truncatingRemainder(dividingBy: 1)
-                let sway = CGFloat(sin(Double(i) * 1.7 + time * 3)) * width
-                let size = 1.4 + CGFloat((i * 7) % 5) * 0.35
-                Circle()
-                    .fill(Color.white.opacity(0.75 * sin(progress * .pi)))
-                    .frame(width: size * 2, height: size * 2)
-                    .position(
-                        x: from.x + dx * CGFloat(progress) + normal.x * sway,
-                        y: from.y + dy * CGFloat(progress) + normal.y * sway
-                    )
+        Canvas { context, _ in
+            let s = model.rootRadius / CatFigure.wheelRadius
+            let toCanvas = CGAffineTransform(translationX: model.origin.x, y: model.origin.y).scaledBy(x: s, y: s)
+            func fill(_ path: CGPath, _ color: Color) {
+                context.fill(Path(path).applying(toCanvas), with: .color(color))
             }
+            let ink = model.ink
+            let wheel = CatFigure.wheel(rotation: 0)
+            for spoke in wheel.spokes { fill(spoke, ink.opacity(CatFigure.spokeAlpha)) }
+            context.stroke(Path(wheel.ring).applying(toCanvas), with: .color(ink), lineWidth: CatFigure.rim * s)
+
+            let sit = CatFigure.sitSolved
+            for part in CatFigure.parts(sit, pulled: true) { fill(part, ink) }
+
+            // 腰: 引っ張る形。根元の丸は座っている腰
+            let direction = CGPoint(x: cos(shape.angle), y: sin(shape.angle))
+            let grow = min(1, shape.distance / (120 * s))
+            let tipRadius = (3.6 + 2.6 * grow) * s
+            let neck = (4.2 + 1.8 * grow) * s
+            let rootRadius = CatFigure.sitHipRadius * s
+            let hip = sit.hip.center.applying(toCanvas)
+            let pull = PullShape(
+                origin: hip,
+                angle: shape.angle,
+                distance: shape.distance,
+                rootRadius: rootRadius,
+                tipRadius: tipRadius,
+                neckWidth: neck,
+                fillet: 30,
+                rootStretch: shape.stretch,
+                rootShift: shape.shift
+            )
+            context.fill(pull.path(in: .zero), with: .color(ink))
+
+            // 先の丸が育ったら、そこに後ろ足としっぽ。まだ小さい間は、しっぽは座ったまま
+            let tip = PullGeometry(
+                distance: shape.distance, rootRadius: rootRadius, tipRadius: tipRadius, neckWidth: neck, fillet: 30
+            ).currentTipRadius
+            let sway = CGFloat(sin(time * 5)) * 0.4
+            let parts: [CGPath]
+            if tip > 0.8 * s {
+                let local = CGPoint(
+                    x: sit.hip.center.x + direction.x * shape.distance / s,
+                    y: sit.hip.center.y + direction.y * shape.distance / s
+                )
+                parts = CatFigure.pulledEnd(tip: local, radius: tip / s, direction: direction, grow: grow, sway: sway)
+            } else {
+                let root = CGPoint(
+                    x: sit.hip.center.x + direction.x * shape.shift / s,
+                    y: sit.hip.center.y + direction.y * shape.shift / s
+                )
+                parts = CatFigure.sittingTail(hipCenter: root, sway: sway)
+            }
+            for part in parts { fill(part, ink) }
         }
     }
 }

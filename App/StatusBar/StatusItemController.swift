@@ -41,6 +41,19 @@ final class StatusItemController: NSObject {
     /// 引っ張り始めたときのタイマーの数。離したあとアイコンを戻すとき、増えていたら注いで揺らす
     private var timerCountAtDragStart = 0
 
+    /// ねこスキン: 走りの進み具合(形の番号。1 つ進むと次の形)と、最後に進めた時刻
+    private var catPhase = CatFigure.crouchIndex
+    private var catTick: Date?
+    /// 走り始めた時刻。座った形からかがんでから走り出す
+    private var catRunStart: Date?
+    /// 終わったとき止まった形と、そのとき出ていた文字。ここから座り、文字は消えていく
+    private var catStop: (pose: CatFigure.Pose, text: String?)?
+    private var isCat: Bool { preferences.skin == .cat }
+    /// かがむ時間と、走りが一番速くなるまでの時間
+    private static let catCrouch: TimeInterval = 0.22
+    private static let catRamp: TimeInterval = 0.5
+    private static let catSitDuration: TimeInterval = 0.45
+
     init(store: TimerStore) {
         self.store = store
         self.drag = DragController(store: store)
@@ -129,6 +142,7 @@ final class StatusItemController: NSObject {
         guard let front = sorted.first else {
             let changed = running != nil
             running = nil
+            catRunStart = nil
             statusItem.button?.setAccessibilityLabel("Pull Timer")
             statusItem.button?.setAccessibilityHelp(String(localized: "Drag down from the icon to start a timer."))
             statusItem.button?.toolTip = nil
@@ -138,6 +152,11 @@ final class StatusItemController: NSObject {
         }
         let remaining = store.remaining(front)
         let ratio = front.duration > 0 ? CGFloat(remaining) / CGFloat(front.duration) : 0
+        if catRunStart == nil, !isIconHidden {
+            catRunStart = Date()
+            catPhase = CatFigure.crouchIndex
+            catTick = nil
+        }
         let next = StatusIcon.Running(
             text: MenuBarTime.text(remaining, style: preferences.secondsStyle),
             // 水位は 1/100 単位で十分(メニューバーの高さは 14pt ほど)
@@ -166,8 +185,7 @@ final class StatusItemController: NSObject {
             whiteRim: tuning.whiteRim,
             rimWidth: tuning.rimWidth,
             rimGap: tuning.rimGap,
-            water: Water.mix(Water.colors(dark: isDarkMenuBar), Water.breakColors, currentColorShift()),
-            skin: preferences.skin
+            water: Water.mix(Water.colors(dark: isDarkMenuBar), Water.breakColors, currentColorShift())
         )
     }
 
@@ -205,6 +223,10 @@ final class StatusItemController: NSObject {
     private func render() {
         guard let button = statusItem.button, !isIconHidden else { return }
         let style = iconStyle
+        if isCat {
+            button.image = catImage(style: style)
+            return
+        }
         // 休憩までの数秒は、アイコンが数字を数える(弾け終わったところから。ほかのタイマーより先に出す)
         if let start = finishPrompt.countdownStart, Date() >= start, let next = countdownNext {
             button.image = StatusIcon.countdown(
@@ -234,6 +256,64 @@ final class StatusItemController: NSObject {
             return
         }
         button.image = StatusIcon.running(running, wave: currentWave(), style: style)
+    }
+
+    // MARK: - ねこ
+
+    /// ねこスキンのメニューバー。
+    /// 走っている間: 回し車の中を走る。残りが半分を切ると速くなり、残り 1 割で倍、最後の 10 秒は全力。
+    /// 終わったとき: 止まって座り、残り時間の文字は消える。休憩を待つなら座ったまま数を数える
+    private func catImage(style: StatusIcon.Style) -> NSImage {
+        let now = Date()
+        let sit = CatFigure.sit
+        if let start = finishPrompt.countdownStart, now >= start, let next = countdownNext {
+            let t = now.timeIntervalSince(start)
+            let total = FinishPromptController.breakCountdown
+            let number = max(1, total - Int(t))
+            let text = t > Double(total) - 0.35 ? next.text : "\(number)"
+            return StatusIcon.cat(pose: sit, rotation: 0, text: text,
+                                  width: StatusIcon.catSize(text: next.text, style: style).width, style: style)
+        }
+        if let finish, running == nil {
+            let t = now.timeIntervalSince(finish.start)
+            let u = CGFloat(min(1, t / Self.catSitDuration))
+            let pose = CatFigure.Pose.mix(catStop?.pose ?? sit, sit, u * u * (3 - 2 * u))
+            return StatusIcon.cat(pose: pose, rotation: catRotation, text: catStop?.text,
+                                  textAlpha: max(0, 1 - CGFloat(t) / 0.3), width: finish.width, style: style)
+        }
+        guard let running else {
+            return StatusIcon.cat(pose: sit, rotation: 0, text: nil, style: style)
+        }
+        return StatusIcon.cat(pose: currentCatPose(at: now), rotation: catRotation, text: running.text, style: style)
+    }
+
+    private var catRotation: CGFloat { -catPhase * 0.5 }
+
+    /// 今の走りの形。描くたびに、経った時間と速さの分だけ進める
+    private func currentCatPose(at now: Date) -> CatFigure.Pose {
+        // 視差効果を減らすなら、走る形のまま止めておく
+        guard !reduceMotion else { return CatFigure.run[4] }
+        let sinceStart = now.timeIntervalSince(catRunStart ?? .distantPast)
+        if sinceStart < Self.catCrouch {
+            let u = CGFloat(sinceStart / Self.catCrouch)
+            return CatFigure.Pose.mix(CatFigure.sit, CatFigure.run[Int(CatFigure.crouchIndex)], u * u * (3 - 2 * u))
+        }
+        let dt = min(0.1, max(0, now.timeIntervalSince(catTick ?? now)))
+        catTick = now
+        let ramp = CGFloat(min(1, (sinceStart - Self.catCrouch) / Self.catRamp))
+        catPhase += catSpeed * ramp * CGFloat(dt)
+        return CatFigure.runPose(phase: catPhase)
+    }
+
+    /// 1 秒に進む形の数。残りが減るほど速い
+    private var catSpeed: CGFloat {
+        guard let front = sortedTimers.first else { return 0 }
+        let remaining = store.remaining(front)
+        if remaining <= 10 { return 22 }
+        let ratio = front.duration > 0 ? CGFloat(remaining) / CGFloat(front.duration) : 0
+        if ratio >= 0.5 { return 8 }
+        if ratio <= 0.1 { return 14 }
+        return 8 + (0.5 - ratio) / 0.4 * 6
     }
 
     /// タイマーが終わったら、カプセルが丸くなって弾ける(ほかが残っていれば、しずくだけ散る)。
@@ -297,6 +377,7 @@ final class StatusItemController: NSObject {
     private func startFinish(isBreak: Bool) {
         guard !reduceMotion, !isIconHidden else { return }
         let width = statusItem.button?.image?.size.width ?? tuning.iconDiameter
+        catStop = (CatFigure.runPose(phase: catPhase), running?.text)
         finish = (Date(), width, running?.level ?? 0, isBreak)
         startSlosh(strength: 0.8)
         updateAnimation()
@@ -359,7 +440,7 @@ final class StatusItemController: NSObject {
         if let start = finish?.start, now.timeIntervalSince(start) > StatusIcon.finishDuration { finish = nil }
         let lastSeconds = (frontRemaining ?? 99) <= 10
         let shouldAnimate = !reduceMotion && (finish != nil || finishPrompt.countdownStart != nil || isShiftingColor
-            || (running != nil && (!sloshes.isEmpty || pourStart != nil || lastSeconds)))
+            || (running != nil && (!sloshes.isEmpty || pourStart != nil || lastSeconds || isCat)))
         if shouldAnimate, animationTimer == nil {
             let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
                 guard let self else { return }
@@ -444,6 +525,8 @@ final class StatusItemController: NSObject {
         let size = button.image?.size ?? NSSize(width: tuning.iconDiameter, height: tuning.iconDiameter)
         button.image = NSImage(size: size)
         isIconHidden = true
+        // ねこは引っ張られて止まるので、戻ったらかがむ所から走り直す
+        catRunStart = nil
         Log.drag.debug("icon hidden")
     }
 
@@ -597,11 +680,13 @@ extension StatusItemController: MouseCatcherDelegate {
                 root: rootCenter(in: anchor.rect),
                 radius: tuning.iconDiameter / 2,
                 colors: Water.colors(dark: isDarkMenuBar),
+                ink: isDarkMenuBar ? .white : NSColor.black.withAlphaComponent(0.85),
                 screen: anchor.screen
             )
             timerCountAtDragStart = store.timers.count
-            // 待機中はまん丸そのものを引っ張るので、本物のアイコンは隠して描いた丸に任せる
-            if running == nil { hideButton() }
+            // 待機中はまん丸そのものを引っ張るので、本物のアイコンは隠して描いた丸に任せる。
+            // ねこは走っていても止まって引っ張られるので、いつも隠す
+            if running == nil || isCat { hideButton() }
         }
         if isDragging { drag.update(mouse: location) }
     }

@@ -32,9 +32,9 @@ enum Water {
     static let builtInPresets: [Preset] = [
         Preset(name: "Water", top: 0xD4F6FF, bottom: 0x62C8F4),
         Preset(name: "Soda", top: 0xDDFFF5, bottom: 0x4FD8C8),
-        Preset(name: "Ramune", top: 0xD6E6FF, bottom: 0x86A3FF),
         Preset(name: "Lavender", top: 0xF0E6FF, bottom: 0xB79BFF),
         Preset(name: "Peach", top: 0xFFE6EE, bottom: 0xFF9DBE),
+        Preset(name: "Mango", top: 0xFFF1D2, bottom: 0xFFB238),
         Preset(name: "Aurora", top: 0xFF93F9, bottom: 0x00FFF8),
         Preset(name: "Sunset", top: 0xFFCB69, bottom: 0x9FCAFF),
         Preset(name: "Neon", top: 0x615EFF, bottom: 0x00F38C),

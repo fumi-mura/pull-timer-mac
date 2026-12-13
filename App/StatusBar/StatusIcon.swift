@@ -298,9 +298,7 @@ enum StatusIcon {
         let steps = max(2, Int(rect.width / 1.2))
         for s in 0...steps {
             let x = rect.minX + rect.width * CGFloat(s) / CGFloat(steps)
-            let tilt = wave.tilt * (x - rect.midX) / max(rect.width / 2, 1)
-            let ripple = wave.amplitude * sin((x - rect.minX) / 3 + wave.phase + phaseOffset)
-            let y = rect.minY + top + tilt + ripple
+            let y = surfaceY(at: x, top: top, in: rect, wave: wave, phaseOffset: phaseOffset)
             path.line(to: CGPoint(x: x, y: min(max(y, rect.minY), rect.maxY + 2)))
         }
         path.line(to: CGPoint(x: rect.maxX, y: rect.minY))
@@ -309,14 +307,29 @@ enum StatusIcon {
     }
 
     /// 水面の線だけ(きらめきに使う)。
+    /// 水面の高さ。傾きに細かい波を重ねる。
+    /// 細かい波は、水が浅い所と縁に近い所では小さくする(水が少ないとき、器の丸い端で波の山だけが
+    /// 壁に沿って細く立ち上がって見えないように。満ちているときの上の縁も同じ)
+    static func surfaceY(at x: CGFloat, top: CGFloat, in rect: CGRect, wave: Wave, phaseOffset: CGFloat) -> CGFloat {
+        let level = top + wave.tilt * (x - rect.midX) / max(rect.width / 2, 1)
+        let ripple = wave.amplitude * sin((x - rect.minX) / 3 + wave.phase + phaseOffset)
+        guard ripple != 0 else { return rect.minY + level }
+        // この x での器の底(と上)の丸み
+        let r = rect.height / 2
+        let dx = max(0, abs(x - rect.midX) - (rect.width / 2 - r))
+        let wall = r - sqrt(max(0, r * r - dx * dx))
+        let room = min(level - wall, rect.height - wall - level)
+        let damp = min(max(room / max(wave.amplitude * 2.5, 0.5), 0), 1)
+        return rect.minY + level + ripple * damp
+    }
+
     private static func surfacePath(top: CGFloat, in rect: CGRect, wave: Wave, phaseOffset: CGFloat) -> NSBezierPath {
         let path = NSBezierPath()
         let steps = max(2, Int(rect.width / 1.2))
         for s in 0...steps {
             let x = rect.minX + rect.width * CGFloat(s) / CGFloat(steps)
-            let tilt = wave.tilt * (x - rect.midX) / max(rect.width / 2, 1)
-            let ripple = wave.amplitude * sin((x - rect.minX) / 3 + wave.phase + phaseOffset)
-            let point = CGPoint(x: x, y: min(max(rect.minY + top + tilt + ripple, rect.minY), rect.maxY))
+            let y = surfaceY(at: x, top: top, in: rect, wave: wave, phaseOffset: phaseOffset)
+            let point = CGPoint(x: x, y: min(max(y, rect.minY), rect.maxY))
             if s == 0 { path.move(to: point) } else { path.line(to: point) }
         }
         return path

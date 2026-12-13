@@ -123,14 +123,14 @@ final class ProPreviewModel {
     static let timerSeconds = 4
     private static let idle: TimeInterval = 0.9
     /// 引っ張る時間(本物よりゆっくり)
-    private static let pull: TimeInterval = 2.8
+    private static let pull: TimeInterval = 1.4
     private static let hold: TimeInterval = 0.6
     /// 引っ張る先: 下へ(メニューバーの大きさで)と、横へ(見本の幅の割合。左へ斜めに引っ張って幅を使う)
-    private static let pullDown: CGFloat = 50
-    private static let pullAcross: CGFloat = 0.36
-    /// 離したあと根元に届くまでの速さ(本物の何倍か)。水のバネは本物だと一瞬で見えないので、見本ではゆっくりにする。
+    private static let pullDown: CGFloat = 56
+    private static let pullAcross: CGFloat = 0.42
+    /// 離したあと根元に届くまでの速さ(本物の何倍か)。水のバネは本物だと一瞬で見えないので、見本では少しゆっくりにする。
     /// 動物は本物でも道を駆け上がるのが見えるので、本物と同じ速さ。届いたあと(弾む・待つ)はどちらも本物と同じ
-    private static let waterReturnSpeed: Double = 0.3
+    private static let waterReturnSpeed: Double = 0.6
     private static let animalReturnSpeed: Double = 1
     /// 何倍まで大きく見せるか
     private static let maxScale: CGFloat = 1.75
@@ -221,7 +221,7 @@ final class ProPreviewModel {
         let d = style.diameter
         let scale = min(Self.maxScale, width / max(1, widest + 4))
         let bar = d + 6
-        let canvas = CGSize(width: width / scale, height: bar + Self.pullDown + d * 1.6)
+        let canvas = CGSize(width: width / scale, height: bar + Self.pullDown + d)
         let origin = CGPoint(x: canvas.width / 2, y: bar / 2)
         return Layout(scale: scale, canvas: canvas, origin: origin, bar: bar)
     }

@@ -62,7 +62,7 @@ final class Tuning {
     var hapticSpacing: CGFloat = 20
     /// スキンごとの大きさと位置。スキンを足したら、ここにそのスキンの初期値を足す
     var skins: [Skin: SkinTuning] = [
-        .cat: SkinTuning(zone: 1.2, runSize: 0.8, runX: -1, runY: 0, carrySize: 1.5),
+        .cat: SkinTuning(zone: 1.2, runSize: 0.8, runX: -1, runY: 0, carrySize: 1.35),
     ]
 
     func skin(_ skin: Skin) -> SkinTuning { skins[skin] ?? SkinTuning() }

@@ -294,8 +294,9 @@ final class StatusItemController: NSObject {
                 width: catCountdownWidth(next: next, style: style), style: style
             )
         }
-        if let finish, running == nil {
-            // 休憩までのカウントダウンが続くなら、丸に戻さずにその器の幅へ移る
+        // 休憩までのカウントダウンが続くなら、ほかのタイマーが動いていても先に見せない(数え始めるまで終わったタイマーのまま)
+        if let finish, running == nil || finishPrompt.countdownStart != nil {
+            // カウントダウンが続くなら、丸に戻さずにその器の幅へ移る
             let next = finishPrompt.countdownStart != nil ? countdownNext.map { catCountdownWidth(next: $0, style: style) } : nil
             return StatusIcon.catFinishing(at: now.timeIntervalSince(finish.start), width: finish.width, next: next,
                                            stopPose: catStop?.pose ?? CatFigure.sit, text: catStop?.text, style: style)

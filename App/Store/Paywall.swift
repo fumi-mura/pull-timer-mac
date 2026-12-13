@@ -138,6 +138,7 @@ struct PaywallView: View {
             }
         }
         .font(.system(size: 13, design: .rounded))
+        .textSelection(.enabled)
         .padding(24)
         .frame(width: 380, alignment: .leading)
         .task { if pro.product == nil { await pro.loadProduct() } }

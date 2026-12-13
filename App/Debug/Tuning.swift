@@ -253,6 +253,7 @@ struct TuningPanelView: View {
                 }
             }
             WaterColorPicker(preferences: preferences) { _ in flash("colors") }
+            SwapColorsToggle(preferences: preferences)
             HStack(alignment: .firstTextBaseline) {
                 Text(verbatim: "今の色")
                 Spacer()

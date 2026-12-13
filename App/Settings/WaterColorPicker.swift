@@ -1,6 +1,26 @@
 import AppKit
 import SwiftUI
 
+/// 水の上と下の色を入れ替える(Pro)。設定画面では色と離して置くので、色の選択とは別の部品にしている
+struct SwapColorsToggle: View {
+    @Bindable var preferences: Preferences
+    var willChangeToPro: () -> Void = {}
+    var showsProMark = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            SelectableToggle("Swap Top and Bottom Colors", isOn: Binding(
+                get: { preferences.swapColors },
+                set: {
+                    if $0 { willChangeToPro() }
+                    preferences.swapColors = $0
+                }
+            ))
+            if showsProMark { ProMark() }
+        }
+    }
+}
+
 /// 水の色を選ぶ。丸い見本を並べ、選んだものは輪で示す。
 /// 1 段目は最初から入っている色、2 段目は自分で足した色と、色を作る「＋」(カスタム)。
 /// 自分で足した色は、カーソルを乗せると右上に出る × で消せる。見本を右クリックすると色をコピーできる。
@@ -39,13 +59,6 @@ struct WaterColorPicker: View {
             if preferences.colorPreset == preferences.customIndex {
                 customEditor
             }
-            Toggle("Swap Top and Bottom Colors", isOn: Binding(
-                get: { preferences.swapColors },
-                set: {
-                    if $0 { willChangeToPro() }
-                    preferences.swapColors = $0
-                }
-            ))
         }
     }
 
@@ -139,7 +152,9 @@ struct WaterColorPicker: View {
     private var customEditor: some View {
         HStack(spacing: 12) {
             ColorPicker("Top", selection: colorBinding(\.customTop), supportsOpacity: false)
+                .selectableTitle("Top")
             ColorPicker("Bottom", selection: colorBinding(\.customBottom), supportsOpacity: false)
+                .selectableTitle("Bottom")
             Spacer()
             Button("Save as Preset") { preferences.addCustomAsPreset() }
         }

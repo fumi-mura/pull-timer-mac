@@ -24,9 +24,6 @@ struct SettingsView: View {
             )
 
             VStack(alignment: .leading, spacing: 10) {
-                Toggle("Show Seconds Under 1 Hour", isOn: $preferences.secondsUnderHour)
-                Toggle("Haptic Feedback", isOn: $preferences.hapticsEnabled)
-                Toggle("Keep Display On While a Timer Runs", isOn: $preferences.keepDisplayOn)
                 // 終わったタイマーをメニューから消す時刻
                 Picker("Clear Finished Timers At", selection: $preferences.historyClearHour) {
                     ForEach(FinishedCleanup.hourChoices, id: \.self) { hour in
@@ -34,7 +31,11 @@ struct SettingsView: View {
                     }
                 }
                 .fixedSize()
-                Toggle("Open at Login", isOn: Binding(
+                .selectableTitle("Clear Finished Timers At")
+                SelectableToggle("Show Seconds Under 1 Hour", isOn: $preferences.secondsUnderHour)
+                SelectableToggle("Haptic Feedback", isOn: $preferences.hapticsEnabled)
+                SelectableToggle("Keep Display On While a Timer Runs", isOn: $preferences.keepDisplayOn)
+                SelectableToggle("Open at Login", isOn: Binding(
                     get: { preferences.launchAtLogin },
                     set: { preferences.setLaunchAtLogin($0) }
                 ))
@@ -78,6 +79,8 @@ struct SettingsView: View {
             .font(.system(size: 11, design: .rounded))
         }
         .font(.system(size: 13, design: .rounded))
+        // 設定の名前や版を選んでコピーできるように(SelectableToggle と selectableTitle)
+        .textSelection(.enabled)
         .padding(24)
         .frame(width: 380, alignment: .leading)
         .onAppear(perform: refresh)

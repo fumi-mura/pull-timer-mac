@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Pro の機能の設定(水の色・マスコット・休憩)。設定画面とペイウォールで同じものを使う。
+/// Pro の機能の設定(水の色・休憩・色の入れ替え・マスコット)。設定画面とペイウォールで同じものを使う。
 /// ペイウォールを開いている間はお試しで本物のメニューバーに効くので、ここで選んだものがそのまま見える。
 struct ProSettings: View {
     @Bindable var preferences: Preferences
@@ -12,6 +12,10 @@ struct ProSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             WaterColorPicker(preferences: preferences, willChangeToPro: willChangeToPro, showsProMark: showsProMark)
+
+            breakSettings
+
+            SwapColorsToggle(preferences: preferences, willChangeToPro: willChangeToPro, showsProMark: showsProMark)
 
             HStack(spacing: 8) {
                 Picker("Mascot", selection: Binding(
@@ -26,37 +30,38 @@ struct ProSettings: View {
                     }
                 }
                 .fixedSize()
+                .selectableTitle("Mascot")
                 if showsProMark { ProMark() }
             }
+        }
+    }
 
-            // 名前が長い言語でも切れないよう、休憩の長さは次の行に置く
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    Toggle(isOn: Binding(
-                        get: { preferences.breakEnabled },
-                        set: {
-                            if $0 { willChangeToPro() }
-                            preferences.breakEnabled = $0
-                        }
-                    )) {
-                        Text("Start a Break When a Timer Ends")
-                            .fixedSize(horizontal: false, vertical: true)
+    /// 休憩。名前が長い言語でも切れないよう、休憩の長さは次の行に置く
+    private var breakSettings: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                SelectableToggle("Start a Break When a Timer Ends", isOn: Binding(
+                    get: { preferences.breakEnabled },
+                    set: {
+                        if $0 { willChangeToPro() }
+                        preferences.breakEnabled = $0
                     }
-                    if showsProMark { ProMark() }
+                ))
+                if showsProMark { ProMark() }
+            }
+            Picker("Break Length", selection: $preferences.breakMinutes) {
+                ForEach(Preferences.breakChoices, id: \.self) { minutes in
+                    Text(verbatim: TimeFormat.spoken(minutes * 60)).tag(minutes)
                 }
-                Picker("Break Length", selection: $preferences.breakMinutes) {
-                    ForEach(Preferences.breakChoices, id: \.self) { minutes in
-                        Text(verbatim: TimeFormat.spoken(minutes * 60)).tag(minutes)
-                    }
-                }
-                .fixedSize()
+            }
+            .fixedSize()
+            .selectableTitle("Break Length")
+            .padding(.leading, 20)
+            .disabled(!preferences.breakEnabled)
+            BreakColorPicker(preferences: preferences)
                 .padding(.leading, 20)
                 .disabled(!preferences.breakEnabled)
-                BreakColorPicker(preferences: preferences)
-                    .padding(.leading, 20)
-                    .disabled(!preferences.breakEnabled)
-                    .opacity(preferences.breakEnabled ? 1 : 0.4)
-            }
+                .opacity(preferences.breakEnabled ? 1 : 0.4)
         }
     }
 }

@@ -5,7 +5,7 @@ import SwiftUI
 /// 終わるまでをくり返す。絵はメニューバーと同じ描き方(`SkinPainter`)、引っ張る形はメニューバーから引っ張ったときと同じ
 /// `DragModel` と `DragOverlayView` をそのまま使うので、本物を直せば見本も同じになる。本物の設定やタイマーには触れない。
 ///
-/// 一周: 待機中 → ゆっくり引っ張って離す → ゆっくり戻ってカプセルが開き、数える → 終わって弾ける
+/// 一周: 待機中 → ゆっくり引っ張って離す → 戻ってカプセルが開き、数える → 終わって弾ける
 /// →(休憩がオンなら)休憩までのカウントダウン → 休憩 → 終わって弾ける。
 /// 見本ではメニューバーと違い、カプセルもいつも真ん中に置く(弾けている間は、そのときの形が真ん中に来るように)。
 /// 上の帯は、使っている人のメニューバーの明るさ(暗いメニューバーなら暗い帯に白い絵)。
@@ -104,8 +104,10 @@ final class ProPreviewModel {
     private var lastText: String?
     /// 離してから、戻って数え始めるまでの秒(離したときに決まる)
     private var settle: TimeInterval?
-    /// 離した時刻。ここから先の引っ張る形は `returnSpeed` の速さで描く
+    /// 離した時刻と、根元に届くまでの秒(本物の時間で)と、そこまでを描く速さ
     private var releaseDate: Date?
+    private var impact: TimeInterval = 0
+    private var returnSpeed: Double = 1
 
     /// 見本のタイマーの長さ(秒)
     static let timerSeconds = 4
@@ -114,10 +116,12 @@ final class ProPreviewModel {
     private static let pull: TimeInterval = 2.8
     private static let hold: TimeInterval = 0.6
     /// 引っ張る先: 下へ(メニューバーの大きさで)と、横へ(見本の幅の割合。左へ斜めに引っ張って幅を使う)
-    private static let pullDown: CGFloat = 40
-    private static let pullAcross: CGFloat = 0.3
-    /// 離したあと戻る動きの速さ(本物の何倍か)。速すぎて見えないので、見本ではゆっくりにする
-    private static let returnSpeed: Double = 0.45
+    private static let pullDown: CGFloat = 50
+    private static let pullAcross: CGFloat = 0.36
+    /// 離したあと根元に届くまでの速さ(本物の何倍か)。水のバネは本物だと一瞬で見えないので、見本ではゆっくりにする。
+    /// 動物は本物でも道を駆け上がるのが見えるので、本物と同じ速さ。届いたあと(弾む・待つ)はどちらも本物と同じ
+    private static let waterReturnSpeed: Double = 0.3
+    private static let animalReturnSpeed: Double = 1
     /// 何倍まで大きく見せるか
     private static let maxScale: CGFloat = 1.75
     /// 休憩までのカウントダウンは、本物(10 秒)を速めて見せる
@@ -179,15 +183,20 @@ final class ProPreviewModel {
         start = now
         settle = nil
         releaseDate = nil
+        impact = 0
+        returnSpeed = 1
         lastStep = nil
         drag.isVisible = false
         drag.isDragging = false
     }
 
-    /// 引っ張る形を描く時刻。離したあとはゆっくりにする
+    /// 引っ張る形を描く時刻。離してから根元に届くまでは `returnSpeed` の速さ、届いたあとは本物と同じ速さ
     func overlayTime(_ date: Date) -> Date {
         guard let releaseDate, date > releaseDate else { return date }
-        return releaseDate.addingTimeInterval(date.timeIntervalSince(releaseDate) * Self.returnSpeed)
+        let elapsed = date.timeIntervalSince(releaseDate)
+        let slowed = impact / returnSpeed
+        let shown = elapsed < slowed ? elapsed * returnSpeed : impact + (elapsed - slowed)
+        return releaseDate.addingTimeInterval(shown)
     }
 
     /// 大きさと置き場所。いちばん広い絵が幅に収まる大きさにする
@@ -265,8 +274,10 @@ final class ProPreviewModel {
             let landing = painter.revealKeep(style: style).map { min(0, d - $0) } ?? 0
             settle = drag.letGo(landing: landing, at: now)
             releaseDate = now
+            impact = TimeInterval(drag.impactTime)
+            returnSpeed = skin.animal == nil ? Self.waterReturnSpeed : Self.animalReturnSpeed
         }
-        let runStart = releaseAt + (settle ?? 0) / Self.returnSpeed
+        let runStart = releaseAt + impact / returnSpeed + ((settle ?? 0) - impact)
         let cursorOpacity = max(0, 1 - (t - releaseAt) / 0.25)
         if t < runStart {
             enter(.returning, painter: painter)

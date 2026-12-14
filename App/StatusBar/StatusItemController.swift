@@ -288,18 +288,24 @@ final class StatusItemController: NSObject {
 
     /// 弾けて散り終わるころにパネルを出し、休憩を待つならアイコンが数え始める
     private func showFinishPrompt(for timer: RunningTimer) {
-        // 休憩がオフ(または終わったのが休憩)ならパネルは出さない。延長は通知の［5分延長］で
-        guard preferences.activeBreakEnabled, !timer.isBreak else {
+        // 休憩がオフ(または終わったのが休憩)ならパネルは出さない。延長は通知の［5分延長］で。
+        // ただし通知を断っている人には、断ったあと最初に終わったとき一度だけ［通知を許可］を出す
+        let breakPending = preferences.activeBreakEnabled && !timer.isBreak
+        let asksNotifications = NotificationScheduler.shared.shouldOfferPermission
+        guard breakPending || asksNotifications else {
             VoiceOver.announce(String(localized: "\(timer.name) ended"))
             return
         }
         guard let anchor else {
-            store.startBreak(after: timer)
+            if breakPending { store.startBreak(after: timer) }
             return
         }
+        if asksNotifications { NotificationScheduler.shared.didOfferPermission() }
         let lead = finish != nil ? StatusIcon.finishBurstEnd : 0.2
         finishPrompt.show(
             for: timer,
+            breakPending: breakPending,
+            asksNotifications: asksNotifications,
             startingAt: Date().addingTimeInterval(lead),
             actions: FinishPromptController.Actions(
                 extend: { [weak self] timer in self?.store.extend(timer) },
@@ -307,7 +313,8 @@ final class StatusItemController: NSObject {
                     self?.skipNextPour = true
                     self?.store.startBreak(after: timer)
                     self?.skipNextPour = false
-                }
+                },
+                allowNotifications: { NotificationScheduler.shared.openSettings() }
             ),
             below: anchor.rect,
             on: anchor.screen

@@ -58,6 +58,18 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    /// 断ったあと、タイマーが終わったときに［通知を許可］を出したか(一度だけ出す)
+    private static let permissionOfferedKey = "notificationPermissionOffered"
+
+    /// タイマーが終わったときに［通知を許可］を出すか: 断っていて、まだ一度も出していない
+    var shouldOfferPermission: Bool {
+        !isAuthorized && !UserDefaults.standard.bool(forKey: Self.permissionOfferedKey)
+    }
+
+    func didOfferPermission() {
+        UserDefaults.standard.set(true, forKey: Self.permissionOfferedKey)
+    }
+
     /// 通知の許可の状態(設定画面の「通知」の行に使う)
     enum Permission { case notAsked, allowed, denied }
 

@@ -31,12 +31,16 @@ final class ScreenshotTests: XCTestCase {
 
     override func tearDown() async throws {
         TimeFormat.locale = nil
+        TimeFormat.fixedNow = nil
         defaults.removePersistentDomain(forName: suiteName)
     }
 
     func testScreenshots() throws {
+        // 時計は 9:41
+        TimeFormat.fixedNow = Calendar.current.date(bySettingHour: 9, minute: 41, second: 0, of: Date())
         for language in Shot.Language.allCases {
             TimeFormat.locale = language.locale
+            Shot.iconRight = Shot.size.width - 28 - Shot.rightItemsWidth(language) - 30
             try write(pullScene(language), name: "\(language.rawValue)-1-pull")
             try write(menuScene(language), name: "\(language.rawValue)-2-menu")
             try write(typeScene(language), name: "\(language.rawValue)-3-type")
@@ -113,7 +117,7 @@ final class ScreenshotTests: XCTestCase {
     private func pomodoroScene(_ language: Shot.Language) -> some View {
         let breakColors = Water.colors(builtIn: Water.breakDefaultPreset)
         let next = StatusIcon.Running(text: MenuBarTime.text(5 * 60, style: .underHour), level: 1, layers: 1)
-        let icon = Shot.icon(.countdown(t: 3.2, next: next), water: breakColors)
+        let icon = Shot.icon(.countdown(t: 6.2, next: next), water: breakColors)
         let model = FinishPromptModel()
         model.timerName = language.focus
         model.breakPending = true
@@ -138,16 +142,17 @@ final class ScreenshotTests: XCTestCase {
             Shot.SettingsWindow(title: language.settings) {
                 ProSettings(preferences: preferences, proGate: nil, showsProMark: false)
                     .padding(24)
-                    .frame(width: 440)
             }
+            .frame(width: 440)
             .environment(\.locale, language.locale),
-            scale: 2 * Shot.settingsZoom
+            scale: 2 * Shot.settingsZoom, width: 440
         )
         return Shot.Desktop(language: language, caption: language.captions[4], icon: icon) {
             Image(nsImage: settings)
                 .shadow(color: .black.opacity(0.22), radius: 30, y: 14)
-                .position(x: Shot.size.width - 96 - settings.size.width / 2,
-                          y: Shot.bar + 36 + settings.size.height / 2)
+                .position(x: min(Shot.size.width - 60 - settings.size.width / 2,
+                                  Shot.iconRight - 40 - settings.size.width / 2 + 200),
+                          y: Shot.bar + 30 + settings.size.height / 2)
         }
     }
 
@@ -183,8 +188,13 @@ private enum Shot {
     static let settingsZoom: CGFloat = 1.35
     /// メニューバーの高さ
     static let bar: CGFloat = 24 * zoom
-    /// Pull Timer のアイコンの右端(メニューバーの項目は右端が動かない)
-    static let iconRight: CGFloat = 1010
+    /// Pull Timer のアイコンの右端(メニューバーの項目は右端が動かない)。右の項目の幅から言語ごとに決める
+    static var iconRight: CGFloat = 1010
+
+    /// 右の項目(電池・Wi-Fi・コントロールセンター・時計)の幅
+    static func rightItemsWidth(_ language: Language) -> CGFloat {
+        NSHostingController(rootView: RightItems(language: language)).sizeThatFits(in: NSSize(width: 2000, height: 200)).width
+    }
 
     enum Language: String, CaseIterable {
         case en = "en-US", ja
@@ -201,8 +211,8 @@ private enum Shot {
             case .ja:
                 return [
                     ("引っ張って、\n離すだけ。", "遠くまで引くほど、長いタイマーに。"),
-                    ("残り時間は、\nいつもメニューバーに。", "いくつものタイマーを同時に。名前も付けられます。"),
-                    ("打って、すぐ始める。", "「25」で25分、「1h」で1時間。\nキーボードショートカットで、どのアプリからでも。"),
+                    ("残り時間は、\nメニューバーに。", "いくつものタイマーを同時に。\n名前も付けられます。"),
+                    ("打って、\nすぐ始める。", "「25」で25分、「1h」で1時間。\nショートカットで、どのアプリからでも。"),
                     ("ポモドーロも、\nそのまま。", "終わったら休憩へ。休憩の長さと色も選べます。\nPull Timer Pro"),
                     ("好きな色と、\nマスコット。", "水の色は自分でも作れます。\nねこがメニューバーを走ります。\nPull Timer Pro"),
                 ]
@@ -251,7 +261,7 @@ private enum Shot {
                     .strokeBorder(Color.black.opacity(0.1), lineWidth: 0.5))
                 .clipShape(RoundedRectangle(cornerRadius: MenuChrome.cornerRadius))
                 .environment(\.locale, language.locale),
-            scale: zoom * 2, prepare: prepare
+            scale: zoom * 2, width: width, prepare: prepare
         )
     }
 
@@ -265,8 +275,9 @@ private enum Shot {
     }
 
     /// 中身に合わせた大きさで描く。返す絵の大きさ(pt)は scale / 2 倍
-    static func render<V: View>(_ view: V, scale: CGFloat, prepare: (() -> Void)? = nil) -> NSImage {
-        let measured = NSHostingController(rootView: view).sizeThatFits(in: NSSize(width: 4000, height: 4000))
+    static func render<V: View>(_ view: V, scale: CGFloat, width: CGFloat = 4000,
+                                prepare: (() -> Void)? = nil) -> NSImage {
+        let measured = NSHostingController(rootView: view).sizeThatFits(in: NSSize(width: width, height: 4000))
         let natural = NSSize(width: ceil(measured.width), height: ceil(measured.height))
         let rep = bitmap(view, size: natural, scale: scale, prepare: prepare)
         let image = NSImage(size: NSSize(width: natural.width * scale / 2, height: natural.height * scale / 2))
@@ -369,20 +380,28 @@ private enum Shot {
                     Image(nsImage: icon)
                         .position(x: iconRight - icon.size.width / 2, y: bar / 2)
                 }
-                HStack(spacing: 28) {
-                    ForEach(["battery.75percent", "wifi", "magnifyingglass", "switch.2"], id: \.self) { name in
-                        Image(systemName: name)
-                    }
-                    Text(language.clock)
-                        .font(.system(size: 13 * zoom, weight: .medium))
-                }
-                .font(.system(size: 14 * zoom, weight: .medium))
-                .foregroundStyle(.black.opacity(0.85))
-                .frame(height: bar)
-                .fixedSize()
-                .position(x: (iconRight + 30 + size.width - 24) / 2, y: bar / 2)
+                RightItems(language: language)
+                    .frame(width: size.width - 28, height: bar, alignment: .trailing)
             }
             .frame(width: size.width, height: bar, alignment: .topLeading)
+        }
+    }
+
+    /// メニューバーの右の項目
+    struct RightItems: View {
+        var language: Language
+
+        var body: some View {
+            HStack(spacing: 26) {
+                ForEach(["battery.75percent", "wifi", "switch.2"], id: \.self) { name in
+                    Image(systemName: name)
+                }
+                Text(language.clock)
+                    .font(.system(size: 13 * zoom, weight: .medium))
+            }
+            .font(.system(size: 14 * zoom, weight: .medium))
+            .foregroundStyle(.black.opacity(0.85))
+            .fixedSize()
         }
     }
 

@@ -447,7 +447,7 @@ private struct TimeLabel: View {
             Text(TimeFormat.duration(seconds))
                 .font(.system(size: 19, weight: .regular, design: .rounded).monospacedDigit())
                 .foregroundStyle(.secondary)
-            Text("→ " + TimeFormat.clock(Date().addingTimeInterval(TimeInterval(seconds))))
+            Text("→ " + TimeFormat.clock((TimeFormat.fixedNow ?? Date()).addingTimeInterval(TimeInterval(seconds))))
                 .font(.system(size: 16, weight: .medium, design: .rounded).monospacedDigit())
                 .foregroundStyle(.secondary)
         }

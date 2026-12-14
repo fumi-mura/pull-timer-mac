@@ -126,6 +126,8 @@ enum Fonts {
 enum TimeFormat {
     /// 言葉で書く長さと時刻の言語。ふつうは nil(端末の設定)。スクリーンショットを言語ごとに書き出すときだけ決める
     static var locale: Locale?
+    /// 今の時刻。ふつうは nil(本当の時刻)。スクリーンショットで時計を決めるときだけ
+    static var fixedNow: Date?
 
     /// 25:00 / 1:30:00
     static func duration(_ seconds: Int) -> String {

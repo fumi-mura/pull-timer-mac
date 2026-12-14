@@ -297,6 +297,8 @@ private enum Shot {
         window.appearance = NSAppearance(named: .aqua)
         window.contentView = hosting
         window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+        // 前面のアプリの窓として描く(後ろの窓だとスイッチなどが灰色になる)
+        NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         hosting.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.4))

@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import SwiftUI
 
 /// アイコンを押すと出るメニュー。
@@ -36,6 +37,8 @@ final class MenuPanelController {
 
     func show(store: TimerStore, notificationsAllowed: Bool, actions: Actions, below rect: NSRect, on screen: NSScreen) {
         close()
+        // 長さの欄で英字に切り替えるので、閉じたら戻せるよう、開く前の入力(日本語など)を覚えておく
+        inputSourceBeforeOpen = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue()
         // 押したらパネルを閉じてから実行する(名前の変更とキャンセルは開いたまま)
         var wrapped = actions
         wrapped.restart = { [weak self] id in self?.close(); actions.restart(id) }
@@ -78,11 +81,32 @@ final class MenuPanelController {
 
     func close() {
         monitors.removeAll()
-        if panel != nil { closedAt = Date() }
+        if let panel {
+            closedAt = Date()
+            // 入力欄から外してから閉じる(入力中のまま閉じると、英字に切り替えた入力が戻らない)
+            panel.makeFirstResponder(nil)
+        }
+        restoreInputSource()
         panel?.orderOut(nil)
         panel = nil
         hosting = nil
         actions = nil
+    }
+
+    /// 開く前の入力。どう閉じても(始める・Esc・外を押す・アイコンを押す)、閉じたらこれに戻す
+    private var inputSourceBeforeOpen: TISInputSource?
+
+    private func restoreInputSource() {
+        guard let saved = inputSourceBeforeOpen else { return }
+        inputSourceBeforeOpen = nil
+        guard let current = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
+              Self.sourceID(current) != Self.sourceID(saved) else { return }
+        TISSelectInputSource(saved)
+    }
+
+    private static func sourceID(_ source: TISInputSource) -> String? {
+        guard let pointer = TISGetInputSourceProperty(source, kTISPropertyInputSourceID) else { return nil }
+        return Unmanaged<CFString>.fromOpaque(pointer).takeUnretainedValue() as String
     }
 
     /// 長さの欄では英字で打てるよう、日本語入力などを英字に切り替える(欄から外れると元の入力に戻る)。

@@ -102,7 +102,7 @@ final class MenuPanelController {
                         NSSound.beep()
                     }
                     return nil
-                case 123...126 where plain && self.keyboard.minutes.isEmpty:
+                case 123...126 where plain && self.keyboard.entry.isEmpty:
                     self.keyboard.highlighted = MenuKeyboard.move(self.keyboard.highlighted, keyCode: event.keyCode,
                                                                   count: MenuPanelView.durations.count)
                     return nil
@@ -214,32 +214,72 @@ struct PanelPlacement {
 /// メニューをキーボードで使うときの状態。分の入力欄に打った数字と、矢印キーで選んでいる長さ(`MenuPanelView.durations` の番号)
 @Observable
 final class MenuKeyboard {
-    var minutes = "" {
-        didSet { if !minutes.isEmpty { highlighted = nil } }
+    /// 入力欄に打った長さ(`25`・`1h`・`90s` など)
+    var entry = "" {
+        didSet { if !entry.isEmpty { highlighted = nil } }
     }
     var highlighted: Int?
     /// 分の入力欄にキー入力が向いているか(名前の入力と見分ける)
     var minutesFocused = false
 
-    /// 打てる分の長さ(タイマーの一番長い長さまで)
-    static let maxMinutes = TimeMapping.maxSeconds / 60
+    /// 入力欄に入る文字の数
+    static let maxLength = 16
 
-    /// Return で始める長さ(秒)。分が打ってあればその長さ、なければ矢印キーで選んだ長さ
+    /// Return で始める長さ(秒)。打ってあればその長さ、なければ矢印キーで選んだ長さ
     var secondsToStart: Int? {
-        if !minutes.isEmpty { return Self.seconds(minutes: minutes) }
+        if !entry.isEmpty { return Self.seconds(entry: entry) }
         return highlighted.map { MenuPanelView.durations[$0] }
     }
 
-    /// 打った分を秒に。数字でない・0・長すぎるなら nil
-    static func seconds(minutes text: String) -> Int? {
-        guard let value = Int(text.trimmingCharacters(in: .whitespaces)), value > 0, value <= maxMinutes else { return nil }
-        return value * 60
+    /// 打った長さを秒に。数字だけなら分(`25` は 25 分)。単位は h・m・s(`1h`・`90s`・`1h30m`・`1.5h`)。
+    /// 単位の後ろの単位のない数字は、ひとつ下の単位(`1h30` は 1 時間 30 分、`2m30` は 2 分 30 秒)。
+    /// 全角の数字や「時間・分・秒」、`min`・`sec` なども受け付ける。読めない・0 秒・一番長い長さを超えるなら nil
+    static func seconds(entry text: String) -> Int? {
+        var text = (text.applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? text)
+            .lowercased()
+            .filter { !$0.isWhitespace }
+        for (words, unit) in unitWords {
+            for word in words { text = text.replacingOccurrences(of: word, with: unit) }
+        }
+        guard !text.isEmpty else { return nil }
+        let factors: [Character: Double] = ["h": 3600, "m": 60, "s": 1]
+        let order: [Character] = ["h", "m", "s"]
+        var total = 0.0
+        var number = ""
+        var lastUnit: Character?
+        for character in text {
+            if character.isASCII, character.isNumber || character == "." {
+                number.append(character)
+                continue
+            }
+            // 単位は大きい順に一度ずつ(`30m1h` や `1h1h` は読まない)
+            guard let factor = factors[character], let value = Double(number),
+                  let index = order.firstIndex(of: character),
+                  lastUnit.map({ order.firstIndex(of: $0)! < index }) ?? true
+            else { return nil }
+            total += value * factor
+            lastUnit = character
+            number = ""
+        }
+        if !number.isEmpty {
+            guard let value = Double(number) else { return nil }
+            switch lastUnit {
+            case nil, "h": total += value * 60  // 単位なし・時間の後ろは分
+            case "m": total += value       // 分の後ろは秒
+            default: return nil
+            }
+        }
+        let seconds = Int(total.rounded())
+        guard seconds >= 1, seconds <= TimeMapping.maxSeconds else { return nil }
+        return seconds
     }
 
-    /// 数字だけを残す(桁は一番長い長さまで)
-    static func digits(_ text: String) -> String {
-        String(text.filter(\.isASCII).filter(\.isNumber).prefix(String(maxMinutes).count))
-    }
+    /// 単位の言い方。長いものから置き換える
+    private static let unitWords: [([String], String)] = [
+        (["時間", "時", "hours", "hour", "hrs", "hr"], "h"),
+        (["分", "minutes", "minute", "mins", "min"], "m"),
+        (["秒", "seconds", "second", "secs", "sec"], "s"),
+    ]
 
     /// 3 列に並んだ長さのボタンを、矢印キーで動く。何も選んでいなければ最初を選ぶ
     static func move(_ index: Int?, keyCode: UInt16, count: Int, columns: Int = 3) -> Int? {
@@ -280,10 +320,10 @@ struct MenuPanelView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // 開いたらすぐ分を打てる。Return で始める(キーは MenuPanelController が受け取る)
-            TextField(text: Binding(get: { keyboard.minutes }, set: { keyboard.minutes = MenuKeyboard.digits($0) }),
-                      prompt: Text("Minutes")) {
-                Text("Minutes")
+            // 開いたらすぐ長さを打てる(数字だけなら分)。Return で始める(キーは MenuPanelController が受け取る)
+            TextField(text: Binding(get: { keyboard.entry }, set: { keyboard.entry = String($0.prefix(MenuKeyboard.maxLength)) }),
+                      prompt: Text(verbatim: "25 · 1h · 90s")) {
+                Text("Duration")
             }
             .textFieldStyle(.roundedBorder)
             .font(.system(size: 13, design: .rounded).monospacedDigit())

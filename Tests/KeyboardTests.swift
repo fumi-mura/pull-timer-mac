@@ -45,18 +45,51 @@ final class KeyShortcutTests: XCTestCase {
 }
 
 final class MenuKeyboardTests: XCTestCase {
-    func testMinutes() {
-        XCTAssertEqual(MenuKeyboard.seconds(minutes: "25"), 1500)
-        XCTAssertNil(MenuKeyboard.seconds(minutes: "0"))
-        XCTAssertNil(MenuKeyboard.seconds(minutes: ""))
-        XCTAssertNil(MenuKeyboard.seconds(minutes: String(MenuKeyboard.maxMinutes + 1)))
-        XCTAssertEqual(MenuKeyboard.seconds(minutes: String(MenuKeyboard.maxMinutes)), TimeMapping.maxSeconds)
+    func testPlainNumberIsMinutes() {
+        XCTAssertEqual(MenuKeyboard.seconds(entry: "25"), 1500)
+        XCTAssertEqual(MenuKeyboard.seconds(entry: " 25 "), 1500)
+        XCTAssertNil(MenuKeyboard.seconds(entry: "0"))
+        XCTAssertNil(MenuKeyboard.seconds(entry: ""))
     }
 
-    func testOnlyDigitsAreKept() {
-        XCTAssertEqual(MenuKeyboard.digits("2a5"), "25")
-        XCTAssertEqual(MenuKeyboard.digits("１２"), "")
-        XCTAssertEqual(MenuKeyboard.digits("123456"), "123")
+    func testUnits() {
+        XCTAssertEqual(MenuKeyboard.seconds(entry: "1h"), 3600)
+        XCTAssertEqual(MenuKeyboard.seconds(entry: "90s"), 90)
+        XCTAssertEqual(MenuKeyboard.seconds(entry: "25m"), 1500)
+        XCTAssertEqual(MenuKeyboard.seconds(entry: "1h30m"), 5400)
+        XCTAssertEqual(MenuKeyboard.seconds(entry: "1h 30m 15s"), 5415)
+        XCTAssertEqual(MenuKeyboard.seconds(entry: "1.5h"), 5400)
+        XCTAssertEqual(MenuKeyboard.seconds(entry: "1H"), 3600)
+        XCTAssertEqual(MenuKeyboard.seconds(entry: "10 min"), 600)
+        XCTAssertEqual(MenuKeyboard.seconds(entry: "45sec"), 45)
+    }
+
+    func testNumberAfterUnitIsTheNextUnit() {
+        XCTAssertEqual(MenuKeyboard.seconds(entry: "1h30"), 5400)
+        XCTAssertEqual(MenuKeyboard.seconds(entry: "2m30"), 150)
+        XCTAssertNil(MenuKeyboard.seconds(entry: "30s5"))
+    }
+
+    func testJapaneseAndFullWidth() {
+        XCTAssertEqual(MenuKeyboard.seconds(entry: "１時間"), 3600)
+        XCTAssertEqual(MenuKeyboard.seconds(entry: "2時間15分"), 8100)
+        XCTAssertEqual(MenuKeyboard.seconds(entry: "９０秒"), 90)
+        XCTAssertEqual(MenuKeyboard.seconds(entry: "２５"), 1500)
+    }
+
+    func testUnreadable() {
+        XCTAssertNil(MenuKeyboard.seconds(entry: "abc"))
+        XCTAssertNil(MenuKeyboard.seconds(entry: "h"))
+        XCTAssertNil(MenuKeyboard.seconds(entry: "30m1h"))
+        XCTAssertNil(MenuKeyboard.seconds(entry: "1h1h"))
+        XCTAssertNil(MenuKeyboard.seconds(entry: "1..5h"))
+        XCTAssertNil(MenuKeyboard.seconds(entry: "0.2s"))
+    }
+
+    func testLongestIsTwelveHours() {
+        XCTAssertEqual(MenuKeyboard.seconds(entry: "12h"), TimeMapping.maxSeconds)
+        XCTAssertNil(MenuKeyboard.seconds(entry: "12h1s"))
+        XCTAssertNil(MenuKeyboard.seconds(entry: "721"))
     }
 
     func testArrowsMoveInTheGrid() {
@@ -78,7 +111,7 @@ final class MenuKeyboardTests: XCTestCase {
         XCTAssertNil(keyboard.secondsToStart)
         keyboard.highlighted = 2
         XCTAssertEqual(keyboard.secondsToStart, MenuPanelView.durations[2])
-        keyboard.minutes = "7"
+        keyboard.entry = "7"
         XCTAssertNil(keyboard.highlighted)
         XCTAssertEqual(keyboard.secondsToStart, 420)
     }

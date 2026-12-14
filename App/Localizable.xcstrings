@@ -318,6 +318,17 @@
         }
       }
     },
+    "Duration" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "長さ"
+          }
+        }
+      }
+    },
     "Ended %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -415,17 +426,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "マスコット"
-          }
-        }
-      }
-    },
-    "Minutes" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "分"
           }
         }
       }

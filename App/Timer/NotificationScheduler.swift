@@ -58,6 +58,37 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    /// 通知の許可の状態(設定画面の「通知」の行に使う)
+    enum Permission { case notAsked, allowed, denied }
+
+    func permission(_ completion: @escaping (Permission) -> Void) {
+        center.getNotificationSettings { settings in
+            let permission: Permission = switch settings.authorizationStatus {
+            case .notDetermined: .notAsked
+            case .denied: .denied
+            default: .allowed
+            }
+            DispatchQueue.main.async { completion(permission) }
+        }
+    }
+
+    /// まだ聞いていなければシステムの許可の確認を出し、聞いたあとならシステム設定の通知の画面を開く
+    /// (まだ聞いていないアプリは、システム設定の通知の一覧に出てこないため)
+    func askOrOpenSettings(_ completion: @escaping () -> Void = {}) {
+        center.getNotificationSettings { settings in
+            guard settings.authorizationStatus == .notDetermined else {
+                DispatchQueue.main.async {
+                    self.openSettings()
+                    completion()
+                }
+                return
+            }
+            self.center.requestAuthorization(options: [.alert, .sound]) { _, _ in
+                self.refreshStatus { _ in completion() }
+            }
+        }
+    }
+
     /// システム設定の、このアプリの通知の画面を開く。
     func openSettings() {
         let id = Bundle.main.bundleIdentifier ?? ""

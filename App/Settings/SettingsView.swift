@@ -11,7 +11,7 @@ struct SettingsView: View {
     /// ペイウォールを開く。渡すのは、今の設定に加えて最初に選んでおく変更(nil なら今の設定のまま)
     var openPaywall: (ProChange?) -> Void
 
-    @State private var notificationsAllowed = true
+    @State private var notifications: NotificationScheduler.Permission = .allowed
 
 
     static let supportURL = URL(string: "https://fumi-mura.github.io/pulltimer-mac/support/")!
@@ -47,12 +47,14 @@ struct SettingsView: View {
                     get: { preferences.launchAtLogin },
                     set: { preferences.setLaunchAtLogin($0) }
                 ))
-                if !notificationsAllowed {
-                    RowDivider()
-                    Button("Allow Notifications") {
-                        NotificationScheduler.shared.openSettings()
+                RowDivider()
+                // 通知はいつでもここからシステム設定へ。許可していなければ「通知を許可」
+                SettingRow("Notifications") {
+                    Button {
+                        NotificationScheduler.shared.askOrOpenSettings { refresh() }
+                    } label: {
+                        notifications == .allowed ? Text("Open System Settings") : Text("Allow Notifications")
                     }
-                    .settingRowPadding()
                 }
             }
 
@@ -122,9 +124,7 @@ struct SettingsView: View {
 
     private func refresh() {
         preferences.refreshLaunchAtLogin()
-        NotificationScheduler.shared.refreshStatus { allowed in
-            notificationsAllowed = allowed
-        }
+        NotificationScheduler.shared.permission { notifications = $0 }
     }
 
     private static var versionText: String {

@@ -36,6 +36,9 @@ final class ScreenshotTests: XCTestCase {
     }
 
     func testScreenshots() throws {
+        // CI ではアプリを前面にできないので、書き出す間だけ前面だと答える(スイッチなどを色付きで描くため)
+        let restoreActive = Shot.pretendActive()
+        defer { restoreActive() }
         // 時計は 9:41
         TimeFormat.fixedNow = Calendar.current.date(bySettingHour: 9, minute: 41, second: 0, of: Date())
         for language in Shot.Language.allCases {
@@ -287,6 +290,15 @@ private enum Shot {
     }
 
     /// 画面の外の窓に置いて描く(入力欄やスイッチなどの AppKit の部品も描ける)
+    /// NSApplication.isActive をいつも true にする。戻す関数を返す
+    static func pretendActive() -> () -> Void {
+        let selector = #selector(getter: NSApplication.isActive)
+        guard let method = class_getInstanceMethod(NSApplication.self, selector) else { return {} }
+        let block: @convention(block) (NSApplication) -> Bool = { _ in true }
+        let original = method_setImplementation(method, imp_implementationWithBlock(block))
+        return { method_setImplementation(method, original) }
+    }
+
     static func bitmap<V: View>(_ view: V, size: NSSize, scale: CGFloat, prepare: (() -> Void)? = nil) -> NSBitmapImageRep {
         let hosting = NSHostingView(rootView: view)
         hosting.frame = NSRect(origin: .zero, size: size)
@@ -297,8 +309,6 @@ private enum Shot {
         window.appearance = NSAppearance(named: .aqua)
         window.contentView = hosting
         window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
-        // 前面のアプリの窓として描く(後ろの窓だとスイッチなどが灰色になる)
-        NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         hosting.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.4))
@@ -451,7 +461,6 @@ private enum Shot {
 private final class ShotWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
-    // CI ではアプリを前面にできないので、窓の側で前面の窓だと答える(スイッチなどを色付きで描くため)
     override var isKeyWindow: Bool { true }
     override var isMainWindow: Bool { true }
 }

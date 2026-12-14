@@ -39,6 +39,16 @@ struct SettingsView: View {
                     ShortcutRecorder(preferences: preferences)
                 }
                 RowDivider()
+                // 通知はいつでもここからシステム設定へ。許可していなければ「通知を許可」。
+                // 通知の許可はアプリからは変えられない(システム設定だけ)ので、スイッチにはしない
+                SettingRow("Notifications") {
+                    Button {
+                        NotificationScheduler.shared.askOrOpenSettings { refresh() }
+                    } label: {
+                        notifications == .allowed ? Text("Open System Settings") : Text("Allow Notifications")
+                    }
+                }
+                RowDivider()
                 SelectableToggle("Haptic Feedback", isOn: $preferences.hapticsEnabled)
                 RowDivider()
                 SelectableToggle("Keep Display On While a Timer Runs", isOn: $preferences.keepDisplayOn)
@@ -47,15 +57,6 @@ struct SettingsView: View {
                     get: { preferences.launchAtLogin },
                     set: { preferences.setLaunchAtLogin($0) }
                 ))
-                RowDivider()
-                // 通知はいつでもここからシステム設定へ。許可していなければ「通知を許可」
-                SettingRow("Notifications") {
-                    Button {
-                        NotificationScheduler.shared.askOrOpenSettings { refresh() }
-                    } label: {
-                        notifications == .allowed ? Text("Open System Settings") : Text("Allow Notifications")
-                    }
-                }
             }
 
             // Pro を買っていなければ、ペイウォールと同じ形で、色の付いたボタン(ペイウォールを開く)と、その下に薄く購入の復元

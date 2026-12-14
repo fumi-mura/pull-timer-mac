@@ -58,17 +58,6 @@
         }
       }
     },
-    "+5 min" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "＋5分"
-          }
-        }
-      }
-    },
     "Add Color" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -336,6 +325,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@に終了"
+          }
+        }
+      }
+    },
+    "Extend 5 min" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "5分延長"
           }
         }
       }

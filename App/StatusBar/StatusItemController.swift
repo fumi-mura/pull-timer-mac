@@ -288,15 +288,18 @@ final class StatusItemController: NSObject {
 
     /// 弾けて散り終わるころにパネルを出し、休憩を待つならアイコンが数え始める
     private func showFinishPrompt(for timer: RunningTimer) {
-        let breakPending = preferences.activeBreakEnabled && !timer.isBreak
+        // 休憩がオフ(または終わったのが休憩)ならパネルは出さない。延長は通知の［5分延長］で
+        guard preferences.activeBreakEnabled, !timer.isBreak else {
+            VoiceOver.announce(String(localized: "\(timer.name) ended"))
+            return
+        }
         guard let anchor else {
-            if breakPending { store.startBreak(after: timer) }
+            store.startBreak(after: timer)
             return
         }
         let lead = finish != nil ? StatusIcon.finishBurstEnd : 0.2
         finishPrompt.show(
             for: timer,
-            breakPending: breakPending,
             startingAt: Date().addingTimeInterval(lead),
             actions: FinishPromptController.Actions(
                 extend: { [weak self] timer in self?.store.extend(timer) },

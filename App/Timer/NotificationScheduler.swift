@@ -21,7 +21,7 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
     /// 起動時に呼ぶ。通知の許可は、起動した直後ではなく最初のタイマーを始めたときに求める(理由が伝わりやすい)
     func activate() {
         center.delegate = self
-        let extend = UNNotificationAction(identifier: Self.extendActionID, title: String(localized: "+5 min"), options: [])
+        let extend = UNNotificationAction(identifier: Self.extendActionID, title: String(localized: "Extend 5 min"), options: [])
         center.setNotificationCategories([
             UNNotificationCategory(identifier: Self.categoryID, actions: [extend], intentIdentifiers: [], options: []),
         ])

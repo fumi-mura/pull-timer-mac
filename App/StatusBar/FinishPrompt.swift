@@ -1,10 +1,10 @@
 import AppKit
 import SwiftUI
 
-/// タイマーが終わって弾けたあと、アイコンの下に出る小さなパネル。
-/// - 休憩がオンなら、メニューバーのアイコンが 10 から数え(水が注がれて満ちていく)、何もしなければ満ちたところで休憩が始まる。
-///   パネルでは［＋5分］［休憩しない］を選べる(数字はパネルには出さない)
-/// - 休憩がオフ(または終わったのが休憩)なら、［＋5分］だけを少しの間出して消える
+/// 休憩がオンのとき、タイマーが終わって弾けたあと、アイコンの下に出る小さなパネル。
+/// メニューバーのアイコンが 10 から数え(水が注がれて満ちていく)、何もしなければ満ちたところで休憩が始まる。
+/// パネルでは［5分延長］(終わったタイマーを延ばす)［休憩しない］を選べる(数字はパネルには出さない)。
+/// 休憩がオフ(または終わったのが休憩)なら出さない(延長は通知から)
 /// アプリを前面に出さないので、ほかの作業の邪魔をしない。うっかり押して休憩が消えないよう、
 /// どこを押しても取り消しにはせず、ボタンだけで選ぶ。
 final class FinishPromptController {
@@ -14,12 +14,9 @@ final class FinishPromptController {
     }
 
     static let breakCountdown = 10
-    /// 休憩がないとき［＋5分］を出しておく秒数
-    static let extendOnlyDuration: TimeInterval = 6
 
     private var panel: KeyPanel?
     private var timer: RunningTimer?
-    private var breakPending = false
     private var ticker: Timer?
     private var actions: Actions?
     private let model = FinishPromptModel()
@@ -30,10 +27,9 @@ final class FinishPromptController {
     /// 数え始め・数字が変わったとき・数え終わったときに呼ぶ(アイコンを描き直す)
     var onCountdownChange: (() -> Void)?
 
-    /// start の時刻にパネルを出し、休憩を待つならそこから数える(弾ける演出が散り終わるころ)
+    /// start の時刻にパネルを出し、そこから休憩までを数える(弾ける演出が散り終わるころ)
     func show(
         for timer: RunningTimer,
-        breakPending: Bool,
         startingAt start: Date,
         actions: Actions,
         below rect: NSRect,
@@ -42,15 +38,11 @@ final class FinishPromptController {
         // 前のパネルが出ていたら、選ばれなかったものとして決める
         commitDefault()
         self.timer = timer
-        self.breakPending = breakPending
         self.actions = actions
         model.timerName = timer.name
-        model.breakPending = breakPending
         // アイコンは今から数え始めの時刻を知っておく(弾けたあと、もとの表示に戻らずに数え始める)
-        if breakPending {
-            countdownStart = start
-            onCountdownChange?()
-        }
+        countdownStart = start
+        onCountdownChange?()
 
         let view = FinishPromptView(
             model: model,
@@ -63,9 +55,7 @@ final class FinishPromptController {
         self.panel = panel
         MenuChrome.fit(panel, rootView: view, width: FinishPromptView.width, anchorTop: NSPoint(x: rect.midX, y: rect.minY - 4), screen: screen)
 
-        let announcement = breakPending
-            ? String(localized: "\(timer.name) ended. Break in \(Self.breakCountdown) seconds.")
-            : String(localized: "\(timer.name) ended")
+        let announcement = String(localized: "\(timer.name) ended. Break in \(Self.breakCountdown) seconds.")
         var lastLeft: Int?
         var appeared = false
         let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
@@ -77,27 +67,22 @@ final class FinishPromptController {
                 panel.orderFrontRegardless()
                 VoiceOver.announce(announcement)
             }
-            if self.breakPending {
-                let left = max(0, Self.breakCountdown - Int(elapsed))
-                if left != lastLeft {
-                    lastLeft = left
-                    self.onCountdownChange?()
-                }
-                if elapsed >= TimeInterval(Self.breakCountdown) { self.commitDefault() }
-            } else if elapsed >= Self.extendOnlyDuration {
-                self.commitDefault()
+            let left = max(0, Self.breakCountdown - Int(elapsed))
+            if left != lastLeft {
+                lastLeft = left
+                self.onCountdownChange?()
             }
+            if elapsed >= TimeInterval(Self.breakCountdown) { self.commitDefault() }
         }
         RunLoop.main.add(t, forMode: .common)
         ticker = t
     }
 
-    /// ボタンが選ばれなかったときの動き: 休憩を待っていれば始める。パネルを閉じる
+    /// ボタンが選ばれなかったときの動き: パネルを閉じて休憩を始める
     func commitDefault() {
         guard let timer, let actions else { return }
-        let startBreak = breakPending
         close()
-        if startBreak { actions.startBreak(timer) }
+        actions.startBreak(timer)
     }
 
     /// その通知のタイマーのパネルなら、休憩を始めずに閉じる(通知の［＋5分］を押したとき)
@@ -119,7 +104,6 @@ final class FinishPromptController {
         panel = nil
         timer = nil
         actions = nil
-        breakPending = false
         if countdownStart != nil {
             countdownStart = nil
             onCountdownChange?()
@@ -130,7 +114,6 @@ final class FinishPromptController {
 @Observable
 final class FinishPromptModel {
     var timerName = ""
-    var breakPending = false
 }
 
 struct FinishPromptView: View {
@@ -146,11 +129,10 @@ struct FinishPromptView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .padding(.horizontal, 4)
+            // 休憩の長さと見分けられるよう、「延長」と書く
             HStack(spacing: 6) {
-                Button("+5 min", action: extend)
-                if model.breakPending {
-                    Button("Skip Break", action: skip)
-                }
+                Button("Extend 5 min", action: extend)
+                Button("Skip Break", action: skip)
             }
             .buttonStyle(PromptButtonStyle())
         }

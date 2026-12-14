@@ -45,6 +45,7 @@ final class MenuPanelController {
         wrapped.quit = { [weak self] in self?.close(); actions.quit() }
         wrapped.close = { [weak self] in self?.close() }
         keyboard = MenuKeyboard()
+        keyboard.onMinutesFocus = { [weak self] focused in self?.limitToRomanInput(focused) }
         self.actions = wrapped
         let view = MenuPanelView(store: store, notificationsAllowed: notificationsAllowed, actions: wrapped, keyboard: keyboard)
 
@@ -82,6 +83,18 @@ final class MenuPanelController {
         panel = nil
         hosting = nil
         actions = nil
+    }
+
+    /// 長さの欄では英字で打てるよう、日本語入力などを英字に切り替える(欄から外れると元の入力に戻る)。
+    /// 欄の入力は同じパネルの名前の欄と共有なので、外れたら制限を外す(名前は日本語でも打てる)
+    private func limitToRomanInput(_ limit: Bool) {
+        DispatchQueue.main.async { [weak self] in
+            guard let editor = self?.panel?.firstResponder as? NSTextView, let context = editor.inputContext else { return }
+            context.allowedInputSourceLocales = limit ? [NSAllRomanInputSourcesLocaleIdentifier] : nil
+            // 決まりは入力が有効になるときに効くので、入れ直して今すぐ切り替える
+            context.deactivate()
+            context.activate()
+        }
     }
 
     private func installMonitors() {
@@ -227,7 +240,11 @@ final class MenuKeyboard {
     }
     var highlighted: Int?
     /// 分の入力欄にキー入力が向いているか(名前の入力と見分ける)
-    var minutesFocused = false
+    var minutesFocused = false {
+        didSet { if minutesFocused != oldValue { onMinutesFocus?(minutesFocused) } }
+    }
+    /// 入力欄にキー入力が向いた・外れたとき(英字入力に切り替える・戻すのに使う)
+    @ObservationIgnored var onMinutesFocus: ((Bool) -> Void)?
 
     /// 入力欄に入る文字の数
     static let maxLength = 16

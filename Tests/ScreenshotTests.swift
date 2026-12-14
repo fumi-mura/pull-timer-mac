@@ -451,6 +451,9 @@ private enum Shot {
 private final class ShotWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+    // CI ではアプリを前面にできないので、窓の側で前面の窓だと答える(スイッチなどを色付きで描くため)
+    override var isKeyWindow: Bool { true }
+    override var isMainWindow: Bool { true }
 }
 
 /// 通知を出さない

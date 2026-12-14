@@ -4,14 +4,22 @@ The farther you pull, the longer the timer. Close to the icon it moves in single
 
 Features
 - Pull and release to start (10 seconds to 12 hours)
+- Type a length in the menu to start ("25" for 25 minutes, "1h" for an hour, "90s" for 90 seconds)
+- Open the menu from any app with a keyboard shortcut
 - The time left stays in the menu bar, and the water level shows it at a glance
 - Run several timers at once
 - A notification when a timer ends, delivered even during Focus
-- Start a break right after a timer ends, Pomodoro style, with its own length and water color
-- Add 5 minutes, or restart a finished timer
+- Extend by 5 minutes from the notification, or restart a finished timer from the menu
 - Name your timers
-- Choose the water color
 - Open at login
 - English and Japanese, with VoiceOver support
+
+Pull Timer Pro (one-time purchase)
+- Pomodoro: start a break right after a timer ends, with its own length and water color
+- Water colors: choose from 8, or make your own
+- Mascot: a cat runs in the menu bar
+- Swap the water's top and bottom colors
+
+Everything you need to time things (start, stop, extend, notifications) is free.
 
 If pulling is hard for you, click the icon and start a common length from the menu.

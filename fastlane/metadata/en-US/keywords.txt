@@ -1,1 +1,1 @@
-timer,countdown,pomodoro,menubar,break,focus,kitchen,study,work,alarm,simple,minimal
+countdown,pomodoro,break,focus,kitchen,study,work,alarm,minimal,interval,tea,cat,shortcut,rest

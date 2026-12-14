@@ -225,9 +225,12 @@ final class MenuKeyboard {
     /// 入力欄に入る文字の数
     static let maxLength = 16
 
+    /// 打った長さ(秒)。何も打っていないか読めなければ nil
+    var typedSeconds: Int? { entry.isEmpty ? nil : Self.seconds(entry: entry) }
+
     /// Return で始める長さ(秒)。打ってあればその長さ、なければ矢印キーで選んだ長さ
     var secondsToStart: Int? {
-        if !entry.isEmpty { return Self.seconds(entry: entry) }
+        if !entry.isEmpty { return typedSeconds }
         return highlighted.map { MenuPanelView.durations[$0] }
     }
 
@@ -328,6 +331,19 @@ struct MenuPanelView: View {
             .textFieldStyle(.roundedBorder)
             .font(.system(size: 13, design: .rounded).monospacedDigit())
             .focused($minutesFocused)
+            // 打った長さをどう読んだかを、欄の右端に薄く出す(`10` → 10分、`90s` → 1分30秒)
+            .overlay(alignment: .trailing) {
+                if let seconds = keyboard.typedSeconds {
+                    Text(verbatim: TimeFormat.spoken(seconds))
+                        .font(.system(size: 12, design: .rounded).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .padding(.trailing, 7)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .accessibilityValue(keyboard.typedSeconds.map { Text(verbatim: TimeFormat.spoken($0)) } ?? Text(verbatim: keyboard.entry))
             .padding(.horizontal, 5)
             .padding(.top, 3)
             .padding(.bottom, 2)

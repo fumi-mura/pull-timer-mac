@@ -124,6 +124,9 @@ enum Fonts {
 }
 
 enum TimeFormat {
+    /// 言葉で書く長さと時刻の言語。ふつうは nil(端末の設定)。スクリーンショットを言語ごとに書き出すときだけ決める
+    static var locale: Locale?
+
     /// 25:00 / 1:30:00
     static func duration(_ seconds: Int) -> String {
         let h = seconds / 3600, m = (seconds % 3600) / 60, s = seconds % 60
@@ -136,6 +139,11 @@ enum TimeFormat {
         formatter.allowedUnits = [.hour, .minute, .second]
         formatter.unitsStyle = .full
         formatter.zeroFormattingBehavior = .dropAll
+        if let locale {
+            var calendar = Calendar.current
+            calendar.locale = locale
+            formatter.calendar = calendar
+        }
         return formatter.string(from: TimeInterval(seconds)) ?? duration(seconds)
     }
 
@@ -146,7 +154,8 @@ enum TimeFormat {
 
     /// 終了時刻。12/24 時間制は地域設定に従う。
     static func clock(_ date: Date) -> String {
-        date.formatted(date: .omitted, time: .shortened)
+        if let locale { return date.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(locale)) }
+        return date.formatted(date: .omitted, time: .shortened)
     }
 
     /// 日付は YYYY.MM.DD

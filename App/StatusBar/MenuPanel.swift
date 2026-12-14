@@ -61,6 +61,13 @@ final class MenuPanelController {
         installMonitors()
     }
 
+    /// 通知の許可が変わっていたら(設定アプリで変えたあとなど)、「通知を許可」の行を出し入れする
+    func update(notificationsAllowed: Bool) {
+        guard let hosting, hosting.rootView.notificationsAllowed != notificationsAllowed else { return }
+        hosting.rootView.notificationsAllowed = notificationsAllowed
+        fit()
+    }
+
     /// 中身の行が増えたり減ったりしたら、上端の位置を保ったまま大きさを合わせる
     func fit() {
         guard let panel, let hosting else { return }

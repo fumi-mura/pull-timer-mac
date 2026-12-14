@@ -476,7 +476,6 @@ final class StatusItemController: NSObject {
 
     private func showMenu() {
         onboarding.finish()
-        NotificationScheduler.shared.refreshStatus()
         store.removeOldFinished()
         // アイコンが見えていない(ノッチの後ろなど)ときは、キーで開いても見えるよう画面の上の真ん中に出す
         guard let placement = panelPlacement else { return }
@@ -498,6 +497,10 @@ final class StatusItemController: NSObject {
             below: NSRect(x: placement.point.x, y: placement.point.y + 4, width: 0, height: 0),
             on: placement.screen
         )
+        // 許可の状態は読むのに少しかかるので、開いてから読み直して合わせる
+        NotificationScheduler.shared.refreshStatus { [weak self] allowed in
+            self?.menuPanel.update(notificationsAllowed: allowed)
+        }
     }
 
     /// メニュー(マウスでもキーでも)から始める。待機中の丸からなら、引っ張って始めたときと同じく丸からカプセルへ広げる

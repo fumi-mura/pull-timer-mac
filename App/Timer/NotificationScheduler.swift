@@ -6,7 +6,8 @@ import os
 final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
     static let shared = NotificationScheduler()
 
-    /// 通知が許可されているか。メニューに「通知を許可」を出すかどうかに使う
+    /// 通知が断られていないか。false のときだけ、メニューと設定画面に「通知を許可」を出す。
+    /// まだ聞いていないときは true(最初のタイマーを始めたときにシステムが聞くので、先に設定アプリへ案内しない)
     private(set) var isAuthorized = true
 
     private var center: UNUserNotificationCenter { .current() }
@@ -49,7 +50,7 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
             style \(settings.alertStyle.rawValue, privacy: .public), \
             timeSensitive \(settings.timeSensitiveSetting.rawValue, privacy: .public)
             """)
-            let authorized = settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional
+            let authorized = settings.authorizationStatus != .denied
             DispatchQueue.main.async {
                 self.isAuthorized = authorized
                 completion?(authorized)

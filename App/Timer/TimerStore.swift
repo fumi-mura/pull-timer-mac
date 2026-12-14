@@ -160,7 +160,14 @@ final class TimerStore {
     func restart(_ id: UUID) {
         guard let timer = finished.first(where: { $0.id == id }) else { return }
         finished.removeAll { $0.id == id }
-        start(seconds: timer.duration, name: timer.customName)
+        // 同じタイマーをもう一度なので、番号もそのまま(同じ番号が動いていれば新しい番号)
+        let used = Set(timers.filter { !$0.isBreak }.map(\.number))
+        add(RunningTimer(
+            number: used.contains(timer.number) ? nextNumber() : timer.number,
+            duration: timer.duration,
+            endDate: clock().addingTimeInterval(TimeInterval(timer.duration)),
+            customName: timer.customName
+        ))
     }
 
     /// 午前 3 時を過ぎたら、終わったタイマーを消す
@@ -204,11 +211,10 @@ final class TimerStore {
     }
 
     /// 「タイマー1」「タイマー2」… 空いている一番小さい番号を使う。
+    /// 次のタイマーの番号。動いているタイマーと終わったタイマー(メニューの履歴)の一番大きい番号の次。
+    /// 続けて使っても「タイマー1」ばかりにならず、1・2・3 と進む。履歴が消える(午前 3 時など)と 1 に戻る
     private func nextNumber() -> Int {
-        let used = Set(timers.filter { !$0.isBreak }.map(\.number))
-        var n = 1
-        while used.contains(n) { n += 1 }
-        return n
+        ((timers + finished).filter { !$0.isBreak }.map(\.number).max() ?? 0) + 1
     }
 
     // MARK: - 保存と復元

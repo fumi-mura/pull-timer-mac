@@ -38,14 +38,14 @@ final class TimerStoreTests: XCTestCase {
         TimerStore(defaults: defaults, preferences: preferences, notifications: notifications) { [clock] in clock!.now }
     }
 
-    func testNumbersReuseTheSmallestFreeOne() {
+    func testNumbersCountUpFromTheLargest() {
         let store = makeStore()
         store.start(seconds: 60)
         store.start(seconds: 60)
         XCTAssertEqual(store.timers.map(\.number), [1, 2])
         store.cancel(store.timers[0].id)
         store.start(seconds: 60)
-        XCTAssertEqual(store.timers.map(\.number).sorted(), [1, 2])
+        XCTAssertEqual(store.timers.map(\.number).sorted(), [2, 3])
         XCTAssertEqual(notifications.scheduled.count, 3)
         XCTAssertEqual(notifications.canceled.count, 1)
     }
@@ -154,6 +154,33 @@ final class TimerStoreTests: XCTestCase {
         XCTAssertEqual(store.timers[0].customName, "Tea")
         store.rename(id, to: "   ")
         XCTAssertNil(store.timers[0].customName)
+    }
+
+    func testNumbersKeepCountingAfterOneFinishes() {
+        let store = makeStore()
+        store.start(seconds: 60)
+        clock.advance(60)
+        store.tick()
+        store.start(seconds: 60)
+        XCTAssertEqual(store.timers.map(\.number), [2])
+        clock.advance(60)
+        store.tick()
+        for timer in store.finished { store.removeFinished(timer.id) }
+        store.start(seconds: 60)
+        XCTAssertEqual(store.timers.map(\.number), [1])
+    }
+
+    func testRestartKeepsTheNumber() {
+        let store = makeStore()
+        store.start(seconds: 60)
+        let first = store.timers[0].id
+        store.start(seconds: 600)
+        clock.advance(60)
+        store.tick()
+        store.restart(first)
+        XCTAssertEqual(store.timers.map(\.number).sorted(), [1, 2])
+        store.start(seconds: 60)
+        XCTAssertEqual(store.timers.map(\.number).sorted(), [1, 2, 3])
     }
 
     func testRestartUsesTheSameLengthAndName() {

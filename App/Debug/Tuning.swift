@@ -13,7 +13,7 @@ final class Tuning {
     static let defaults = Tuning()
 
     /// メニューバーの丸の直径。カプセルの高さもこれに合わせる
-    var iconDiameter: CGFloat = 18
+    var iconDiameter: CGFloat = 20
     /// メニューバーの残り時間の文字の大きさ
     var menuBarFontSize: CGFloat = 10
     /// 引っ張った先の丸の大きさ(根元の丸に対する比)
@@ -27,7 +27,7 @@ final class Tuning {
     /// メニューバーの器の縁の太さ(0 で縁なし)
     var rimWidth: CGFloat = 0.7
     /// 縁と水のすき間
-    var rimGap: CGFloat = 0.7
+    var rimGap: CGFloat = 0.5
     /// 水面のきらめき(白い細い線)の濃さ。0 でなし
     var surfaceShine: CGFloat = 0.3
     /// 白い数字の下に敷く影の濃さ。淡い水の上で数字を読めるようにする
@@ -161,6 +161,14 @@ struct SkinTuning: Equatable {
     var sitSize: CGFloat = 1
     /// つまんで運ぶときの大きさ(丸から離れたときの大きさに掛ける)
     var carrySize: CGFloat = 1
+    /// 運ぶとき、矢印の先と動物のすき間(pt)。動物は矢印に隠れないよう、矢印の先よりアイコン寄りに置く
+    var carryGap: CGFloat = 4
+    /// 目の最小の幅と高さ(pt)。小さく描くとき(メニューバー)だけ、目がこれより小さくならない。
+    /// 座るとき(正面)と走る・つままれるとき(斜め前)で分ける。座るときは頭が小さいので、大きいと左右の目がくっつく
+    var sitEyeWidth: CGFloat = 1.2
+    var sitEyeHeight: CGFloat = 1.8
+    var runEyeWidth: CGFloat = 1.6
+    var runEyeHeight: CGFloat = 2.1
 
     /// 調整パネルの 1 項目。key は「値をすべてコピー」の名前
     struct Field: Identifiable {
@@ -180,6 +188,11 @@ struct SkinTuning: Equatable {
             Field(title: "走る位置(縦)", key: "runY", path: \.runY, range: -4...4, format: "%.1f"),
             Field(title: "座る大きさ", key: "sitSize", path: \.sitSize, range: 0.5...1.3, format: "%.2f"),
             Field(title: "つまんだときの大きさ", key: "carrySize", path: \.carrySize, range: 0.5...1.6, format: "%.2f"),
+            Field(title: "矢印とのすき間(pt)", key: "carryGap", path: \.carryGap, range: 0...20, format: "%.1f"),
+            Field(title: "座る目の最小の幅(pt)", key: "sitEyeWidth", path: \.sitEyeWidth, range: 0...3, format: "%.2f"),
+            Field(title: "座る目の最小の高さ(pt)", key: "sitEyeHeight", path: \.sitEyeHeight, range: 0...3, format: "%.2f"),
+            Field(title: "走る目の最小の幅(pt)", key: "runEyeWidth", path: \.runEyeWidth, range: 0...3, format: "%.2f"),
+            Field(title: "走る目の最小の高さ(pt)", key: "runEyeHeight", path: \.runEyeHeight, range: 0...3, format: "%.2f"),
         ]
     }
 

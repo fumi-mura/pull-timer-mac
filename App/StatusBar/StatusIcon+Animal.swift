@@ -78,6 +78,7 @@ extension StatusIcon {
     /// - Parameters:
     ///   - wave: 水面の動き(注がれる途中の高さも含む)
     ///   - width: これより狭くしない(休憩を数える間、幅を保つ)
+    ///   - seat: 引っ張って戻ってきてすぐ、丸の所から走る所へ移る途中なら、その様子
     static func animalRunning(
         _ animal: Animal,
         _ running: Running,
@@ -85,13 +86,48 @@ extension StatusIcon {
         wave: Wave = .still,
         textAlpha: CGFloat = 1,
         width: CGFloat = 0,
+        seat: AnimalSeat? = nil,
         style: Style
     ) -> NSImage {
         let size = NSSize(width: max(animalSize(animal, for: running, style: style).width, width), height: style.diameter)
         return NSImage(size: size, flipped: false) { rect in
-            drawAnimalCapsule(animal, running, pose: pose, wave: wave, textAlpha: textAlpha, in: rect, style: style)
+            drawAnimalCapsule(animal, running, pose: pose, wave: wave, textAlpha: textAlpha, seat: seat, in: rect, style: style)
             return true
         }
+    }
+
+    /// 引っ張って戻ってきてすぐの、丸の所から走る所へ移る途中。
+    /// ringX は画像の中の丸の中心(画像は `revealed` の keep で左へずれて見えるので、その分だけ右)。
+    /// progress が 0 なら、丸の中に座る形と同じ所と大きさ(引っ張る絵の最後とつながる)、1 ならふつうに走る所
+    struct AnimalSeat {
+        var ringX: CGFloat
+        var progress: CGFloat
+    }
+
+    /// 動物の形(床なし、単位、y は下向き)を画像の点(y は上向き)へ移す置き方。
+    /// 床に足を付ける分も含む(走る所ならカプセルの底、seat の丸の所なら丸の底)
+    static func animalPlacement(
+        _ animal: Animal, pose: Animal.Pose, in rect: CGRect, style: Style, seat: AnimalSeat? = nil
+    ) -> CGAffineTransform {
+        let run = animalRunPlacement(animal, pose: pose, in: rect, style: style)
+        var origin = CGPoint(x: run.origin.x,
+                             y: run.origin.y - AnimalCarry.floorDrop(animal, pose: pose, floor: run.floor) * run.scale)
+        var scale = run.scale
+        if let seat {
+            // 待機中の丸の中に座るのと同じ置き方(`drawAnimalGlyph`・`AnimalCarry.seat`)
+            let base = ringMetrics(radius: style.diameter / 2).inner / animal.ringInner
+            let sit = animal.tuning.sitSize
+            let seatScale = base * sit
+            let seatOrigin = CGPoint(
+                x: seat.ringX,
+                y: rect.midY - base * animal.ringInner * (1 - sit)
+                    - AnimalCarry.floorDrop(animal, pose: pose, floor: .ring) * seatScale
+            )
+            let e = seat.progress
+            origin = CGPoint(x: seatOrigin.x + (origin.x - seatOrigin.x) * e, y: seatOrigin.y + (origin.y - seatOrigin.y) * e)
+            scale = seatScale + (scale - seatScale) * e
+        }
+        return CGAffineTransform(translationX: origin.x, y: origin.y).scaledBy(x: scale, y: -scale)
     }
 
     private static func drawAnimalCapsule(
@@ -100,6 +136,7 @@ extension StatusIcon {
         pose: Animal.Pose,
         wave: Wave,
         textAlpha: CGFloat,
+        seat: AnimalSeat?,
         in rect: CGRect,
         style: Style
     ) {
@@ -112,11 +149,10 @@ extension StatusIcon {
         // 動物は、しっぽを除いた体が場所に収まる大きさ(高さいっぱい)。頭を場所の右端に寄せ、
         // しっぽは後ろへはみ出してカプセルの端で切れてよい。座る形は背が高いので、その分だけ小さくする。
         // 大きさと位置は調整パネルで動物ごとに変える。小さくしても足もとはカプセルの底に付けたまま
-        let placement = animalRunPlacement(animal, pose: pose, in: rect, style: style)
-        let zoneEnd = placement.zoneEnd
-        let k = placement.scale
-        let shape = animal.shape(pose, floor: placement.floor, scale: k)
-        let place = CGAffineTransform(translationX: placement.origin.x, y: placement.origin.y).scaledBy(x: k, y: -k)
+        let zoneEnd = animalRunPlacement(animal, pose: pose, in: rect, style: style).zoneEnd
+        let place = animalPlacement(animal, pose: pose, in: rect, style: style, seat: seat)
+        let k = place.a
+        let shape = animal.shape(pose, floor: .none, scale: k)
         // 動物はメニューバーのアイコンと同じ色(暗いメニューバーなら白)。数字とは場所が分かれているので重ならない。
         // 水に重なる所だけ、道の色の細い縁取り(暗いメニューバーの白い動物を、明るい水の上でも見せる)
         ctx.saveGState()
@@ -196,7 +232,7 @@ extension StatusIcon {
                 let w = from + (d - from) * u
                 drawAnimalCapsule(animal, Running(text: text ?? "", level: 0, layers: 1),
                                   pose: Animal.Pose.mix(stopPose, animal.sit, u), wave: .still,
-                                  textAlpha: 1 - u, in: CGRect(x: center.x - w / 2, y: circle.minY, width: w, height: d),
+                                  textAlpha: 1 - u, seat: nil, in: CGRect(x: center.x - w / 2, y: circle.minY, width: w, height: d),
                                   style: style)
             } else if t < finishPopTime {
                 // 座った動物の入った丸が、風船のように震えながらふくらむ
@@ -204,7 +240,7 @@ extension StatusIcon {
                 NSGraphicsContext.saveGraphicsState()
                 concatScale(s.scaleX, around: center, scaleY: s.scaleY, shiftX: s.shake)
                 drawAnimalCapsule(animal, Running(text: "", level: 0, layers: 1), pose: animal.sit, wave: .still,
-                                  textAlpha: 0, in: circle, style: style)
+                                  textAlpha: 0, seat: nil, in: circle, style: style)
                 NSGraphicsContext.restoreGraphicsState()
             } else if t < CGFloat(finishBurstEnd) {
                 drawBurst(at: t, in: rect, style: style, pop: pop)

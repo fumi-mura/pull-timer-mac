@@ -130,3 +130,63 @@ final class LivePreviewTests: XCTestCase {
         return count
     }
 }
+
+/// タイマーが始まるとき、猫が丸に入ってからメニューバーに入れ替わるまで、丸の外に出ない(本物の描き方でコマごとに測る)
+@MainActor
+final class AnimalLandingTests: XCTestCase {
+    func testStaysInsideTheRingUntilTheIconTakesOver() {
+        let animal = Animal.cat
+        let canvas = CGSize(width: 300, height: 220)
+        let origin = CGPoint(x: 150, y: 20)
+        let style = StatusIcon.Style(diameter: 18, fontSize: 10, dark: true, whiteRim: false)
+        let radius = style.diameter / 2
+        let metrics = StatusIcon.ringMetrics(radius: radius)
+        let landing = min(0, style.diameter - StatusIcon.animalRevealKeep(animal, style: style))
+        for (dx, dy) in [(70.0, 60.0), (-70.0, 60.0), (5.0, 90.0)] as [(CGFloat, CGFloat)] {
+            let model = DragModel()
+            let base = Date()
+            model.reset(origin: origin, radius: radius, colors: Water.standardColors, animal: animal, ink: .white,
+                        trailColor: .systemBlue, canvas: canvas, maxDistance: 400)
+            for i in 1...20 {
+                let f = CGFloat(i) / 20
+                model.move(to: CGPoint(x: origin.x + dx * f, y: origin.y + dy * f), at: base.addingTimeInterval(Double(i) * 0.03))
+            }
+            let release = base.addingTimeInterval(0.8)
+            let settle = model.letGo(landing: landing, reduceMotion: false, at: release)
+            // 飛び込みの終わり 3 割から(丸の縁を越えたあと)。丸は着地で弾むので、その時の縁の外側と比べる
+            guard let back = model.animalReturn else { return XCTFail("does not run back") }
+            var t = Double(model.impactTime - back.hop * 0.3)
+            while t < settle {
+                let date = release.addingTimeInterval(t)
+                let wobble = 1 + (model.shape(at: date).stretch - 1) * 0.3
+                let edge = (metrics.ring - metrics.line / 2) * max(1, wobble) + metrics.line / 2
+                let outside = farthest(model: model, date: date, canvas: canvas, origin: origin)
+                XCTAssertLessThanOrEqual(outside, edge + 0.3, "pull (\(dx), \(dy)) t = \(t)")
+                t += 1.0 / 30
+            }
+        }
+    }
+
+    /// 描かれた点のうち、丸の中心から一番遠いものの距離(pt)
+    private func farthest(model: DragModel, date: Date, canvas: CGSize, origin: CGPoint) -> CGFloat {
+        let scale: CGFloat = 4
+        let renderer = ImageRenderer(content: DragOverlayFrame(model: model, date: date, label: nil)
+            .frame(width: canvas.width, height: canvas.height))
+        renderer.scale = scale
+        guard let image = renderer.cgImage else { return .infinity }
+        let w = image.width, h = image.height
+        var pixels = [UInt8](repeating: 0, count: w * h * 4)
+        guard let context = CGContext(data: &pixels, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return .infinity }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var far: CGFloat = 0
+        for y in 0..<h {
+            for x in 0..<w where pixels[(y * w + x) * 4 + 3] > 60 {
+                let dx = (CGFloat(x) + 0.5) / scale - origin.x, dy = (CGFloat(y) + 0.5) / scale - origin.y
+                far = max(far, hypot(dx, dy))
+            }
+        }
+        return far
+    }
+}

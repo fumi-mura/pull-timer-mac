@@ -13,14 +13,15 @@ struct Animal {
 
     /// 大きさの調整値(`Tuning.skins`)を引く鍵
     let skin: Skin
-    /// 座る形(待機中・終わったとき)、つままれた形、走る形(1 周分)
+    /// 座る形(待機中・終わったとき)、つままれた形、丸まった形(タイマーが始まるとき丸に入る)、走る形(1 周分)
     let sit: Pose
     let hold: Pose
+    let curl: Pose
     let run: [Pose]
     /// 走る形のうち、かがんだ形の番号。走り出すときはここから数える
     let crouchIndex: CGFloat
-    /// つまむ所(首の後ろ、単位)
-    let scruff: CGPoint
+    /// つままれた形が、しっぽを除いて収まる範囲(単位、床なし)。運ぶときは、矢印の側の端をここから決める
+    let holdBounds: CGRect
     /// 待機中に座る丸の内側の半径(単位)。描く側はこれを丸の内側に合わせて拡大する
     let ringInner: CGFloat
     /// つままれた形の後ろ足の先(単位)。道はここで終わる
@@ -34,7 +35,7 @@ struct Animal {
     private let runPoseAt: (CGFloat) -> Pose
     private let boundsOf: ([Pose]) -> CGRect
     private let partsOf: (Pose, Floor) -> [CGPath]
-    private let shapeOf: (Pose, Floor, CGFloat) -> Shape
+    private let shapeOf: (Pose, Floor, CGFloat, CGSize) -> Shape
 
     /// phase(0, 1, 2, … と進む)の所の走りの形。整数の間は補間する
     func runPose(phase: CGFloat) -> Pose { runPoseAt(phase) }
@@ -42,9 +43,16 @@ struct Animal {
     func bounds(of poses: [Pose]) -> CGRect { boundsOf(poses) }
     /// 形を床に置いた部品(単位、y は下向き)
     func parts(_ pose: Pose, floor: Floor = .ring) -> [CGPath] { partsOf(pose, floor) }
-    /// 形を床に置いて描く部品。scale は 1 単位の大きさ(pt)で、小さいときは顔の細かい所を省く。
+    /// 形を床に置いて描く部品。scale は 1 単位の大きさ(pt)で、小さいときは顔の細かい所を省き、
+    /// 目は調整パネルの最小の大きさより小さくしない(座るときと走るときの間は、顔の向きに合わせて移す)。
     /// 塗ったあと、切り抜く部品の所を透明にする(後ろの色が透けて、目や線に見える)
-    func shape(_ pose: Pose, floor: Floor = .ring, scale: CGFloat) -> Shape { shapeOf(pose, floor, scale) }
+    func shape(_ pose: Pose, floor: Floor = .ring, scale: CGFloat) -> Shape {
+        let tuning = tuning
+        let t = min(max(pose[.face], 0), 1)
+        let eye = CGSize(width: tuning.sitEyeWidth + (tuning.runEyeWidth - tuning.sitEyeWidth) * t,
+                         height: tuning.sitEyeHeight + (tuning.runEyeHeight - tuning.sitEyeHeight) * t)
+        return shapeOf(pose, floor, scale, eye)
+    }
     /// 調整パネルで変える大きさと位置
     var tuning: SkinTuning { Tuning.shared.skin(skin) }
 
@@ -52,9 +60,10 @@ struct Animal {
         skin: .cat,
         sit: CatFigure.sit,
         hold: CatFigure.hold,
+        curl: CatFigure.curl,
         run: CatFigure.run,
         crouchIndex: CatFigure.crouchIndex,
-        scruff: CatFigure.scruff,
+        holdBounds: CatFigure.bounds(of: [CatFigure.hold]),
         ringInner: CatFigure.ringInner,
         // つままれた形の後ろ足の先(道が足の下で終わるよう、少し右下)
         holdFeet: {
@@ -71,7 +80,7 @@ struct Animal {
         runPoseAt: CatFigure.runPose(phase:),
         boundsOf: CatFigure.bounds(of:),
         partsOf: { CatFigure.parts(CatFigure.solve($0, floor: $1)) },
-        shapeOf: { CatFigure.shape(CatFigure.solve($0, floor: $1), scale: $2) }
+        shapeOf: { CatFigure.shape(CatFigure.solve($0, floor: $1), scale: $2, eyeMinimum: $3) }
     )
 }
 

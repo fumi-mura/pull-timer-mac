@@ -135,6 +135,67 @@ final class AnimalCarryTests: XCTestCase {
         XCTAssertEqual(left, -right, accuracy: 0.0001)
     }
 
+    /// macOS の矢印(先から右下へ約 12×19pt、白い縁込み)。先を tip に置く
+    private func arrow(at tip: CGPoint) -> CGPath {
+        let path = CGMutablePath()
+        path.addLines(between: [(0, 0), (0, 16.5), (3.9, 12.8), (6.6, 18.8), (9.3, 17.6), (6.7, 11.8), (11.9, 11.8)]
+            .map { CGPoint(x: tip.x + $0.0, y: tip.y + $0.1) })
+        path.closeSubpath()
+        return path.copy(strokingWithWidth: 2, lineCap: .round, lineJoin: .round, miterLimit: 1)
+    }
+
+    private func outline(_ path: CGPath) -> [CGPoint] {
+        var result: [CGPoint] = []
+        path.copy(dashingWithPhase: 0, lengths: [0.2, 0.0001]).applyWithBlock { element in
+            let count = [.addQuadCurveToPoint: 2, .addCurveToPoint: 3][element.pointee.type] ?? 1
+            if element.pointee.type != .closeSubpath { result.append(element.pointee.points[count - 1]) }
+        }
+        return result
+    }
+
+    /// 運んでいる動物は、どの向き・どの距離に引いても矢印に重ならない。頭は矢印の方、体はアイコンの方へ伸びる
+    func testCarriedAnimalStaysClearOfTheArrow() {
+        let animal = Animal.cat
+        let model = DragModel()
+        model.origin = origin
+        model.rootRadius = 10
+        for angle in stride(from: CGFloat(0.1), through: .pi - 0.1, by: 0.15) {
+            for distance: CGFloat in [60, 150, 400] {
+                let tip = CGPoint(x: origin.x + cos(angle) * distance, y: origin.y + sin(angle) * distance)
+                let facing: CGFloat = tip.x < origin.x - 4 ? -1 : 1
+                let carry = AnimalCarry.carry(animal, model: model, distance: distance, angle: angle, swing: 0, facing: facing)
+                let arrow = arrow(at: tip)
+                var body = carry.transform
+                for part in animal.shape(animal.hold, floor: .none, scale: carry.scale).fills {
+                    let placed = part.copy(using: &body)!
+                    XCTAssertFalse(placed.contains(tip), "angle \(angle) distance \(distance)")
+                    for p in outline(placed) {
+                        XCTAssertFalse(arrow.contains(p), "angle \(angle) distance \(distance) \(p)")
+                    }
+                }
+                let solved = CatFigure.solve(animal.hold, floor: .none)
+                let head = solved.head.center.applying(carry.transform)
+                let hip = solved.hip.center.applying(carry.transform)
+                XCTAssertLessThan(hypot(head.x - tip.x, head.y - tip.y), hypot(hip.x - tip.x, hip.y - tip.y))
+            }
+        }
+    }
+
+    /// 矢印と動物のすき間は、調整パネルでスキンごとに変えられる
+    func testArrowGapComesFromTheTuning() {
+        XCTAssertTrue(SkinTuning.fields.map(\.key).contains("carryGap"))
+        let animal = Animal.cat
+        let model = DragModel()
+        model.origin = origin
+        let tuning = Tuning.shared
+        let saved = tuning.skins
+        defer { tuning.skins = saved }
+        let before = AnimalCarry.carry(animal, model: model, distance: 150, angle: .pi / 2, swing: 0, facing: 1).at
+        tuning.skins[.cat, default: SkinTuning()].carryGap += 10
+        let after = AnimalCarry.carry(animal, model: model, distance: 150, angle: .pi / 2, swing: 0, facing: 1).at
+        XCTAssertEqual(before.y - after.y, 10, accuracy: 0.001)
+    }
+
     func testFacingTurnsAround() {
         let model = DragModel()
         let now = Date()
@@ -270,6 +331,71 @@ final class AnimalFigureTests: XCTestCase {
         XCTAssertGreaterThan(animal.shape(animal.sit, scale: large).cuts.count, runCuts)
     }
 
+    /// メニューバーの大きさでも目が見えるよう、目は最小の大きさ(pt)で止まる。
+    /// 斜め前を向くときの奥の目は細くてよいが、消えるほどにはしない
+    func testEyesStayVisibleWhenSmall() {
+        for pose in [animal.sit, animal.hold] + animal.run {
+            let eyes = animal.shape(pose, floor: .none, scale: small).cuts.prefix(2).map { $0.boundingBoxOfPath }
+            let widths = eyes.map { $0.width * small }
+            // 座るときは正面を向いて 2 つとも同じ大きさ。走る・つままれるときは目を大きくし、奥の目は手前の 0.7 倍
+            let turned = pose[.face] > 0
+            XCTAssertGreaterThanOrEqual(widths.max()!, (turned ? 1.6 : 1.2) - 0.001)
+            XCTAssertGreaterThanOrEqual(widths.min()!, (turned ? 1.6 * 0.7 : 1.2) - 0.001)
+            for eye in eyes { XCTAssertGreaterThanOrEqual(eye.height * small, (turned ? 2.1 : 1.8) - 0.001) }
+        }
+    }
+
+    /// 目の最小の大きさは、調整パネルでスキンごとに、座るときと走るときに分けて変えられる
+    func testEyeMinimumComesFromTheTuning() {
+        let keys = SkinTuning.fields.map(\.key)
+        for key in ["sitEyeWidth", "sitEyeHeight", "runEyeWidth", "runEyeHeight"] { XCTAssertTrue(keys.contains(key), key) }
+        let tuning = Tuning.shared
+        let saved = tuning.skins
+        defer { tuning.skins = saved }
+        tuning.skins[.cat, default: SkinTuning()].sitEyeWidth = 2
+        tuning.skins[.cat, default: SkinTuning()].sitEyeHeight = 2.5
+        tuning.skins[.cat, default: SkinTuning()].runEyeWidth = 2.2
+        tuning.skins[.cat, default: SkinTuning()].runEyeHeight = 2.6
+        let sitEye = animal.shape(animal.sit, scale: small).cuts[0].boundingBoxOfPath
+        XCTAssertEqual(sitEye.width * small, 2, accuracy: 0.001)
+        XCTAssertEqual(sitEye.height * small, 2.5, accuracy: 0.001)
+        let runEyes = animal.shape(animal.run[0], floor: .none, scale: small).cuts.prefix(2).map { $0.boundingBoxOfPath }
+        XCTAssertEqual(runEyes.map(\.width).max()! * small, 2.2, accuracy: 0.001)
+        XCTAssertEqual(runEyes[0].height * small, 2.6, accuracy: 0.001)
+    }
+
+    /// 座る形と走る形の間(走り出す・座る途中)は、目の大きさも顔の向きに合わせてなめらかに移る
+    func testEyeMinimumBlendsWithTheFace() {
+        let half = Animal.Pose.mix(animal.sit, animal.run[0], 0.5)
+        let eye = animal.shape(half, floor: .none, scale: small).cuts[0].boundingBoxOfPath
+        XCTAssertEqual(eye.height * small, (1.8 + 2.1) / 2, accuracy: 0.001)
+    }
+
+    /// 最小の大きさにした目も頭の上にあり、輪郭を欠かない
+    func testEyesStayInsideTheHeadWhenSmall() {
+        for pose in [animal.sit, animal.hold] + animal.run {
+            let shape = animal.shape(pose, floor: .none, scale: small)
+            for eye in shape.cuts.prefix(2) {
+                for p in points(eye) {
+                    XCTAssertTrue(shape.fills.contains { $0.contains(p) }, "\(p)")
+                }
+            }
+        }
+    }
+
+    /// 大きく描くとき(運ぶ・ペイウォール)は、目は頭に対して決まった比率のまま。
+    /// 運び始め(1 単位 3pt ほど)では奥の目だけ最小の幅が効いて少し太いので、それより大きい 5pt で確かめる
+    func testEyesKeepTheirProportionsWhenLarge() {
+        for pose in [animal.sit, animal.hold] + animal.run {
+            let atLarge = animal.shape(pose, floor: .none, scale: 5).cuts.prefix(2).map { $0.boundingBoxOfPath }
+            let atHuge = animal.shape(pose, floor: .none, scale: 20).cuts.prefix(2).map { $0.boundingBoxOfPath }
+            for (a, b) in zip(atLarge, atHuge) {
+                XCTAssertEqual(a.width, b.width, accuracy: 0.0001)
+                XCTAssertEqual(a.height, b.height, accuracy: 0.0001)
+            }
+        }
+    }
+
     /// 走るとき、前足 2 本・後ろ足 2 本はそろわずにずれて動く
     func testLegsMoveOutOfStep() {
         let front = animal.run.map { abs($0[.f1] - $0[.f2]) }.reduce(0, +) / CGFloat(animal.run.count)
@@ -289,5 +415,135 @@ final class AnimalFigureTests: XCTestCase {
             while step < 0 { step += 2 * .pi }
             XCTAssertEqual(step, 2 * .pi / CGFloat(animal.run.count), accuracy: 0.001)
         }
+    }
+}
+
+/// タイマーが始まるとき: 1 回転しながら丸まって丸に入り、カプセルが開くのに合わせて伸びて走り出す
+final class AnimalCurlTests: XCTestCase {
+    private let animal = Animal.cat
+    private let origin = CGPoint(x: 50, y: 60)
+    private let rootRadius: CGFloat = 9
+    private var base: CGFloat { AnimalCarry.base(animal, rootRadius: rootRadius) }
+    private var seat: (center: CGPoint, scale: CGFloat) { AnimalCarry.seat(animal, origin: origin, base: base) }
+
+    private func points(_ path: CGPath) -> [CGPoint] {
+        var result: [CGPoint] = []
+        path.copy(dashingWithPhase: 0, lengths: [0.05, 0.0001]).applyWithBlock { element in
+            switch element.pointee.type {
+            case .moveToPoint, .addLineToPoint: result.append(element.pointee.points[0])
+            case .addQuadCurveToPoint: result.append(element.pointee.points[1])
+            case .addCurveToPoint: result.append(element.pointee.points[2])
+            default: break
+            }
+        }
+        return result
+    }
+
+    private func box(_ parts: [CGPath], _ transform: CGAffineTransform) -> CGRect {
+        parts.reduce(CGRect.null) { $0.union($1.boundingBoxOfPath.applying(transform)) }
+    }
+
+    /// 道の終わりから飛び込む(mirror なら左向きに走ってきた)
+    private func curl(_ e: CGFloat, mirror: Bool = false, turns: CGFloat = 1) -> AnimalCarry.Frame {
+        AnimalCarry.curlIn(animal, from: (CGPoint(x: origin.x - 14, y: origin.y + 10), -0.6, mirror, base * 1.5),
+                           seat: seat, endPhase: 3, turns: turns, e: e)
+    }
+
+    /// 丸まった形だけが玉(円)を持つ
+    func testOnlyTheCurlIsABall() {
+        XCTAssertGreaterThan(animal.curl[.ball], 0)
+        XCTAssertEqual(animal.sit[.ball], 0)
+        XCTAssertEqual(animal.hold[.ball], 0)
+        for pose in animal.run { XCTAssertEqual(pose[.ball], 0) }
+    }
+
+    /// 丸まった形は、耳もしっぽも丸の内側に収まる
+    func testCurlFitsInTheRing() {
+        for part in animal.shape(animal.curl, scale: 3).fills {
+            for p in points(part) {
+                XCTAssertLessThanOrEqual(hypot(p.x, p.y), animal.ringInner + 0.01)
+            }
+        }
+    }
+
+    /// 飛び込み終わりは、丸の中で丸まった形とぴったり重なり、右を向いて傾いていない
+    func testEndsCurledOnTheSeat() {
+        let rest = box(animal.parts(animal.curl), CGAffineTransform(translationX: seat.center.x, y: seat.center.y)
+            .scaledBy(x: seat.scale, y: seat.scale))
+        for mirror in [false, true] {
+            let end = curl(1, mirror: mirror)
+            XCTAssertEqual(end.pose, animal.curl)
+            XCTAssertEqual(end.flip, 1)
+            XCTAssertEqual(sin(end.angle), 0, accuracy: 0.0001)
+            XCTAssertEqual(cos(end.angle), 1, accuracy: 0.0001)
+            let drawn = box(animal.parts(end.pose, floor: .none), end.transform)
+            XCTAssertEqual(drawn.minX, rest.minX, accuracy: 0.01)
+            XCTAssertEqual(drawn.maxX, rest.maxX, accuracy: 0.01)
+            XCTAssertEqual(drawn.minY, rest.minY, accuracy: 0.01)
+            XCTAssertEqual(drawn.maxY, rest.maxY, accuracy: 0.01)
+        }
+    }
+
+    /// 走ってきた向きへ前転するように 1 回転する。視差効果を減らすなら回らない
+    func testSpinsOnceUnlessReducingMotion() {
+        func turned(mirror: Bool, turns: CGFloat) -> CGFloat {
+            var total: CGFloat = 0
+            var last = curl(0, mirror: mirror, turns: turns).angle
+            for i in 1...60 {
+                let angle = curl(CGFloat(i) / 60, mirror: mirror, turns: turns).angle
+                total += angle - last
+                last = angle
+            }
+            return total
+        }
+        XCTAssertEqual(turned(mirror: false, turns: 1), 2 * .pi + 0.6, accuracy: 0.01)
+        XCTAssertEqual(turned(mirror: true, turns: 1), -2 * .pi + 0.6, accuracy: 0.01)
+        XCTAssertEqual(turned(mirror: false, turns: 0), 0.6, accuracy: 0.01)
+    }
+
+    /// メニューバーに入れ替わったら、丸まった玉は丸の所から始まり(引っ張る絵の最後と同じ所と大きさ)、
+    /// 伸びながらカプセルの左端の走る所へ移る
+    func testMenuBarStartsWhereTheBallRests() {
+        let style = StatusIcon.Style(diameter: 18, fontSize: 10, dark: true, whiteRim: false)
+        let d = style.diameter
+        let running = StatusIcon.Running(text: "25:00", level: 1, layers: 1)
+        let rect = CGRect(origin: .zero, size: StatusIcon.animalSize(animal, for: running, style: style))
+        let ringX = d / 2 + 6
+        let start = StatusIcon.animalPlacement(animal, pose: animal.curl, in: rect, style: style,
+                                               seat: StatusIcon.AnimalSeat(ringX: ringX, progress: 0))
+        // 引っ張る絵(y は下向き)で丸の中心を原点にして丸まった形を置いたものを、上下を返してメニューバーの丸の所へ
+        let overlaySeat = AnimalCarry.seat(animal, origin: .zero, base: AnimalCarry.base(animal, rootRadius: d / 2))
+        let expected = box(animal.parts(animal.curl), CGAffineTransform(translationX: ringX, y: rect.midY)
+            .scaledBy(x: 1, y: -1)
+            .translatedBy(x: overlaySeat.center.x, y: overlaySeat.center.y)
+            .scaledBy(x: overlaySeat.scale, y: overlaySeat.scale))
+        let drawn = box(animal.parts(animal.curl, floor: .none), start)
+        XCTAssertEqual(drawn.minX, expected.minX, accuracy: 0.01)
+        XCTAssertEqual(drawn.maxX, expected.maxX, accuracy: 0.01)
+        XCTAssertEqual(drawn.minY, expected.minY, accuracy: 0.01)
+        XCTAssertEqual(drawn.maxY, expected.maxY, accuracy: 0.01)
+
+        // 移り終わりは、ふつうに走るときと同じ置き方
+        let pose = animal.runPose(phase: animal.crouchIndex)
+        let placement = StatusIcon.animalRunPlacement(animal, pose: pose, in: rect, style: style)
+        let run = box(animal.parts(pose, floor: placement.floor), CGAffineTransform(translationX: placement.origin.x,
+                                                                                    y: placement.origin.y)
+            .scaledBy(x: placement.scale, y: -placement.scale))
+        let end = box(animal.parts(pose, floor: .none), StatusIcon.animalPlacement(
+            animal, pose: pose, in: rect, style: style, seat: StatusIcon.AnimalSeat(ringX: ringX, progress: 1)))
+        XCTAssertEqual(end.minX, run.minX, accuracy: 0.01)
+        XCTAssertEqual(end.maxX, run.maxX, accuracy: 0.01)
+        XCTAssertEqual(end.minY, run.minY, accuracy: 0.01)
+        XCTAssertEqual(end.maxY, run.maxY, accuracy: 0.01)
+    }
+
+    /// 丸まった玉から伸びて、かがむ形を通って走り出す
+    func testRunnerUnrollsFromTheBall() {
+        let runner = AnimalRunner()
+        let now = Date()
+        runner.unroll(from: animal.curl, at: now)
+        XCTAssertEqual(runner.pose(animal, at: now, speed: 8, reduceMotion: false), animal.curl)
+        let crouched = runner.pose(animal, at: now.addingTimeInterval(AnimalRunner.crouch), speed: 8, reduceMotion: false)
+        XCTAssertEqual(crouched[.ball], 0)
     }
 }

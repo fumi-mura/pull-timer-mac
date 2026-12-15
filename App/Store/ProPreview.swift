@@ -345,8 +345,9 @@ final class ProPreviewModel {
         case .running(let elapsed):
             if lastStep != .running {
                 drag.isVisible = false
-                // 動物は走ったまま戻ってきたので、かがまずにそのまま走り続ける
-                if let back = drag.animalReturn, back.landing != nil { painter.resume(phase: back.landingPhase) }
+                // 動物は、丸の中に座った形(道を駆け上がってきたなら丸まった玉)から伸びて、カプセルの走る所へ移る
+                let landing = painter.revealKeep(style: style).map { min(0, d - $0) } ?? 0
+                painter.land(offset: landing, curled: drag.animalReturn?.landing != nil, at: now)
             }
             enter(.running, painter: painter)
             let image = running(elapsed, grow: elapsed / StatusItemController.growDuration)

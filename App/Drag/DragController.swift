@@ -117,20 +117,20 @@ final class DragModel {
     }
 
     /// 離した。根元へ戻る動き(動物は道を駆け上がる)を決め、戻って収まるまでの秒を返す。
-    /// - Parameter landing: タイマーが始まるとき、動物が走ったまま入るメニューバーの画像の、絵をずらす量
-    ///   (`StatusIcon.revealed` の keep で左へずれる分。動いているカプセルに入るなら 0)。
-    ///   nil ならタイマーは始まらず、動物は丸の中に座る
+    /// - Parameters:
+    ///   - landing: タイマーが始まるとき、動物が丸まって入ったあとに出るメニューバーの画像の、絵をずらす量
+    ///     (`StatusIcon.revealed` の keep で左へずれる分。動いているカプセルに入るなら 0)。
+    ///     nil ならタイマーは始まらず、動物は丸の中に座る
+    ///   - reduceMotion: 視差効果を減らすなら、丸まって入るときに回らない
     @discardableResult
-    func letGo(landing: CGFloat?, at now: Date) -> TimeInterval {
+    func letGo(landing: CGFloat?, reduceMotion: Bool = false, at now: Date) -> TimeInterval {
         // 動物は道を駆け上がって戻る。遠いほど少し長く走る
         if let animal, distance > 30 {
-            let hang = AnimalCarry.hang(animal, model: self, distance: distance, angle: angle)
-            let sway = swing(at: now) + 0.08 * CGFloat(sin(now.timeIntervalSinceReferenceDate * 3))
-                + AnimalCarry.heading(from: hang.scruff, origin: origin, outward: Tuning.shared.animalHeadsOut)
             let facing = AnimalCarry.facing(self, at: now)
-            let hangAt = AnimalCarry.hangTransform(scruff: hang.scruff, scale: hang.scale, sway: sway, anchor: animal.scruff,
-                                                   flip: facing)
-            let end = animal.holdFeet.applying(hangAt)
+            let carry = AnimalCarry.carry(animal, model: self, distance: distance, angle: angle,
+                                          swing: swing(at: now) + 0.08 * CGFloat(sin(now.timeIntervalSinceReferenceDate * 3)),
+                                          facing: facing)
+            let end = animal.holdFeet.applying(carry.transform)
             // 道を駆け上がる向きが、今向いている向きと同じなら振り返らないので、向きを変える時間は短い
             let start = AnimalCarry.ringPoint(center: origin, radius: rootRadius, toward: end)
             let control = AnimalCarry.control(start, end)
@@ -148,10 +148,11 @@ final class DragModel {
                 runsLeft: runsLeft,
                 endPhase: endPhase,
                 landing: landing,
-                landingPhase: endPhase + (hop + (landing == nil ? 0 : Tuning.shared.animalSettleDelay)) * AnimalReturn.hopSpeed,
-                scruff: hang.scruff,
-                scale: hang.scale,
-                sway: sway,
+                turns: reduceMotion ? 0 : 1,
+                at: carry.at,
+                anchor: carry.anchor,
+                scale: carry.scale,
+                sway: carry.sway,
                 facing: facing,
                 end: end
             )
@@ -164,7 +165,7 @@ final class DragModel {
     /// 根元に戻って弾みが収まるまでの時間。
     /// 離してから、本物のアイコンに入れ替えてタイマーが始まるまで。
     /// 水は根元に戻って弾んでから `settleDelay` だけ待つ。
-    /// 動物が走ったままメニューバーに入るときは、丸の中で `animalSettleDelay` だけ走り続けてから入れ替える
+    /// 動物が丸まって入ったときは、丸の中で `animalSettleDelay` だけ玉のまま待ってから入れ替える
     var settleTime: TimeInterval {
         if animalReturn?.landing != nil { return TimeInterval(impactTime + Tuning.shared.animalSettleDelay) }
         return TimeInterval(impactTime + Tuning.shared.settleDelay)
@@ -259,12 +260,14 @@ final class DragController {
         playHaptics(seconds: seconds)
     }
 
-    /// - Parameter landing: タイマーが始まるとき、動物が走ったまま入るメニューバーの画像の、絵をずらす量
-    ///   (`StatusIcon.revealed` の keep で左へずれる分。動いているカプセルに入るなら 0)。
-    ///   nil ならタイマーは始まらず、動物は丸の中に座る
-    func end(landing: CGFloat? = nil) {
+    /// - Parameters:
+    ///   - landing: タイマーが始まるとき、動物が丸まって入ったあとに出るメニューバーの画像の、絵をずらす量
+    ///     (`StatusIcon.revealed` の keep で左へずれる分。動いているカプセルに入るなら 0)。
+    ///     nil ならタイマーは始まらず、動物は丸の中に座る
+    ///   - reduceMotion: 視差効果を減らすなら、丸まって入るときに回らない
+    func end(landing: CGFloat? = nil, reduceMotion: Bool = false) {
         let starts = !model.isInCancelZone
-        let settle = model.letGo(landing: landing, at: Date())
+        let settle = model.letGo(landing: landing, reduceMotion: reduceMotion, at: Date())
         // 根元に戻ってぷるんと収まったら、本物のアイコンに入れ替える。タイマーはそこから数え始める
         if starts {
             store.start(seconds: model.seconds, after: settle)

@@ -2,9 +2,11 @@ import AppKit
 import SwiftUI
 
 /// 動物スキンの引っ張る形。動物だけをつまんで運び、器の縁(空の丸)はメニューバーの位置に残る。
-/// 動物は首の後ろをつままれ、頭は引っ張った方を向く(調整パネルでオフなら、アイコンの方を向いてぶら下がる)。
+/// 動物は矢印に隠れないよう矢印の先の少しアイコン寄りにいて、頭は引っ張った方(矢印の方)を向き、体はアイコンの方へ伸びる
+/// (調整パネルでオフなら、頭をアイコンの方へ向ける)。
 /// 左右は鏡写しに同じ動き。動かした向きと逆に揺れる。デスクトップでは大きく見せる。
-/// 丸から動物の足もとまで薄い道が伸び、離すと動物は向きを変えて道を駆け上がり、縁の中へ飛び込む。
+/// 丸から動物の足もとまで薄い道が伸び、離すと動物は向きを変えて道を駆け上がり、縁の中へ飛び込んで座る。
+/// タイマーが始まるときは、回りながら丸まって玉になって入り、メニューバーでカプセルが開くと伸びて走り出す。
 struct CarriedAnimal: View {
     let animal: Animal
     let model: DragModel
@@ -18,8 +20,7 @@ struct CarriedAnimal: View {
             let ink = model.ink
             let metrics = StatusIcon.ringMetrics(radius: model.rootRadius)
             guard metrics.inner > 0 else { return }
-            // 走ったままメニューバーに入るときは座らない(入れ替えるまで、丸の中で走り続ける)
-            let landed = !model.isDragging && model.release != nil && shape.distance <= 0.5 && model.animalReturn?.landing == nil
+            let landed = !model.isDragging && model.release != nil && shape.distance <= 0.5
             // 縁。飛び込んだあとは引っ張った向きに沿って弾む
             let wobble = landed ? 1 + (shape.stretch - 1) * 0.3 : 1
             let ringRadius = (metrics.ring - metrics.line / 2) * wobble
@@ -29,14 +30,16 @@ struct CarriedAnimal: View {
 
             let base = metrics.inner / animal.ringInner * wobble
             if landed {
-                // 縁の中に座る。メニューバーの待機中のアイコンと同じ形
+                // 縁の中に座る(メニューバーの待機中のアイコンと同じ形)。タイマーが始まるなら丸まった玉のまま、
+                // メニューバーに入れ替わってカプセルが開くのを待つ
                 var inside = context
                 inside.clip(to: Path(ellipseIn: CGRect(x: origin.x - metrics.inner * wobble,
                                                        y: origin.y - metrics.inner * wobble,
                                                        width: metrics.inner * 2 * wobble, height: metrics.inner * 2 * wobble)))
                 let seat = AnimalCarry.seat(animal, origin: origin, base: base)
                 let transform = CGAffineTransform(translationX: seat.center.x, y: seat.center.y).scaledBy(x: seat.scale, y: seat.scale)
-                let shape = animal.shape(animal.sit, scale: seat.scale)
+                let curled = model.animalReturn?.landing != nil
+                let shape = animal.shape(curled ? animal.curl : animal.sit, scale: seat.scale)
                 inside.drawLayer { layer in
                     for part in shape.fills {
                         layer.fill(Path(part).applying(transform), with: .color(ink))
@@ -53,7 +56,7 @@ struct CarriedAnimal: View {
             // 離したあと: その場で向きを変え、道を駆け上がり、丸の縁から中へ飛び込む
             if !model.isDragging, let release = model.release, let back = model.animalReturn {
                 let t = CGFloat(date.timeIntervalSince(release.date))
-                if t < back.turn + back.run + back.hop || back.landing != nil {
+                if t < back.turn + back.run + back.hop {
                     let start = AnimalCarry.ringPoint(center: origin, radius: model.rootRadius, toward: back.end)
                     let control = AnimalCarry.control(start, back.end)
                     // 道の上の k の所を走るときの置き方(足が道に乗るよう、体は道から背中の側へ上げる)
@@ -80,12 +83,12 @@ struct CarriedAnimal: View {
                         let e = Easing.smooth(t / back.turn)
                         let to = running(at: 1)
                         k = 1
-                        center = lerpPoint(back.scruff, to.center, e)
+                        center = lerpPoint(back.at, to.center, e)
                         angle = lerp(back.sway, to.angle, e)
                         // 今の向きから走る向きへ。逆向きなら横幅を縮めて、くるりと振り返るように見せる
                         flip = lerp(back.facing, to.mirror ? -1 : 1, e)
                         scale = lerp(back.scale, to.scale, e)
-                        pivot = lerpPoint(animal.scruff, .zero, e)
+                        pivot = lerpPoint(back.anchor, .zero, e)
                         pose = Animal.Pose.mix(animal.hold, animal.run[Int(animal.crouchIndex)], e)
                         tint = 1
                     } else if t < back.turn + back.run {
@@ -101,22 +104,19 @@ struct CarriedAnimal: View {
                         pivot = .zero
                         pose = animal.runPose(phase: animal.crouchIndex + s * (endPhase - animal.crouchIndex))
                         tint = 1
-                    } else if let offset = back.landing {
-                        // タイマーが始まる: 走ったまま、メニューバーで走る所へ入る。右を向き、メニューバーの大きさと
-                        // 置き方に合わせながら、メニューバーの色に溶け込む。入ったらメニューバーの動物がそのまま走り続ける
-                        let hopTime = t - back.turn - back.run
-                        let e = Easing.smooth(min(1, hopTime / back.hop))
-                        let from = running(at: 0)
-                        pose = animal.runPose(phase: endPhase + hopTime * AnimalReturn.hopSpeed)
-                        let target = AnimalCarry.landing(animal, origin: origin, rootRadius: model.rootRadius,
-                                                         offset: offset, pose: pose)
+                    } else if back.landing != nil {
+                        // タイマーが始まる: 走ってきた向きへ 1 回転しながら丸まり、丸に収まる大きさの玉になって入る
+                        let e = Easing.smooth(min(1, (t - back.turn - back.run) / back.hop))
+                        let curl = AnimalCarry.curlIn(animal, from: running(at: 0),
+                                                      seat: AnimalCarry.seat(animal, origin: origin, base: base),
+                                                      endPhase: endPhase, turns: back.turns, e: e)
                         k = 0
-                        center = lerpPoint(from.center, target.center, e)
-                        angle = from.angle * (1 - e)
-                        flip = lerp(from.mirror ? -1 : 1, 1, e)
-                        scale = lerp(from.scale, target.scale, e)
-                        // 床に足を付ける分だけ、少しずつ下ろす
-                        pivot = CGPoint(x: 0, y: -target.drop * e)
+                        center = curl.center
+                        angle = curl.angle
+                        flip = curl.flip
+                        scale = curl.scale
+                        pivot = curl.pivot
+                        pose = curl.pose
                         tint = 1 - e
                     } else {
                         // 丸の縁から中へ。小さくなりながら座る向き(右)に振り返り、メニューバーの色に溶け込む
@@ -142,22 +142,19 @@ struct CarriedAnimal: View {
                 }
             }
 
-            // つまんで運ぶ。縁の近くでは座った形に近づけ、つまむ所も体の真ん中に寄せる。
-            // 離れている間は、矢印に隠れないよう矢印の先の少し左下をつまみ、頭を引っ張った方(またはアイコンの方)へ向ける。
+            // 運ぶ。縁の近くでは座った形に近づけ、矢印とのすき間も 0 に寄せる。
             // 丸から動物の足もとまで、薄い道が伸びる(離すと動物がここを駆け上がって戻る)
             let near = min(max(1 - shape.distance / 40, 0), 1)
             let blend = Easing.smooth(near)
             let pose = Animal.Pose.mix(animal.hold, animal.sit, blend)
-            let anchor = CGPoint(x: animal.scruff.x * (1 - blend), y: animal.scruff.y * (1 - blend))
             let away = 1 - blend
-            let hang = AnimalCarry.hang(animal, model: model, origin: origin, distance: shape.distance, angle: shape.angle, away: away)
-            let scale = hang.scale
-            let sway = model.swing(at: date) + 0.08 * CGFloat(sin(time * 3))
-                + AnimalCarry.heading(from: hang.scruff, origin: origin, outward: Tuning.shared.animalHeadsOut)
             // 縁の近くでは、丸の中に座る形(右向き)へ戻していく
             let flip = 1 + (AnimalCarry.facing(model, at: date) - 1) * away
-            let transform = AnimalCarry.hangTransform(scruff: hang.scruff, scale: scale, sway: sway * away, anchor: anchor,
-                                                      flip: abs(flip) < 0.02 ? 0.02 : flip)
+            let carry = AnimalCarry.carry(animal, model: model, origin: origin, distance: shape.distance, angle: shape.angle,
+                                          swing: model.swing(at: date) + 0.08 * CGFloat(sin(time * 3)),
+                                          facing: abs(flip) < 0.02 ? 0.02 : flip, away: away)
+            let scale = carry.scale
+            let transform = carry.transform
             if shape.distance > 14 {
                 let end = animal.holdFeet.applying(transform)
                 let start = AnimalCarry.ringPoint(center: origin, radius: model.rootRadius, toward: end)
@@ -213,6 +210,32 @@ enum AnimalCarry {
         )
     }
 
+    /// 丸の縁から中へ、回りながら丸まって入る間(e は 0 → 1)。走ってきた向きへ前転するように turns 回まわり、
+    /// 小さくなって丸の底に乗る。最後は丸の中で丸まった絵とぴったり重なる。
+    /// 左向きに走ってきたときは、玉になったところ(半分回ったところ)で右向きに入れ替える
+    /// (横幅を縮めて振り返ると、玉が細い線になってしまうため)
+    static func curlIn(
+        _ animal: Animal, from: (center: CGPoint, angle: CGFloat, mirror: Bool, scale: CGFloat),
+        seat: (center: CGPoint, scale: CGFloat), endPhase: CGFloat, turns: CGFloat, e: CGFloat
+    ) -> Frame {
+        // 回り始めてすぐ丸まり、残りは玉のまま回る
+        let curled = Easing.smooth(min(1, e * 1.7))
+        let pose = curled < 1 ? Animal.Pose.mix(animal.runPose(phase: endPhase), animal.curl, curled) : animal.curl
+        let spin = 2 * .pi * turns * (from.mirror ? -1 : 1)
+        // 少し上へ弧を描いて飛び込む。縁を早めに越えて、残りは丸の中で回る(終わりの方で縁からはみ出さない)
+        let arc = sin(.pi * e) * seat.scale * 3
+        let move = 1 - (1 - e) * (1 - e)
+        return Frame(
+            center: CGPoint(x: from.center.x + (seat.center.x - from.center.x) * move,
+                            y: from.center.y + (seat.center.y - from.center.y) * move - arc),
+            angle: from.angle * (1 - e) + spin * e,
+            flip: from.mirror && e < 0.5 ? -1 : 1,
+            scale: from.scale + (seat.scale - from.scale) * e,
+            pivot: CGPoint(x: 0, y: -floorDrop(animal, pose: pose, floor: .ring) * e),
+            pose: pose
+        )
+    }
+
     /// 床なしで置いた形を、floor に足を付けるために下ろす量(単位)
     static func floorDrop(_ animal: Animal, pose: Animal.Pose, floor: Animal.Floor) -> CGFloat {
         func box(_ parts: [CGPath]) -> CGRect { parts.reduce(CGRect.null) { $0.union($1.boundingBoxOfPath) } }
@@ -230,29 +253,59 @@ enum AnimalCarry {
         1 + (2.3 * animal.tuning.carrySize - 1) * min(1, distance / 70)
     }
 
-    /// つまんでいる所(動物の首の後ろ)の位置と大きさ。矢印の先の少し左下
-    static func hang(
-        _ animal: Animal, model: DragModel, origin: CGPoint? = nil, distance: CGFloat, angle: CGFloat, away: CGFloat = 1
-    ) -> (scruff: CGPoint, scale: CGFloat) {
+    /// 運んでいる動物の置き方。矢印は先から右下へ伸びるので、動物は矢印の先よりアイコン寄り(引っ張った線の上)に置き、
+    /// 矢印の側の端(`lead`)を先から調整パネルのすき間だけ離す。体はそこからアイコンの方へ伸びるので、どの向きに引いても
+    /// 矢印に重ならない。揺れ(swing)と向き(`heading`)はその端を軸に回す。
+    /// - Parameters:
+    ///   - facing: 左右の向き(負なら左右を返す)
+    ///   - away: 丸から離れた度合い。丸の近くでは座る形へ戻すので、0 に近いほど端・すき間・傾きを 0 に寄せる
+    /// - Returns: 描く変換と、端を置いた所・端(単位)・大きさ・傾き
+    static func carry(
+        _ animal: Animal, model: DragModel, origin: CGPoint? = nil, distance: CGFloat, angle: CGFloat,
+        swing: CGFloat, facing: CGFloat, away: CGFloat = 1
+    ) -> (transform: CGAffineTransform, at: CGPoint, anchor: CGPoint, scale: CGFloat, sway: CGFloat) {
         let origin = origin ?? model.origin
         let scale = base(animal, rootRadius: model.rootRadius) * grow(animal, distance)
-        let tip = CGPoint(x: origin.x + cos(angle) * distance, y: origin.y + sin(angle) * distance)
-        return (CGPoint(x: tip.x - 1.1 * scale * away, y: tip.y + 0.6 * scale * away), scale)
+        let outward = Tuning.shared.animalHeadsOut
+        let u = CGPoint(x: cos(angle), y: sin(angle))
+        let clearance = arrowClearance(toward: u, halfWidth: animal.holdBounds.width / 2 * scale)
+        let reach = distance - (animal.tuning.carryGap + clearance) * away
+        let at = CGPoint(x: origin.x + cos(angle) * reach, y: origin.y + sin(angle) * reach)
+        let end = lead(animal, outward: outward)
+        let anchor = CGPoint(x: end.x * away, y: end.y * away)
+        let sway = (swing + heading(from: at, origin: origin, outward: outward)) * away
+        let transform = hangTransform(scruff: at, scale: scale, sway: sway, anchor: anchor, flip: facing)
+        return (transform, at, anchor, scale, sway)
     }
 
-    /// メニューバーで走る動物の、オーバーレイでの置き方(単位の原点の位置と大きさ)。
-    /// offset は画像の絵のずれ(`AnimalReturn.landing`)。drop は床に足を付けるために下ろす量(単位)
-    static func landing(
-        _ animal: Animal, origin: CGPoint, rootRadius: CGFloat, offset: CGFloat, pose: Animal.Pose
-    ) -> (center: CGPoint, scale: CGFloat, drop: CGFloat) {
-        let style = StatusIcon.Style(tuning: .shared, dark: false, water: Water.standardColors)
-        let d = style.diameter
-        let place = StatusIcon.animalRunPlacement(animal, pose: pose, in: CGRect(x: 0, y: 0, width: 1000, height: d), style: style)
-        // 画像は丸と同じ所(左端が丸の左端)にあり、y は上向き
-        let left = origin.x - d / 2 + offset
-        let top = origin.y - d / 2
-        return (CGPoint(x: left + place.origin.x, y: top + d - place.origin.y), place.scale,
-                floorDrop(animal, pose: pose, floor: place.floor))
+    /// macOS の矢印の形(先からの pt、y は下向き。白い縁は含まない)。先から右下へ伸びる
+    static let arrow: [CGPoint] = [(0, 0), (0, 16.5), (3.9, 12.8), (6.6, 18.8), (9.3, 17.6), (6.7, 11.8), (11.9, 11.8)]
+        .map { CGPoint(x: $0.0, y: $0.1) }
+
+    /// 動物が矢印に重ならないよう、端を矢印の先からアイコンの方へさらに離す長さ(pt)。
+    /// 動物は引っ張った向き u の線の上に、幅 halfWidth × 2 で伸びるので、その帯に入る矢印の点のうち、
+    /// 一番アイコン寄りの点より先へ離す。右や下へ引くときは矢印が帯の外か先にあるので 0、真横の左へ引くときに効く
+    static func arrowClearance(toward u: CGPoint, halfWidth: CGFloat) -> CGFloat {
+        // 矢印の白い縁(約 1pt)の分
+        let margin: CGFloat = 1.2
+        var result: CGFloat = 0
+        for (a, b) in zip(arrow, arrow.dropFirst() + arrow.prefix(1)) {
+            let steps = max(1, Int(hypot(b.x - a.x, b.y - a.y).rounded(.up)))
+            for i in 0...steps {
+                let t = CGFloat(i) / CGFloat(steps)
+                let v = CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
+                let along = -(v.x * u.x + v.y * u.y)
+                let across = abs(v.x * u.y - v.y * u.x)
+                if across < halfWidth + margin { result = max(result, along + margin) }
+            }
+        }
+        return result
+    }
+
+    /// 運ぶとき矢印の側に来る端(単位)。頭を引っ張った方へ向けるなら耳の先、アイコンの方へ向けるなら足もと
+    static func lead(_ animal: Animal, outward: Bool) -> CGPoint {
+        let box = animal.holdBounds
+        return CGPoint(x: box.midX, y: outward ? box.minY : box.maxY)
     }
 
     /// 丸の縁の、p の方向の点
@@ -413,14 +466,14 @@ struct AnimalReturn {
     var runsLeft: Bool
     /// 道の終わりまで走ったときの、走る形の番号
     var endPhase: CGFloat
-    /// タイマーが始まるなら、メニューバーで走る所へ走ったまま入る(値は絵のずれ。`DragController.end`)。nil なら丸の中に座る
+    /// タイマーが始まるなら、丸まって丸に入る(値はメニューバーの画像の絵のずれ。`DragController.end`)。
+    /// nil なら丸の中に座る
     var landing: CGFloat?
-    /// メニューバーに入ったときの走る形の番号。メニューバーではここから走り続ける
-    var landingPhase: CGFloat
-    /// 丸に飛び込む間に、1 秒に進む走る形の数(メニューバーで走り出す速さ)
-    static let hopSpeed: CGFloat = 8
-    /// 離したときにつまんでいた所、大きさ、傾き
-    var scruff: CGPoint
+    /// 丸まって入るときに回る数(視差効果を減らすなら 0)
+    var turns: CGFloat
+    /// 離したときの置き方: 矢印の側の端(`AnimalCarry.lead`、単位)を置いた所と、その端、大きさ、傾き
+    var at: CGPoint
+    var anchor: CGPoint
     var scale: CGFloat
     var sway: CGFloat
     /// 離したときの左右の向き(1: 右向き、-1: 左向き)

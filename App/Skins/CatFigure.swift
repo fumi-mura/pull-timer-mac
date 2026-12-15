@@ -23,11 +23,13 @@ enum CatFigure {
             case face
             /// しっぽのしなり(度)。振れ幅 × sin(波の位置)と × cos(波の位置)で持ち、補間しても波の位置が跳ばないようにする
             case waveSin, waveCos
+            /// 丸まったときの玉の半径。0 なら玉はない。補間すると、体の真ん中から玉がふくらむ
+            case ball
         }
 
         /// 大きさを表す値(全体を縮めるときに一緒に縮める)。角度は縮めない
         private static let lengths: Set<Key> = [
-            .x, .cx, .cy, .crx, .cry, .hx, .hy, .hrx, .hry, .headX, .headY, .headR, .lf, .lt, .ls, .lift,
+            .x, .cx, .cy, .crx, .cry, .hx, .hy, .hrx, .hry, .headX, .headY, .headR, .lf, .lt, .ls, .lift, .ball,
         ]
 
         var values: [CGFloat]
@@ -37,9 +39,9 @@ enum CatFigure {
             self.values = values
         }
 
-        /// 体の値(face より前)に、顔の向きを足す。しっぽは波打たせない
-        init(body: [CGFloat], face: CGFloat) {
-            self.init(body + [face, 0, 0])
+        /// 体の値(face より前)に、顔の向きと玉の半径を足す。しっぽは波打たせない
+        init(body: [CGFloat], face: CGFloat, ball: CGFloat = 0) {
+            self.init(body + [face, 0, 0, ball])
         }
 
         subscript(_ key: Key) -> CGFloat {
@@ -111,17 +113,25 @@ enum CatFigure {
     }()
 
     /// 首の後ろをつままれて、ぶら下がる形。体は縦、前足は胸の前に下ろし、後ろ足としっぽは下へ垂れる
-    static let hold = rounder(Pose(body: [
+    static let hold = longerLegs(rounder(Pose(body: [
         0.0, 0.6, -1.4, 1.7, 2.4, 0.0, 2.8, 2.0, 2.4, 1.3, -5.1, 2.4,
         4.4, 30, 16, 2.4, 2.3, 14, -6, -8, 6, 96, -70, 0,
-    ], face: 1))
+    ], face: 1)))
+
+    /// 丸まった形(タイマーが始まるとき、回りながらこの形になって丸に入る)。
+    /// 体の部品をどう組んでも卵の形になるので、真ん丸の玉(`ball`)を重ね、体と足はその中にしまう。
+    /// 外に出るのは、頭の上の耳と、後ろへ出て先が上へ巻くしっぽだけ。丸の中に座る形と同じ大きさで描いて、丸に収まる
+    static let curl = Pose(body: [
+        -0.24, 0.2, 0.3, 3.2, 2.8, -0.2, 0.3, 3.2, 2.8, 0.9, -1.9, 1.9,
+        0.5, 100, 90, 0.5, 0.4, 90, -100, 80, -110, 185, 120, 0.3,
+    ], face: 1, ball: 4.7).scaled(1.25)
 
     /// 走るしっぽのしなりの振れ幅(度)
     private static let tailWave: CGFloat = 55
 
     /// 走る形を強める: 足を長く、開きを大きく。しっぽは胴とほぼ平行に後ろへ伸び、走りに遅れてしなる。頭は少し上げる
     private static func strengthened(_ p: Pose) -> Pose {
-        var p = p
+        var p = longerLegs(p)
         p[.lf] *= 1.2
         p[.lt] *= 1.15
         p[.ls] *= 1.15
@@ -133,12 +143,19 @@ enum CatFigure {
         return p
     }
 
+    /// 走る形とつままれた形の足を長くする(丸くしたときに短くしすぎた分を戻す。座る形の手足は `sitLimbs` で別に描く)
+    private static func longerLegs(_ p: Pose) -> Pose {
+        var p = p
+        for key in [Pose.Key.lf, .lt, .ls] { p[key] *= 1.25 }
+        return p
+    }
+
     /// 丸いねこにする: 足を短く、頭と体を大きく、胸と腰を寄せる
     private static func rounder(_ p: Pose) -> Pose {
         var p = p
         for key in [Pose.Key.lf, .lt, .ls] { p[key] *= 0.8 }
         p[.headR] *= 1.12
-        for key in [Pose.Key.crx, .cry, .hrx, .hry] { p[key] *= 1.14 }
+        for key in [Pose.Key.crx, .cry, .hrx, .hry] { p[key] *= 1.06 }
         let mid = (p[.cx] + p[.hx]) / 2
         p[.cx] = mid + (p[.cx] - mid) * 0.8
         p[.hx] = mid + (p[.hx] - mid) * 0.8
@@ -159,13 +176,6 @@ enum CatFigure {
             return p
         }
     }
-
-    /// つまむ所(首の後ろ)。ぶら下がる形はここで吊る
-    static let scruff: CGPoint = {
-        let s = solve(hold, floor: .none)
-        let r = s.head.radius * headScale
-        return CGPoint(x: s.head.center.x - 0.2 * r, y: s.head.center.y + 0.8 * r)
-    }()
 
     /// 走り始める前にかがむ形(縮んで宙に浮く形)。走りはこの番号から数え始める
     static let crouchIndex: CGFloat = 3
@@ -219,12 +229,19 @@ enum CatFigure {
         var face: CGFloat
         var waveSin: CGFloat
         var waveCos: CGFloat
+        /// 丸まったときの玉(半径 0 ならない)
+        var ball: (center: CGPoint, radius: CGFloat)
 
         /// しっぽの付け根。正面を向いて座るときは、背中ではなくお尻から生やす
         var tailStart: CGPoint {
             let sitting = 1 - face
             return CGPoint(x: hip.center.x - hip.rx * (0.85 - 0.15 * sitting), y: hip.center.y + hip.ry * (0.1 + 0.45 * sitting))
         }
+    }
+
+    /// 玉の中心: 胸と腰の真ん中から、少し前の上(耳が頭の上に出て、しっぽの付け根が玉の中に入る所)
+    private static func ballCenter(_ p: Pose) -> CGPoint {
+        CGPoint(x: (p[.cx] + p[.hx]) / 2 + 0.085 * p[.ball], y: (p[.cy] + p[.hy]) / 2 - 0.043 * p[.ball])
     }
 
     private static func leg(_ origin: CGPoint, _ angle: CGFloat, _ length: CGFloat) -> CGPoint {
@@ -240,7 +257,9 @@ enum CatFigure {
         let fronts = [leg(shoulder, p[.f1], p[.lf]), leg(shoulder, p[.f2], p[.lf])]
         let knees = [leg(hipJoint, p[.t1], p[.lt]), leg(hipJoint, p[.t2], p[.lt])]
         let backs = [leg(knees[0], p[.s1], p[.ls]), leg(knees[1], p[.s2], p[.ls])]
+        let ball = ballCenter(p)
         var contacts = (fronts + backs).map { CGPoint(x: $0.x, y: $0.y + paw) }
+        if p[.ball] > 0 { contacts.append(CGPoint(x: ball.x, y: ball.y + p[.ball])) }
         contacts.append(CGPoint(x: p[.hx], y: p[.hy] + p[.hry]))
         contacts.append(CGPoint(x: p[.cx], y: p[.cy] + p[.cry]))
         let oy: CGFloat
@@ -270,7 +289,8 @@ enum CatFigure {
             curl: p[.curl],
             face: p[.face],
             waveSin: p[.waveSin],
-            waveCos: p[.waveCos]
+            waveCos: p[.waveCos],
+            ball: (a(ball), p[.ball])
         )
     }
 
@@ -283,13 +303,17 @@ enum CatFigure {
     }
 
     /// 頭の大きさ(形の値の半径に対して)。小さく描いてもねこと分かるよう、頭は大きく丸い
-    private static let headScale: CGFloat = 1.42
+    private static let headScale: CGFloat = 1.33
     /// 顔が一番横を向いたときの向き(ラジアン、0 が正面)
     private static let faceTurn: CGFloat = 0.5
+    /// 奥の目(斜め前を向くときの、進む方の端の目)の最小の幅(手前の目の最小の幅に対して)。奥の目は細いままにする
+    private static let farEyeMinimum: CGFloat = 0.7
 
-    /// 塗る部品と切り抜く部品。scale は 1 単位の大きさ(pt)。小さいときは、つぶれる鼻・口・線を描かない
-    static func shape(_ s: Solved, scale: CGFloat) -> Shape {
-        Shape(fills: parts(s), cuts: faceCuts(s, scale: scale) + limbCuts(s, scale: scale))
+    /// 塗る部品と切り抜く部品。scale は 1 単位の大きさ(pt)。小さいときは、つぶれる鼻・口・線を描かない。
+    /// eyeMinimum は目の最小の幅と高さ(pt)。比率のままだとメニューバーでは目が 1 画素ほどになり、
+    /// 周りとにじんで見えないので、小さく描くときだけここで止める(大きく描くときの顔は変わらない)
+    static func shape(_ s: Solved, scale: CGFloat, eyeMinimum: CGSize = .zero) -> Shape {
+        Shape(fills: parts(s), cuts: faceCuts(s, scale: scale, eyeMinimum: eyeMinimum) + limbCuts(s, scale: scale))
     }
 
     /// 塗る部品。部品ごとに塗る(重なりで穴があかないように、1 つの形にまとめない)
@@ -300,7 +324,13 @@ enum CatFigure {
     /// しっぽ以外(足・胴・首・頭・耳、座るときの手足)
     static func bodyParts(_ s: Solved) -> [CGPath] {
         let core = coreParts(s)
-        return core + sitLimbs(s, bodyBottom: lowest(core))
+        var parts = core + sitLimbs(s, bodyBottom: lowest(core))
+        if s.ball.radius > 0.01 {
+            let r = s.ball.radius
+            parts.append(CGPath(ellipseIn: CGRect(x: s.ball.center.x - r, y: s.ball.center.y - r, width: r * 2, height: r * 2),
+                                transform: nil))
+        }
+        return parts
     }
 
     private static func lowest(_ parts: [CGPath]) -> CGFloat {
@@ -368,9 +398,9 @@ enum CatFigure {
         func on(_ angle: CGFloat, _ length: CGFloat) -> CGPoint {
             CGPoint(x: c.x + length * cos(angle), y: c.y + length * sin(angle))
         }
-        let inner = on(axis - side * 0.3, r * 0.9)
-        let outer = on(axis + side * 0.46, r * 0.9)
-        let tip = on(axis + ear.lean, r * 1.58 * ear.size)
+        let inner = on(axis - side * 0.32, r * 0.9)
+        let outer = on(axis + side * 0.5, r * 0.9)
+        let tip = on(axis + ear.lean, r * 1.82 * ear.size)
         func toward(_ a: CGPoint, _ b: CGPoint, _ d: CGFloat) -> CGPoint {
             let dx = b.x - a.x, dy = b.y - a.y, l = max(hypot(dx, dy), 0.0001)
             return CGPoint(x: a.x + dx / l * d, y: a.y + dy / l * d)
@@ -448,17 +478,19 @@ enum CatFigure {
     // MARK: - 切り抜く部品
 
     /// 目・鼻・ω の口。顔の向きに合わせて、球の上の点を回したように横へずらす。奥の目は細く端へ寄る。
-    /// 1 単位が小さいとき(メニューバーの大きさ)は、つぶれる鼻と口を描かず、目だけにする
-    private static func faceCuts(_ s: Solved, scale: CGFloat) -> [CGPath] {
+    /// 1 単位が小さいとき(メニューバーの大きさ)は、つぶれる鼻と口を描かず、目だけにして、目は eyeMinimum より小さくしない
+    private static func faceCuts(_ s: Solved, scale: CGFloat, eyeMinimum: CGSize) -> [CGPath] {
         let h = s.head.center
         let r = s.head.radius * headScale
         let yaw = faceTurn * s.face
         var cuts: [CGPath] = []
         for side in [CGFloat(-1), 1] {
             let a = yaw + side * 0.42
-            let rx = max(0.09 * r * cos(a), 0.045 * r)
-            cuts.append(CGPath(ellipseIn: CGRect(x: h.x + sin(a) * 0.95 * r - rx, y: h.y + 0.06 * r - 0.14 * r,
-                                                 width: rx * 2, height: 0.28 * r), transform: nil))
+            let far = side * yaw > 0
+            let rx = max(0.09 * r * cos(a), 0.045 * r, eyeMinimum.width * (far ? farEyeMinimum : 1) / 2 / scale)
+            let ry = max(0.14 * r, eyeMinimum.height / 2 / scale)
+            cuts.append(CGPath(ellipseIn: CGRect(x: h.x + sin(a) * 0.95 * r - rx, y: h.y + 0.06 * r - ry,
+                                                 width: rx * 2, height: ry * 2), transform: nil))
         }
         guard r * scale >= 4.5 else { return cuts }
         let nx = h.x + sin(yaw) * 0.98 * r + 0.2 * yaw * r

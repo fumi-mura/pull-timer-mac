@@ -53,6 +53,8 @@ final class StatusItemController: NSObject {
     /// 戻ったらここから真ん中を中心に左右へ広げる(メニューバーの項目は右端が動かないので、
     /// 幅をそのまま変えると左にだけ伸びて見える)
     private var growFrom: CGFloat?
+    /// 離してタイマーが始まるとき、動物が入ったあとに出るメニューバーの画像の、絵のずれ(`DragController.end` の landing)
+    private var landing: CGFloat?
     /// 広げている最中: 始めた時刻と、始めの幅
     private var grow: (start: Date, from: CGFloat)?
     static let growDuration: TimeInterval = 0.35
@@ -441,8 +443,11 @@ final class StatusItemController: NSObject {
     private func showButton() {
         guard isIconHidden else { return }
         isIconHidden = false
-        // 動物が走ったまま戻ってきたら、かがまずにそのまま走り続ける
-        if let back = drag.model.animalReturn, back.landing != nil { painter.resume(phase: back.landingPhase) }
+        // 動物は、丸の中に座った形(道を駆け上がってきたなら丸まった玉)から伸びて、カプセルの走る所へ移る
+        if let landing {
+            self.landing = nil
+            painter.land(offset: landing, curled: drag.model.animalReturn?.landing != nil, at: Date())
+        }
         if let from = growFrom {
             growFrom = nil
             if !reduceMotion { grow = (Date(), from) }
@@ -636,7 +641,7 @@ extension StatusItemController: MouseCatcherDelegate {
     /// 待機中の丸から始めるとき、引っ張った形が丸へ戻ったところで、丸からカプセルへ広げる。
     /// メニューバーの幅は、カプセルが膨らむのに合わせて広げる(それまでは丸の幅のまま)。
     /// メニューバーの項目は右端が動かないので、カプセルは丸から左へ伸びる。
-    /// 動物が走ったまま入る所の、絵のずれ(`DragController.end` の landing)を返す。タイマーが始まらないなら nil
+    /// 動物が丸まって入ったあとに出る画像の、絵のずれ(`DragController.end` の landing)を返す。タイマーが始まらないなら nil
     private func prepareGrow() -> CGFloat? {
         guard !drag.model.isInCancelZone else { return nil }
         guard running == nil, isIconHidden, let button = statusItem.button else { return 0 }
@@ -659,7 +664,8 @@ extension StatusItemController: MouseCatcherDelegate {
         if isDragging {
             isDragging = false
             Log.drag.debug("end drag")
-            drag.end(landing: prepareGrow())
+            landing = prepareGrow()
+            drag.end(landing: landing, reduceMotion: reduceMotion)
         } else {
             Log.drag.debug("click (moved less than 4pt)")
             if !clickClosedMenu { showMenu() }

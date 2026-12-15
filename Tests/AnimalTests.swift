@@ -208,6 +208,81 @@ final class AnimalCarryTests: XCTestCase {
     }
 }
 
+/// 引っ張っている間の時間の表示の置き場所
+final class DragLabelTests: XCTestCase {
+    private let canvas = CGSize(width: 1440, height: 900)
+    private let size = CGSize(width: 160, height: 46)
+    private let gap: CGFloat = 23
+
+    /// 原点から cursor まで動かしたモデル(左右の向きはカーソルの動きで決まる)
+    private func model(origin: CGPoint, cursor: CGPoint, animal: Animal?) -> DragModel {
+        let model = DragModel()
+        model.origin = origin
+        model.rootRadius = 10
+        model.canvas = canvas
+        model.animal = animal
+        let start = Date()
+        for i in 1...10 {
+            let f = CGFloat(i) / 10
+            model.move(to: CGPoint(x: origin.x + (cursor.x - origin.x) * f, y: origin.y + (cursor.y - origin.y) * f),
+                       at: start.addingTimeInterval(Double(i) * 0.03))
+        }
+        return model
+    }
+
+    private func outline(_ path: CGPath) -> [CGPoint] {
+        var result: [CGPoint] = []
+        path.copy(dashingWithPhase: 0, lengths: [0.5, 0.0001]).applyWithBlock { element in
+            let count = [.addQuadCurveToPoint: 2, .addCurveToPoint: 3][element.pointee.type] ?? 1
+            if element.pointee.type != .closeSubpath { result.append(element.pointee.points[count - 1]) }
+        }
+        return result
+    }
+
+    /// 時間の表示は引っ張った向きの側(左へ引けば左、右や真下なら右)。水でも動物でも同じ
+    func testSitsOnTheSideOfThePull() {
+        for animal in [nil, Animal.cat] as [Animal?] {
+            let origin = CGPoint(x: 700, y: 12)
+            let left = model(origin: origin, cursor: CGPoint(x: 600, y: 200), animal: animal)
+            XCTAssertLessThan(DragLabelPlacement.frame(size: size, gap: gap, model: left).frame.maxX, left.cursor.x)
+            for x: CGFloat in [800, 700] {
+                let right = model(origin: origin, cursor: CGPoint(x: x, y: 200), animal: animal)
+                XCTAssertGreaterThan(DragLabelPlacement.frame(size: size, gap: gap, model: right).frame.minX, right.cursor.x)
+            }
+        }
+    }
+
+    /// どの向き・距離に引いても、画面の端の近くでも、時間の表示は画面に収まり、運んでいる猫にも矢印にも重ならない
+    func testStaysClearOfTheCatAndTheArrow() {
+        let animal = Animal.cat
+        for originX: CGFloat in [150, 700, 1300] {
+            let origin = CGPoint(x: originX, y: 12)
+            for angle in stride(from: CGFloat(0.1), through: .pi - 0.1, by: 0.15) {
+                for distance: CGFloat in [60, 150, 400] {
+                    let cursor = CGPoint(x: origin.x + cos(angle) * distance, y: origin.y + sin(angle) * distance)
+                    guard cursor.x > 0, cursor.x < canvas.width else { continue }
+                    let model = model(origin: origin, cursor: cursor, animal: animal)
+                    let label = DragLabelPlacement.frame(size: size, gap: gap, model: model).frame
+                    let context = "origin \(originX) angle \(angle) distance \(distance)"
+                    XCTAssertGreaterThanOrEqual(label.minX, 0, context)
+                    XCTAssertLessThanOrEqual(label.maxX, canvas.width, context)
+                    let carry = AnimalCarry.carry(animal, model: model, distance: model.distance, angle: model.angle,
+                                                  swing: 0, facing: model.facesLeft ? -1 : 1)
+                    var body = carry.transform
+                    for part in animal.shape(animal.hold, floor: .none, scale: carry.scale).fills {
+                        for p in outline(part.copy(using: &body)!) {
+                            XCTAssertFalse(label.contains(p), "\(context) \(p)")
+                        }
+                    }
+                    for p in AnimalCarry.arrow {
+                        XCTAssertFalse(label.contains(CGPoint(x: cursor.x + p.x, y: cursor.y + p.y)), context)
+                    }
+                }
+            }
+        }
+    }
+}
+
 final class AnimalReturnTests: XCTestCase {
     /// ほぼ真上へ戻るときは、今の向きのまま。はっきり左右へ戻るときだけ、その向きを向く
     func testRunDirectionIsDecidedOnce() {

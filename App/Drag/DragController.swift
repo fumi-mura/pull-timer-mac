@@ -44,6 +44,8 @@ final class DragModel {
     /// 根元からこの距離より近くで離すと取り消し。時間はこの外から数える(出たところが最短の時間)
     var cancelDistance: CGFloat { max(20, rootRadius * 3) }
     var isInCancelZone: Bool { distance < cancelDistance }
+    /// 左へ引いているか。動物の向き(`facesLeft`)と同じく、アイコンの真下から 4pt 越えたときだけ変わる
+    var pulledLeft: Bool { facesLeft == Tuning.shared.animalHeadsOut }
     var progress: CGFloat {
         min(max(0, distance - cancelDistance) / max(1, maxDistance - cancelDistance), 1)
     }
@@ -414,30 +416,48 @@ struct DragOverlayFrame: View {
         )
     }
 
-    /// 合計時間と終了時刻。カーソルの右に置き、画面の右端に近いときは左に置く。
+    /// 合計時間と終了時刻。置き場所は `DragLabelPlacement`
     private var fullLabel: some View {
-        let gap = model.rootRadius * Tuning.shared.tipRatio + 14
-        let width: CGFloat = 160
-        let fitsRight = model.cursor.x + gap + width < model.canvas.width
+        let place = DragLabelPlacement.frame(size: CGSize(width: 160, height: 46),
+                                             gap: model.rootRadius * Tuning.shared.tipRatio + 14, model: model)
         return TimeLabel(seconds: model.seconds)
-            .frame(width: width, alignment: fitsRight ? .leading : .trailing)
-            .position(
-                x: model.cursor.x + (fitsRight ? gap + width / 2 : -(gap + width / 2)),
-                y: model.cursor.y
-            )
+            .frame(width: place.frame.width, alignment: place.onLeft ? .trailing : .leading)
+            .position(x: place.frame.midX, y: place.frame.midY)
     }
 }
 
 extension DragOverlayFrame {
-    /// 合計時間だけ。先の丸の右に置く
+    /// 合計時間だけ。置き場所は `DragLabelPlacement`
     fileprivate var compactLabel: some View {
-        let gap = model.rootRadius * Tuning.shared.tipRatio + 8
+        let place = DragLabelPlacement.frame(size: CGSize(width: 60, height: 18),
+                                             gap: model.rootRadius * Tuning.shared.tipRatio + 8, model: model)
         return Text(verbatim: TimeFormat.duration(model.seconds))
             .font(.system(size: 13, design: .rounded).monospacedDigit())
             .foregroundStyle(.secondary)
             .fixedSize()
-            .frame(width: 60, alignment: .leading)
-            .position(x: model.cursor.x + gap + 30, y: model.cursor.y)
+            .frame(width: place.frame.width, alignment: place.onLeft ? .trailing : .leading)
+            .position(x: place.frame.midX, y: place.frame.midY)
+    }
+}
+
+/// 引っ張っている間の時間の表示の置き場所(オーバーレイの座標、y は下向き)。
+/// 水の首や運ぶ動物はカーソルよりアイコン側にいるので、表示は引っ張った向きの側(左へ引けば左、右や真下なら右)に、
+/// カーソルの高さで置く。その側が画面に入りきらないときは、反対の側の、矢印より下に置く
+/// (反対の側には動物がいるが、動物は真横に引いたときでも、カーソルの高さから体の幅の半分ほどしか下に出ない)
+enum DragLabelPlacement {
+    /// 下に置くとき、カーソルの高さから表示の上端までの長さ。矢印(先から下へ約 19pt)と動物にかからない
+    static let belowCursor: CGFloat = 24
+
+    static func frame(size: CGSize, gap: CGFloat, model: DragModel) -> (frame: CGRect, onLeft: Bool) {
+        let cursor = model.cursor
+        let fitsLeft = cursor.x - gap - size.width >= 0
+        let fitsRight = cursor.x + gap + size.width <= model.canvas.width
+        let preferLeft = model.pulledLeft
+        let fits = preferLeft ? fitsLeft : fitsRight
+        let onLeft = fits ? preferLeft : !preferLeft
+        let top = fits ? cursor.y - size.height / 2 : cursor.y + belowCursor
+        let x = onLeft ? cursor.x - gap - size.width : cursor.x + gap
+        return (CGRect(x: x, y: top, width: size.width, height: size.height), onLeft)
     }
 }
 

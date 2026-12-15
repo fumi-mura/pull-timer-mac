@@ -31,6 +31,10 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Pull Timer
+        # 書かないと XcodeGen は 1.0 と 1 に固定する。版とビルド番号は上の MARKETING_VERSION・CURRENT_PROJECT_VERSION
+        # (fastlane がアップロードのたびにビルド番号を渡す)から読む
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         LSUIElement: true
         LSApplicationCategoryType: public.app-category.productivity
         # 標準の暗号化(HTTPS など)以外は使っていない。審査のたびの輸出規制の質問を省く

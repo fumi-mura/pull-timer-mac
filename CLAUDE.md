@@ -48,6 +48,8 @@
 - fastlane は共通の `fumi-mura/fastlane-shared` を読み込む。Mac のレーンは `bundle exec fastlane mac <lane>`(`build_release` で .pkg、`beta` で TestFlight、`store_listing` で掲載情報)。
 - アプリ固有の値は `fastlane/.env`(`.env.example` をコピー。コミットしない)。審査メモ(`APP_REVIEW_NOTES`)もここ。
 - 掲載の文章は `fastlane/metadata/{ja,en-US}/`。
+- 版は `project.yml` の `MARKETING_VERSION` で上げる。ビルド番号は `beta` が TestFlight の最新の番号に 1 を足して渡す(Info.plist は両方をここから読む)。
+- Pro のアプリ内課金の審査用スクリーンショットは、`Tests/ScreenshotTests.swift` が `build/screenshots/review-paywall.png` に一緒に書き出す(英語だけ。掲載はしない)。
 - スクリーンショットは `fastlane/screenshots/{ja,en-US}/`(2880×1800、アルファなし)。本物の部品から `Tests/ScreenshotTests.swift` が合成し、CI の成果物 `screenshots` に出る(`build/screenshots/{言語}-{番号}-{場面}.png`)。直したら成果物を落として、言語の頭を外した名前でここへ写し、アルファを外す。言語を足すときは `Shot.Language` に足す。
 
 ## 文字列と言語

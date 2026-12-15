@@ -50,6 +50,10 @@ final class ScreenshotTests: XCTestCase {
             try write(pomodoroScene(language), name: "\(language.rawValue)-4-pomodoro")
             try write(colorsScene(language), name: "\(language.rawValue)-5-colors")
         }
+        // アプリ内課金の審査用(App Store Connect の Pro に付ける。掲載はしない)
+        TimeFormat.locale = Shot.Language.en.locale
+        Shot.iconRight = Shot.size.width - 28 - Shot.rightItemsWidth(.en) - 30
+        try write(paywallScene(.en), name: "review-paywall")
     }
 
     // MARK: - 場面
@@ -156,6 +160,28 @@ final class ScreenshotTests: XCTestCase {
                 .position(x: min(Shot.size.width - 60 - settings.size.width / 2,
                                   Shot.iconRight - 40 - settings.size.width / 2 + 200),
                           y: Shot.bar + 30 + settings.size.height / 2)
+        }
+    }
+
+    /// 審査用: 買っていない人がアイコンの下に開いたペイウォール(本物の大きさ)
+    private func paywallScene(_ language: Shot.Language) -> some View {
+        let choices = Preferences(defaults: defaults, pro: Pro(defaults: defaults, purchased: true))
+        choices.colorPreset = 5
+        choices.skin = .cat
+        choices.breakEnabled = true
+        let pro = Pro(defaults: defaults, purchased: false, canTry: false)
+        let paywall = Shot.render(
+            PaywallView(choices: choices, pro: pro, secondsStyle: choices.secondsStyle, darkMenuBar: false,
+                        close: {}, purchased: {}, resized: { _ in })
+                .clipShape(RoundedRectangle(cornerRadius: MenuChrome.cornerRadius))
+                .environment(\.locale, language.locale),
+            scale: 1.8, width: PaywallView.width
+        )
+        let icon = Shot.icon(.idle, water: choices.waterColors)
+        return Shot.Desktop(language: language, caption: (title: "", detail: ""), icon: icon) {
+            Image(nsImage: paywall)
+                .shadow(color: .black.opacity(0.22), radius: 20, y: 10)
+                .position(x: Shot.iconRight - paywall.size.width / 2 + 120, y: Shot.bar + 8 + paywall.size.height / 2)
         }
     }
 

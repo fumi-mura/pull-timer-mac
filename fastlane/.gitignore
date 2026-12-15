@@ -13,3 +13,5 @@ report.xml
 Preview.html
 .DS_Store
 vendor/bundle/
+# fastlane-generated lane list; the shared Fastfile turns it off (skip_docs)
+README.md

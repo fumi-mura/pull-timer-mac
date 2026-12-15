@@ -45,7 +45,9 @@
 ## リリース
 
 - Mac App Store には iOS 版とは別のアプリとして出す(bundle ID `com.fumi.pulltimer.mac`)。
-- fastlane は共通の `fumi-mura/fastlane-shared` を読み込む。Mac のレーンは `bundle exec fastlane mac <lane>`(`build_release` で .pkg、`beta` で TestFlight、`store_listing` で掲載情報)。
+- fastlane は共通の `fumi-mura/fastlane-shared` を読み込む。Mac のレーンは `bundle exec fastlane mac <lane>`(`build_release` で .pkg、`beta` で TestFlight、`store_listing` で掲載情報、`in_app_purchases` で課金、`app_pricing` で価格と配信国、`submit_review` で審査に出す)。新しい版は `beta` → `store_listing` → `submit_review`。`store_listing` はプライバシーの答えを上げるのに Apple ID でログインし、`submit_review` は出す前に確認を聞くので、どちらも手元のターミナルで動かす。
+- Pro のアプリ内課金は `fastlane/config/in_app_purchases.json`。名前・説明・審査メモはこのファイルに合わせて書き換わる。価格(US$3.99)と配信国は App Store Connect で決めたものを変えない(違うと警告だけ出る)。
+- アプリは無料で、中国本土を含むすべての国と地域で配信する。中国本土のコンプライアンス(App Compliance)は、AIGC もセキュリティアセスメントも「いいえ」(AI の生成機能も暗号化したメッセージもないため)。画面でしか答えられない。
 - アプリ固有の値は `fastlane/.env`(`.env.example` をコピー。コミットしない)。審査メモ(`APP_REVIEW_NOTES`)もここ。
 - 掲載の文章は `fastlane/metadata/{ja,en-US}/`。
 - 版は `project.yml` の `MARKETING_VERSION` で上げる。ビルド番号は `beta` が TestFlight の最新の番号に 1 を足して渡す(Info.plist は両方をここから読む)。

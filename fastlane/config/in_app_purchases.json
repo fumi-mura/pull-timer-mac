@@ -1,0 +1,21 @@
+[
+  {
+    "product_id": "com.fumi.pulltimer.mac.pro",
+    "name": "Pull Timer Pro",
+    "type": "NON_CONSUMABLE",
+    "price": "3.99",
+    "family_sharable": true,
+    "review_note": "Open the menu bar icon > Settings > \"Pull Timer Pro\" to see the paywall. Pro unlocks mascots, water colors, and break timers.",
+    "review_screenshot": "build/screenshots/review-paywall.png",
+    "localizations": {
+      "en-US": {
+        "name": "Pull Timer Pro",
+        "description": "Mascots, water colors and break timers."
+      },
+      "ja": {
+        "name": "Pull Timer Pro",
+        "description": "マスコット・水の色・休憩タイマー"
+      }
+    }
+  }
+]

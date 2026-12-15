@@ -339,9 +339,9 @@ final class AnimalFigureTests: XCTestCase {
             let widths = eyes.map { $0.width * small }
             // 座るときは正面を向いて 2 つとも同じ大きさ。走る・つままれるときは目を大きくし、奥の目は手前の 0.7 倍
             let turned = pose[.face] > 0
-            XCTAssertGreaterThanOrEqual(widths.max()!, (turned ? 1.6 : 1.2) - 0.001)
-            XCTAssertGreaterThanOrEqual(widths.min()!, (turned ? 1.6 * 0.7 : 1.2) - 0.001)
-            for eye in eyes { XCTAssertGreaterThanOrEqual(eye.height * small, (turned ? 2.1 : 1.8) - 0.001) }
+            XCTAssertGreaterThanOrEqual(widths.max()!, (turned ? 1.8 : 1.3) - 0.001)
+            XCTAssertGreaterThanOrEqual(widths.min()!, (turned ? 1.8 * 0.7 : 1.3) - 0.001)
+            for eye in eyes { XCTAssertGreaterThanOrEqual(eye.height * small, (turned ? 1.8 : 1.3) - 0.001) }
         }
     }
 
@@ -368,7 +368,21 @@ final class AnimalFigureTests: XCTestCase {
     func testEyeMinimumBlendsWithTheFace() {
         let half = Animal.Pose.mix(animal.sit, animal.run[0], 0.5)
         let eye = animal.shape(half, floor: .none, scale: small).cuts[0].boundingBoxOfPath
-        XCTAssertEqual(eye.height * small, (1.8 + 2.1) / 2, accuracy: 0.001)
+        XCTAssertEqual(eye.height * small, (1.3 + 1.8) / 2, accuracy: 0.001)
+    }
+
+    /// 丸まった玉は頭が小さいので、目は座るときの大きさにする(走る目だと、頭に対して目だけ大きく見える)
+    func testBallUsesTheSittingEyes() {
+        let eyes = animal.shape(animal.curl, floor: .none, scale: small).cuts.prefix(2).map { $0.boundingBoxOfPath }
+        XCTAssertEqual(eyes.map(\.width).max()! * small, 1.3, accuracy: 0.001)
+        XCTAssertEqual(eyes[0].height * small, 1.3, accuracy: 0.001)
+    }
+
+    /// 玉から伸びて走り出す(丸まりながら入る)間は、目の大きさも丸まり具合に合わせて移る
+    func testEyesFollowTheCurl() {
+        let half = Animal.Pose.mix(animal.curl, animal.run[Int(animal.crouchIndex)], 0.5)
+        let eye = animal.shape(half, floor: .none, scale: small).cuts[0].boundingBoxOfPath
+        XCTAssertEqual(eye.height * small, (1.3 + 1.8) / 2, accuracy: 0.001)
     }
 
     /// 最小の大きさにした目も頭の上にあり、輪郭を欠かない

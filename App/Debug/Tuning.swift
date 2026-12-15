@@ -165,10 +165,10 @@ struct SkinTuning: Equatable {
     var carryGap: CGFloat = 4
     /// 目の最小の幅と高さ(pt)。小さく描くとき(メニューバー)だけ、目がこれより小さくならない。
     /// 座るとき(正面)と走る・つままれるとき(斜め前)で分ける。座るときは頭が小さいので、大きいと左右の目がくっつく
-    var sitEyeWidth: CGFloat = 1.2
-    var sitEyeHeight: CGFloat = 1.8
-    var runEyeWidth: CGFloat = 1.6
-    var runEyeHeight: CGFloat = 2.1
+    var sitEyeWidth: CGFloat = 1.3
+    var sitEyeHeight: CGFloat = 1.3
+    var runEyeWidth: CGFloat = 1.8
+    var runEyeHeight: CGFloat = 1.8
 
     /// 調整パネルの 1 項目。key は「値をすべてコピー」の名前
     struct Field: Identifiable {

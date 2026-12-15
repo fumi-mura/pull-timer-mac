@@ -44,11 +44,13 @@ struct Animal {
     /// 形を床に置いた部品(単位、y は下向き)
     func parts(_ pose: Pose, floor: Floor = .ring) -> [CGPath] { partsOf(pose, floor) }
     /// 形を床に置いて描く部品。scale は 1 単位の大きさ(pt)で、小さいときは顔の細かい所を省き、
-    /// 目は調整パネルの最小の大きさより小さくしない(座るときと走るときの間は、顔の向きに合わせて移す)。
+    /// 目は調整パネルの最小の大きさより小さくしない(座るときと走るときの間は、顔の向きに合わせて移す。
+    /// 丸まった玉は頭が小さいので座る目にし、丸まり具合に合わせて移す)。
     /// 塗ったあと、切り抜く部品の所を透明にする(後ろの色が透けて、目や線に見える)
     func shape(_ pose: Pose, floor: Floor = .ring, scale: CGFloat) -> Shape {
         let tuning = tuning
-        let t = min(max(pose[.face], 0), 1)
+        let curled = curl[.ball] > 0 ? min(max(pose[.ball] / curl[.ball], 0), 1) : 0
+        let t = min(max(pose[.face], 0), 1) * (1 - curled)
         let eye = CGSize(width: tuning.sitEyeWidth + (tuning.runEyeWidth - tuning.sitEyeWidth) * t,
                          height: tuning.sitEyeHeight + (tuning.runEyeHeight - tuning.sitEyeHeight) * t)
         return shapeOf(pose, floor, scale, eye)

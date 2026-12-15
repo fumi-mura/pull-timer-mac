@@ -40,16 +40,25 @@ extension StatusIcon {
         let sit = animal.tuning.sitSize
         ctx.translateBy(x: 0, y: r * (1 - sit))
         ctx.scaleBy(x: sit, y: sit)
-        fillAnimal(ctx, animal.parts(animal.sit), color: color)
+        drawAnimal(ctx, animal.shape(animal.sit, scale: k * sit), color: color)
         ctx.restoreGState()
     }
 
-    private static func fillAnimal(_ ctx: CGContext, _ parts: [CGPath], color: NSColor) {
+    /// 動物を塗り、目や線の所を切り抜く。outline があれば、塗る前にその中で縁取りを引く(縁取りも一緒に切り抜く)
+    private static func drawAnimal(_ ctx: CGContext, _ shape: Animal.Shape, color: NSColor, outline: (() -> Void)? = nil) {
+        ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+        outline?()
         ctx.setFillColor(color.cgColor)
-        for part in parts {
+        for part in shape.fills {
             ctx.addPath(part)
             ctx.fillPath()
         }
+        ctx.setBlendMode(.destinationOut)
+        for cut in shape.cuts {
+            ctx.addPath(cut)
+            ctx.fillPath()
+        }
+        ctx.endTransparencyLayer()
     }
 
     // MARK: - 走っている間
@@ -106,26 +115,26 @@ extension StatusIcon {
         let placement = animalRunPlacement(animal, pose: pose, in: rect, style: style)
         let zoneEnd = placement.zoneEnd
         let k = placement.scale
-        let parts = animal.parts(pose, floor: placement.floor)
+        let shape = animal.shape(pose, floor: placement.floor, scale: k)
         let place = CGAffineTransform(translationX: placement.origin.x, y: placement.origin.y).scaledBy(x: k, y: -k)
+        // 動物はメニューバーのアイコンと同じ色(暗いメニューバーなら白)。数字とは場所が分かれているので重ならない。
         // 水に重なる所だけ、道の色の細い縁取り(暗いメニューバーの白い動物を、明るい水の上でも見せる)
-        if !water.isEmpty {
+        ctx.saveGState()
+        ctx.concatenate(place)
+        drawAnimal(ctx, shape, color: inkColor(style), outline: water.isEmpty ? nil : {
             ctx.saveGState()
+            ctx.concatenate(place.inverted())
             water.addClip()
             ctx.concatenate(place)
             ctx.setStrokeColor(trailColor(style).cgColor)
             ctx.setLineWidth(Self.animalOutline * 2 / k)
             ctx.setLineJoin(.round)
-            for part in parts {
+            for part in shape.fills {
                 ctx.addPath(part)
                 ctx.strokePath()
             }
             ctx.restoreGState()
-        }
-        // 動物はメニューバーのアイコンと同じ色(暗いメニューバーなら白)。数字とは場所が分かれているので重ならない
-        ctx.saveGState()
-        ctx.concatenate(place)
-        fillAnimal(ctx, parts, color: inkColor(style))
+        })
         ctx.restoreGState()
         NSGraphicsContext.restoreGraphicsState()
 

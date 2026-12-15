@@ -36,8 +36,15 @@ struct CarriedAnimal: View {
                                                        width: metrics.inner * 2 * wobble, height: metrics.inner * 2 * wobble)))
                 let seat = AnimalCarry.seat(animal, origin: origin, base: base)
                 let transform = CGAffineTransform(translationX: seat.center.x, y: seat.center.y).scaledBy(x: seat.scale, y: seat.scale)
-                for part in animal.parts(animal.sit) {
-                    inside.fill(Path(part).applying(transform), with: .color(ink))
+                let shape = animal.shape(animal.sit, scale: seat.scale)
+                inside.drawLayer { layer in
+                    for part in shape.fills {
+                        layer.fill(Path(part).applying(transform), with: .color(ink))
+                    }
+                    layer.blendMode = .destinationOut
+                    for cut in shape.cuts {
+                        layer.fill(Path(cut).applying(transform), with: .color(.black))
+                    }
                 }
                 return
             }
@@ -129,7 +136,7 @@ struct CarriedAnimal: View {
                     AnimalCarry.drawPath(in: context, start, control, back.end, upTo: k, color: Color(nsColor: model.trailColor))
                     let transform = AnimalCarry.Frame(center: center, angle: angle, flip: flip, scale: scale,
                                                       pivot: pivot, pose: pose).transform
-                    AnimalCarry.drawAnimal(in: context, animal.parts(pose, floor: .none), transform,
+                    AnimalCarry.drawAnimal(in: context, animal.shape(pose, floor: .none, scale: scale), transform,
                                      fill: model.inkColor, edge: model.trailColor, amount: tint)
                     return
                 }
@@ -157,7 +164,7 @@ struct CarriedAnimal: View {
                 AnimalCarry.drawPath(in: context, start, AnimalCarry.control(start, end), end, upTo: 1,
                                   color: Color(nsColor: model.trailColor), opacity: min(1, (shape.distance - 14) / 20))
             }
-            AnimalCarry.drawAnimal(in: context, animal.parts(pose, floor: .none), transform,
+            AnimalCarry.drawAnimal(in: context, animal.shape(pose, floor: .none, scale: scale), transform,
                              fill: model.inkColor, edge: model.trailColor, amount: away)
         }
     }
@@ -345,10 +352,10 @@ enum AnimalCarry {
     /// 白いウィンドウの上でも暗いウィンドウの上でも形が見えるようにする。
     /// amount: 縁と影の濃さ(丸の近くや、丸へ飛び込むときは 0 に向かって消す)
     static func drawAnimal(
-        in context: GraphicsContext, _ parts: [CGPath], _ transform: CGAffineTransform,
+        in context: GraphicsContext, _ shape: Animal.Shape, _ transform: CGAffineTransform,
         fill: NSColor, edge: NSColor, amount: CGFloat
     ) {
-        let paths = parts.map { Path($0).applying(transform) }
+        let paths = shape.fills.map { Path($0).applying(transform) }
         var shadowed = context
         if amount > 0.01 {
             shadowed.addFilter(.shadow(color: .black.opacity(0.55 * amount), radius: 0.3, x: 0, y: 1.2))
@@ -366,6 +373,11 @@ enum AnimalCarry {
             }
             for path in paths {
                 layer.fill(path, with: .color(Color(nsColor: fill)))
+            }
+            // 目や線の所を、縁ごと切り抜く(後ろの色が透ける)
+            layer.blendMode = .destinationOut
+            for cut in shape.cuts {
+                layer.fill(Path(cut).applying(transform), with: .color(.black))
             }
         }
     }

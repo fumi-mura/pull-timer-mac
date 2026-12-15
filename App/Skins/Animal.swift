@@ -8,6 +8,8 @@ import Foundation
 struct Animal {
     typealias Pose = CatFigure.Pose
     typealias Floor = CatFigure.Floor
+    /// 塗る部品と、切り抜く部品(目・鼻・口・体の中の線)
+    typealias Shape = CatFigure.Shape
 
     /// 大きさの調整値(`Tuning.skins`)を引く鍵
     let skin: Skin
@@ -32,6 +34,7 @@ struct Animal {
     private let runPoseAt: (CGFloat) -> Pose
     private let boundsOf: ([Pose]) -> CGRect
     private let partsOf: (Pose, Floor) -> [CGPath]
+    private let shapeOf: (Pose, Floor, CGFloat) -> Shape
 
     /// phase(0, 1, 2, … と進む)の所の走りの形。整数の間は補間する
     func runPose(phase: CGFloat) -> Pose { runPoseAt(phase) }
@@ -39,6 +42,9 @@ struct Animal {
     func bounds(of poses: [Pose]) -> CGRect { boundsOf(poses) }
     /// 形を床に置いた部品(単位、y は下向き)
     func parts(_ pose: Pose, floor: Floor = .ring) -> [CGPath] { partsOf(pose, floor) }
+    /// 形を床に置いて描く部品。scale は 1 単位の大きさ(pt)で、小さいときは顔の細かい所を省く。
+    /// 塗ったあと、切り抜く部品の所を透明にする(後ろの色が透けて、目や線に見える)
+    func shape(_ pose: Pose, floor: Floor = .ring, scale: CGFloat) -> Shape { shapeOf(pose, floor, scale) }
     /// 調整パネルで変える大きさと位置
     var tuning: SkinTuning { Tuning.shared.skin(skin) }
 
@@ -50,13 +56,22 @@ struct Animal {
         crouchIndex: CatFigure.crouchIndex,
         scruff: CatFigure.scruff,
         ringInner: CatFigure.ringInner,
-        holdFeet: CGPoint(x: 0.6, y: 9.6),
-        runFeet: 5.4,
+        // つままれた形の後ろ足の先(道が足の下で終わるよう、少し右下)
+        holdFeet: {
+            let backs = CatFigure.solve(CatFigure.hold, floor: .none).backs
+            return CGPoint(x: backs.map(\.x).reduce(0, +) / CGFloat(backs.count) + 0.6, y: backs.map(\.y).max()! + 1.3)
+        }(),
+        // 走る形で一番低い足先(少しだけ道に沈める)
+        runFeet: CatFigure.run.map { pose in
+            let s = CatFigure.solve(pose, floor: .none)
+            return (s.fronts + s.backs).map { $0.y + CatFigure.paw }.max()!
+        }.max()! - 0.1,
         stride: 4,
         runBodyBounds: CatFigure.runBodyBounds,
         runPoseAt: CatFigure.runPose(phase:),
         boundsOf: CatFigure.bounds(of:),
-        partsOf: { CatFigure.parts(CatFigure.solve($0, floor: $1)) }
+        partsOf: { CatFigure.parts(CatFigure.solve($0, floor: $1)) },
+        shapeOf: { CatFigure.shape(CatFigure.solve($0, floor: $1), scale: $2) }
     )
 }
 

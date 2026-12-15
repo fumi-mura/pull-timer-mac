@@ -208,3 +208,86 @@ final class AnimalHopInTests: XCTestCase {
         }
     }
 }
+
+/// マスコットの形(顔の向き・手足・切り抜き・しっぽ)
+final class AnimalFigureTests: XCTestCase {
+    private let animal = Animal.cat
+    /// メニューバーの大きさと、運んでいるときの大きさ(pt/単位)
+    private let small: CGFloat = 0.8
+    private let large: CGFloat = 3
+
+    /// 形の上の点(曲線の制御点は形の外にあるので、平らにならしてから取る)
+    private func points(_ path: CGPath) -> [CGPoint] {
+        var result: [CGPoint] = []
+        let flat = path.copy(dashingWithPhase: 0, lengths: [0.05, 0.0001])
+        flat.applyWithBlock { element in
+            switch element.pointee.type {
+            case .moveToPoint, .addLineToPoint: result.append(element.pointee.points[0])
+            case .addQuadCurveToPoint: result.append(element.pointee.points[1])
+            case .addCurveToPoint: result.append(element.pointee.points[2])
+            default: break
+            }
+        }
+        return result
+    }
+
+    /// 座って待つときは正面、走るときとつままれたときは進む方へ斜め前を向く
+    func testFaceTurnsTowardTheWay() {
+        XCTAssertEqual(animal.sit[.face], 0)
+        XCTAssertEqual(animal.hold[.face], 1)
+        for pose in animal.run { XCTAssertEqual(pose[.face], 1) }
+    }
+
+    /// 座る形は、手足も耳も待機中の丸の内側に収まる
+    func testSitFitsInTheRing() {
+        for part in animal.shape(animal.sit, scale: large).fills {
+            for p in points(part) {
+                XCTAssertLessThanOrEqual(hypot(p.x, p.y), animal.ringInner + 0.01)
+            }
+        }
+    }
+
+    /// 顔と体の線(切り抜き)は、どれも体の上にある
+    func testCutsLieOnTheBody() {
+        for pose in [animal.sit, animal.hold] + animal.run {
+            let shape = animal.shape(pose, floor: .none, scale: large)
+            XCTAssertFalse(shape.cuts.isEmpty)
+            for cut in shape.cuts {
+                let box = cut.boundingBoxOfPath
+                let center = CGPoint(x: box.midX, y: box.midY)
+                XCTAssertTrue(shape.fills.contains { $0.contains(center) })
+            }
+        }
+    }
+
+    /// 大きいときは目・鼻・口(座る形は足の線も)。メニューバーの大きさでは目 2 つだけ
+    func testDetailFollowsSize() {
+        let run = animal.run[0]
+        XCTAssertEqual(animal.shape(run, floor: .none, scale: small).cuts.count, 2)
+        XCTAssertEqual(animal.shape(animal.sit, scale: small).cuts.count, 2)
+        let runCuts = animal.shape(run, floor: .none, scale: large).cuts.count
+        XCTAssertGreaterThan(runCuts, 2)
+        XCTAssertGreaterThan(animal.shape(animal.sit, scale: large).cuts.count, runCuts)
+    }
+
+    /// 走るとき、前足 2 本・後ろ足 2 本はそろわずにずれて動く
+    func testLegsMoveOutOfStep() {
+        let front = animal.run.map { abs($0[.f1] - $0[.f2]) }.reduce(0, +) / CGFloat(animal.run.count)
+        let back = animal.run.map { abs($0[.t1] - $0[.t2]) }.reduce(0, +) / CGFloat(animal.run.count)
+        XCTAssertGreaterThan(front, 15)
+        XCTAssertGreaterThan(back, 15)
+    }
+
+    /// しっぽは走るときだけしなる。波の位置は走りの 1 周で 1 回りするので、最後の形から最初の形へ跳ばない
+    func testTailWavesOnlyWhileRunning() {
+        XCTAssertEqual(hypot(animal.sit[.waveSin], animal.sit[.waveCos]), 0)
+        XCTAssertEqual(hypot(animal.hold[.waveSin], animal.hold[.waveCos]), 0)
+        let angles = animal.run.map { atan2($0[.waveSin], $0[.waveCos]) }
+        for (i, pose) in animal.run.enumerated() {
+            XCTAssertGreaterThan(hypot(pose[.waveSin], pose[.waveCos]), 30)
+            var step = angles[(i + 1) % angles.count] - angles[i]
+            while step < 0 { step += 2 * .pi }
+            XCTAssertEqual(step, 2 * .pi / CGFloat(animal.run.count), accuracy: 0.001)
+        }
+    }
+}

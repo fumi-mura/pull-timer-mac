@@ -114,22 +114,21 @@ struct CarriedAnimal: View {
                     } else {
                         // 丸の縁から中へ。小さくなりながら座る向き(右)に振り返り、メニューバーの色に溶け込む
                         let e = Easing.smooth(min(1, (t - back.turn - back.run) / back.hop))
-                        let from = running(at: 0)
-                        let seat = AnimalCarry.seat(animal, origin: origin, base: base)
+                        let hop = AnimalCarry.hopIn(animal, from: running(at: 0),
+                                                    seat: AnimalCarry.seat(animal, origin: origin, base: base),
+                                                    endPhase: endPhase, e: e)
                         k = 0
-                        center = lerpPoint(from.center, seat.center, e)
-                        angle = from.angle * (1 - e)
-                        flip = from.mirror ? -cos(.pi * e) : 1
-                        scale = lerp(from.scale, seat.scale, e)
-                        pivot = .zero
-                        pose = Animal.Pose.mix(animal.runPose(phase: endPhase), animal.sit, e)
+                        center = hop.center
+                        angle = hop.angle
+                        flip = hop.flip
+                        scale = hop.scale
+                        pivot = hop.pivot
+                        pose = hop.pose
                         tint = 1 - e
                     }
                     AnimalCarry.drawPath(in: context, start, control, back.end, upTo: k, color: Color(nsColor: model.trailColor))
-                    let transform = CGAffineTransform(translationX: center.x, y: center.y)
-                        .rotated(by: angle)
-                        .scaledBy(x: scale * (abs(flip) < 0.02 ? 0.02 : flip), y: scale)
-                        .translatedBy(x: -pivot.x, y: -pivot.y)
+                    let transform = AnimalCarry.Frame(center: center, angle: angle, flip: flip, scale: scale,
+                                                      pivot: pivot, pose: pose).transform
                     AnimalCarry.drawAnimal(in: context, animal.parts(pose, floor: .none), transform,
                                      fill: model.inkColor, edge: model.trailColor, amount: tint)
                     return
@@ -171,6 +170,48 @@ enum AnimalCarry {
         StatusIcon.ringMetrics(radius: rootRadius).inner / animal.ringInner
     }
 
+    /// 離したあとの動物の置き方。単位の座標の pivot を center に置き、angle だけ回して scale 倍する。
+    /// flip が負なら左右を返す(0 に近づけると横幅が縮み、くるりと振り返って見える)
+    struct Frame {
+        var center: CGPoint
+        var angle: CGFloat
+        var flip: CGFloat
+        var scale: CGFloat
+        var pivot: CGPoint
+        var pose: Animal.Pose
+
+        var transform: CGAffineTransform {
+            CGAffineTransform(translationX: center.x, y: center.y)
+                .rotated(by: angle)
+                .scaledBy(x: scale * (abs(flip) < 0.02 ? 0.02 : flip), y: scale)
+                .translatedBy(x: -pivot.x, y: -pivot.y)
+        }
+    }
+
+    /// 丸の縁から中へ飛び込んで座る間(e は 0 → 1)。小さくなりながら座る向き(右)に振り返る
+    static func hopIn(
+        _ animal: Animal, from: (center: CGPoint, angle: CGFloat, mirror: Bool, scale: CGFloat),
+        seat: (center: CGPoint, scale: CGFloat), endPhase: CGFloat, e: CGFloat
+    ) -> Frame {
+        let pose = Animal.Pose.mix(animal.runPose(phase: endPhase), animal.sit, e)
+        return Frame(
+            center: CGPoint(x: from.center.x + (seat.center.x - from.center.x) * e,
+                            y: from.center.y + (seat.center.y - from.center.y) * e),
+            angle: from.angle * (1 - e),
+            flip: from.mirror ? -cos(.pi * e) : 1,
+            scale: from.scale + (seat.scale - from.scale) * e,
+            // 形は床なしで描くので、丸の底に足を付ける分を少しずつ下ろす。最後は丸の中に座った絵とぴったり重なる
+            pivot: CGPoint(x: 0, y: -floorDrop(animal, pose: pose, floor: .ring) * e),
+            pose: pose
+        )
+    }
+
+    /// 床なしで置いた形を、floor に足を付けるために下ろす量(単位)
+    static func floorDrop(_ animal: Animal, pose: Animal.Pose, floor: Animal.Floor) -> CGFloat {
+        func box(_ parts: [CGPath]) -> CGRect { parts.reduce(CGRect.null) { $0.union($1.boundingBoxOfPath) } }
+        return box(animal.parts(pose, floor: floor)).minY - box(animal.parts(pose, floor: .none)).minY
+    }
+
     /// 待機中の丸の中に座る所と大きさ。座る大きさ(調整パネル)を変えても足もとは丸の底に付けたまま
     static func seat(_ animal: Animal, origin: CGPoint, base: CGFloat) -> (center: CGPoint, scale: CGFloat) {
         let sit = animal.tuning.sitSize
@@ -203,9 +244,8 @@ enum AnimalCarry {
         // 画像は丸と同じ所(左端が丸の左端)にあり、y は上向き
         let left = origin.x - d / 2 + offset
         let top = origin.y - d / 2
-        func box(_ parts: [CGPath]) -> CGRect { parts.reduce(CGRect.null) { $0.union($1.boundingBoxOfPath) } }
-        let drop = box(animal.parts(pose, floor: place.floor)).minY - box(animal.parts(pose, floor: .none)).minY
-        return (CGPoint(x: left + place.origin.x, y: top + d - place.origin.y), place.scale, drop)
+        return (CGPoint(x: left + place.origin.x, y: top + d - place.origin.y), place.scale,
+                floorDrop(animal, pose: pose, floor: place.floor))
     }
 
     /// 丸の縁の、p の方向の点

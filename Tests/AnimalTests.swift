@@ -164,3 +164,47 @@ final class AnimalReturnTests: XCTestCase {
         XCTAssertEqual(a, b, accuracy: 0.0001)
     }
 }
+
+/// 離したあと、丸の縁から中へ飛び込んで座る動き
+final class AnimalHopInTests: XCTestCase {
+    private let animal = Animal.cat
+    private let origin = CGPoint(x: 50, y: 60)
+    private let rootRadius: CGFloat = 9
+    private var base: CGFloat { AnimalCarry.base(animal, rootRadius: rootRadius) }
+    private var inner: CGFloat { StatusIcon.ringMetrics(radius: rootRadius).inner }
+    private var seat: (center: CGPoint, scale: CGFloat) { AnimalCarry.seat(animal, origin: origin, base: base) }
+
+    /// 丸の左下の縁から、左向きに走ってきて飛び込む
+    private func hop(_ e: CGFloat) -> AnimalCarry.Frame {
+        AnimalCarry.hopIn(animal, from: (CGPoint(x: origin.x - 14, y: origin.y + 10), 0.6, true, base * 1.5),
+                          seat: seat, endPhase: 3, e: e)
+    }
+
+    private func box(_ parts: [CGPath], _ transform: CGAffineTransform) -> CGRect {
+        parts.reduce(CGRect.null) { $0.union($1.boundingBoxOfPath.applying(transform)) }
+    }
+
+    private func box(_ frame: AnimalCarry.Frame) -> CGRect {
+        box(animal.parts(frame.pose, floor: .none), frame.transform)
+    }
+
+    /// 飛び込み終わりは、丸の中に座った絵とぴったり重なる(着地で跳ばない)
+    func testEndsWhereTheAnimalSits() {
+        let seated = box(animal.parts(animal.sit), CGAffineTransform(translationX: seat.center.x, y: seat.center.y)
+            .scaledBy(x: seat.scale, y: seat.scale))
+        let end = box(hop(1))
+        XCTAssertEqual(end.minX, seated.minX, accuracy: 0.01)
+        XCTAssertEqual(end.maxX, seated.maxX, accuracy: 0.01)
+        XCTAssertEqual(end.minY, seated.minY, accuracy: 0.01)
+        XCTAssertEqual(end.maxY, seated.maxY, accuracy: 0.01)
+    }
+
+    /// 飛び込みの終わり近くでは、耳(上)も顔(右)も丸の内側からはみ出さない
+    func testStaysInsideTheRingNearTheEnd() {
+        for e in [0.9, 0.95, 1] as [CGFloat] {
+            let frame = box(hop(e))
+            XCTAssertGreaterThanOrEqual(frame.minY, origin.y - inner - 0.25, "e = \(e)")
+            XCTAssertLessThanOrEqual(frame.maxX, origin.x + inner + 0.25, "e = \(e)")
+        }
+    }
+}

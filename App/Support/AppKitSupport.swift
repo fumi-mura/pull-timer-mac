@@ -48,6 +48,8 @@ extension NSWindow {
         window.styleMask = [.titled, .closable]
         if floating { window.level = .floating }
         window.isReleasedWhenClosed = false
+        // 開いたまま別のデスクトップへ移ってから開き直すと、標準では窓のあるデスクトップへ画面ごと移ってしまう。今のデスクトップへ窓を呼ぶ
+        window.collectionBehavior = [.moveToActiveSpace]
         window.center()
         return window
     }

@@ -49,6 +49,30 @@ final class ProTests: XCTestCase {
         defaults.set(true, forKey: "proPurchased")
         XCTAssertTrue(Pro(defaults: defaults).isPurchased)
     }
+
+    /// 配布版(審査や TestFlight も含む)では、試しの切り替えで Pro にならない
+    func testTryingIsIgnoredWhenNotAllowed() {
+        let pro = Pro(defaults: defaults, canTry: false)
+        pro.tryPurchased = true
+        XCTAssertFalse(pro.canTry)
+        XCTAssertFalse(pro.isPurchased)
+    }
+
+    /// 開発中に残った試しの切り替えは、配布版では読まない
+    func testLeftoverTryIsNotReadWhenNotAllowed() {
+        defaults.set(true, forKey: "debugProPurchased")
+        let pro = Pro(defaults: defaults, canTry: false)
+        XCTAssertNil(pro.tryPurchased)
+        XCTAssertFalse(pro.isPurchased)
+    }
+
+    func testTryingWorksWhenAllowed() {
+        let pro = Pro(defaults: defaults, canTry: true)
+        pro.tryPurchased = true
+        XCTAssertTrue(pro.isPurchased)
+        pro.tryPurchased = false
+        XCTAssertFalse(pro.isPurchased)
+    }
 }
 
 final class ProPreviewTests: XCTestCase {

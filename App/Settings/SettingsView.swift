@@ -4,8 +4,6 @@ import SwiftUI
 /// 設定画面。ふつうの macOS の設定と同じく、まとまりを薄い箱で囲んで短い名前を付け、行は左に名前、右端にコントロール。
 struct SettingsView: View {
     @Bindable var preferences: Preferences
-    /// 開発用の項目(調整パネル・初回の案内)を出すか
-    var showsDeveloper: Bool
     var openTuningPanel: () -> Void
     var showOnboarding: () -> Void
     /// ペイウォールを開く。渡すのは、今の設定に加えて最初に選んでおく変更(nil なら今の設定のまま)
@@ -78,25 +76,23 @@ struct SettingsView: View {
                 .disabled(preferences.pro.isBusy)
             }
 
-            // 開発用の項目。Xcode や TestFlight で動いているときも、無料と Pro を切り替えられるように出す
-            if showsDeveloper || preferences.pro.canTry {
+            // 開発用の項目は Debug ビルドだけ。配布版に隠し機能を残さない(2.3.1)
+            if preferences.pro.canTry {
                 SettingsGroup("Developer") {
                     HStack(spacing: 10) {
                         Button("Tuning Panel", action: openTuningPanel)
                         Button("Show Onboarding", action: showOnboarding)
                     }
                     .settingRowPadding()
-                    if preferences.pro.canTry {
-                        RowDivider()
-                        // 無料と Pro を切り替えて、ペイウォールや鍵の出方を試す(Xcode・TestFlight・Debug ビルドだけ)
-                        SettingRow("Plan") {
-                            Picker("Plan", selection: Binding(
-                                get: { preferences.pro.isPurchased },
-                                set: { preferences.pro.tryPurchased = $0 }
-                            )) {
-                                Text("Free").tag(false)
-                                Text(verbatim: "Pro").tag(true)
-                            }
+                    RowDivider()
+                    // 無料と Pro を切り替えて、ペイウォールや鍵の出方を試す
+                    SettingRow("Plan") {
+                        Picker("Plan", selection: Binding(
+                            get: { preferences.pro.isPurchased },
+                            set: { preferences.pro.tryPurchased = $0 }
+                        )) {
+                            Text("Free").tag(false)
+                            Text(verbatim: "Pro").tag(true)
                         }
                     }
                 }
@@ -176,15 +172,8 @@ final class SettingsWindowController {
     }
 
     func show() {
-        // 開発中はいつも、配布版では option キーを押しながら開いたときだけ、開発用の項目を出す
-        #if DEBUG
-        let showsDeveloper = true
-        #else
-        let showsDeveloper = NSEvent.modifierFlags.contains(.option)
-        #endif
         let view = SettingsView(
             preferences: .shared,
-            showsDeveloper: showsDeveloper,
             openTuningPanel: openTuningPanel,
             showOnboarding: showOnboarding,
             openPaywall: openPaywall

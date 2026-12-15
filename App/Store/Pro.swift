@@ -36,9 +36,16 @@ final class Pro: @unchecked Sendable {
     }
     private static let tryPurchasedKey = "debugProPurchased"
 
-    /// 試しの切り替えが使えるか。Debug ビルドと、Xcode や TestFlight(本物のお金が動かない所)で動いているときだけ。
-    /// App Store から入れたアプリでは使えないので、誰も無料で Pro を開けられない
-    private(set) var canTry: Bool
+    /// 試しの切り替えが使えるか。Debug ビルドだけ。
+    /// 審査や TestFlight も sandbox で動くが、そこで出すと審査員がお金を払わずに Pro を開けてしまう(3.1.1)ので、
+    /// 動いている環境では決めない。TestFlight では sandbox の購入をお金なしで試せる
+    let canTry: Bool
+
+    #if DEBUG
+    static let isDebugBuild = true
+    #else
+    static let isDebugBuild = false
+    #endif
 
     /// ストアの商品(値段の表示に使う)。読めていなければ nil
     private(set) var product: Product?
@@ -49,16 +56,12 @@ final class Pro: @unchecked Sendable {
     @ObservationIgnored private var updates: Task<Void, Never>?
     private static let purchasedKey = "proPurchased"
 
-    init(defaults: UserDefaults = .standard, purchased: Bool? = nil) {
+    init(defaults: UserDefaults = .standard, purchased: Bool? = nil, canTry: Bool = Pro.isDebugBuild) {
         self.defaults = defaults
         storePurchased = purchased ?? defaults.bool(forKey: Self.purchasedKey)
-        #if DEBUG
-        canTry = true
-        #else
-        canTry = false
-        #endif
+        self.canTry = canTry
         // 状態を決めて作ったとき(テスト)は、試しの切り替えを読まない
-        if purchased == nil, defaults.object(forKey: Self.tryPurchasedKey) != nil {
+        if canTry, purchased == nil, defaults.object(forKey: Self.tryPurchasedKey) != nil {
             tryPurchased = defaults.bool(forKey: Self.tryPurchasedKey)
         }
     }
@@ -72,18 +75,8 @@ final class Pro: @unchecked Sendable {
             }
         }
         Task { @MainActor [weak self] in
-            await self?.checkCanTry()
             await self?.refresh()
             await self?.loadProduct()
-        }
-    }
-
-    /// Xcode や TestFlight で動いているなら、試しの切り替えを使えるようにする
-    @MainActor
-    private func checkCanTry() async {
-        guard !canTry else { return }
-        if case .verified(let app) = try? await AppTransaction.shared, app.environment != .production {
-            canTry = true
         }
     }
 

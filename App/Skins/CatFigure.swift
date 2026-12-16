@@ -25,6 +25,8 @@ enum CatFigure {
             case waveSin, waveCos
             /// 丸まったときの玉の半径。0 なら玉はない。補間すると、体の真ん中から玉がふくらむ
             case ball
+            /// ハリネズミだけが使う値(`HedgehogFigure`)。ぶら下がり具合(0 は横向き、1 は縦にぶら下がる)と、全体の大きさ
+            case hang, size
         }
 
         /// 大きさを表す値(全体を縮めるときに一緒に縮める)。角度は縮めない
@@ -41,7 +43,7 @@ enum CatFigure {
 
         /// 体の値(face より前)に、顔の向きと玉の半径を足す。しっぽは波打たせない
         init(body: [CGFloat], face: CGFloat, ball: CGFloat = 0) {
-            self.init(body + [face, 0, 0, ball])
+            self.init(body + [face, 0, 0, ball, 0, 1])
         }
 
         subscript(_ key: Key) -> CGFloat {
@@ -302,6 +304,12 @@ enum CatFigure {
         var cuts: [CGPath]
     }
 
+    /// 座る形(丸の底に座る)の頭の中心と、見た目の半径。待機中に丸い穴から顔を出すとき、ここを軸に大きくする
+    static let sitHead: (center: CGPoint, radius: CGFloat) = {
+        let s = solve(sit, floor: .ring)
+        return (s.head.center, s.head.radius * headScale)
+    }()
+
     /// 頭の大きさ(形の値の半径に対して)。小さく描いてもねこと分かるよう、頭は大きく丸い
     private static let headScale: CGFloat = 1.33
     /// 顔が一番横を向いたときの向き(ラジアン、0 が正面)
@@ -526,8 +534,8 @@ enum CatFigure {
 
     // MARK: - 部品の形
 
-    /// 円・楕円(中心、横の半径、縦の半径)をまとめて包んだ形
-    private static func blob(_ shapes: [(CGPoint, CGFloat, CGFloat)]) -> CGPath {
+    /// 円・楕円(中心、横の半径、縦の半径)をまとめて包んだ形(ハリネズミの鼻先にも使う)
+    static func blob(_ shapes: [(CGPoint, CGFloat, CGFloat)]) -> CGPath {
         var points: [CGPoint] = []
         points.reserveCapacity(shapes.count * 24)
         for (c, rx, ry) in shapes {

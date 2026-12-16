@@ -373,6 +373,17 @@
         }
       }
     },
+    "Hedgehog" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ハリネズミ"
+          }
+        }
+      }
+    },
     "Keep Display On While a Timer Runs" : {
       "extractionState" : "manual",
       "localizations" : {

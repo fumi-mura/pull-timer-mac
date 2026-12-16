@@ -36,10 +36,13 @@ struct CarriedAnimal: View {
                 inside.clip(to: Path(ellipseIn: CGRect(x: origin.x - metrics.inner * wobble,
                                                        y: origin.y - metrics.inner * wobble,
                                                        width: metrics.inner * 2 * wobble, height: metrics.inner * 2 * wobble)))
-                let seat = AnimalCarry.seat(animal, origin: origin, base: base)
-                let transform = CGAffineTransform(translationX: seat.center.x, y: seat.center.y).scaledBy(x: seat.scale, y: seat.scale)
                 let curled = model.animalReturn?.landing != nil
-                let shape = animal.shape(curled ? animal.curl : animal.sit, scale: seat.scale)
+                // 取り消して飛び込んだときは、全身で座ってから、顔を出す(メニューバーの待機中の絵へつなぐ)
+                let sinceLanding = model.release.map { CGFloat(date.timeIntervalSince($0.date)) - model.impactTime } ?? 0
+                let face = curled ? 0 : AnimalCarry.faceAmount(afterLanding: sinceLanding)
+                let seat = AnimalCarry.seat(animal, origin: origin, base: base, face: face)
+                let transform = CGAffineTransform(translationX: seat.center.x, y: seat.center.y).scaledBy(x: seat.scale, y: seat.scale)
+                let shape = animal.shape(curled ? animal.curl : animal.sit(face: face), scale: seat.scale)
                 inside.drawLayer { layer in
                     for part in shape.fills {
                         layer.fill(Path(part).applying(transform), with: .color(ink))
@@ -146,7 +149,9 @@ struct CarriedAnimal: View {
             // 丸から動物の足もとまで、薄い道が伸びる(離すと動物がここを駆け上がって戻る)
             let near = min(max(1 - shape.distance / 40, 0), 1)
             let blend = Easing.smooth(near)
-            let pose = Animal.Pose.mix(animal.hold, animal.sit, blend)
+            // 引っ張り始めは、メニューバーの顔を出した絵から始めて、穴から引き抜くように全身へ引いていく
+            let face = AnimalCarry.faceAmount(distance: shape.distance)
+            let pose = Animal.Pose.mix(animal.hold, animal.sit(face: face), blend)
             let away = 1 - blend
             // 縁の近くでは、丸の中に座る形(右向き)へ戻していく
             let flip = 1 + (AnimalCarry.facing(model, at: date) - 1) * away
@@ -154,14 +159,20 @@ struct CarriedAnimal: View {
                                           swing: model.swing(at: date) + 0.08 * CGFloat(sin(time * 3)),
                                           facing: abs(flip) < 0.02 ? 0.02 : flip, away: away)
             let scale = carry.scale
-            let transform = carry.transform
+            let transform = AnimalCarry.emerge(animal, pose: pose, carry: carry.transform, origin: origin, base: base, face: face)
+            var carried = context
+            if let clip = AnimalCarry.faceClip(inner: metrics.inner, face: face) {
+                carried.clip(to: Path(ellipseIn: CGRect(x: origin.x - clip, y: origin.y - clip, width: clip * 2, height: clip * 2)))
+            }
             if shape.distance > 14 {
                 let end = animal.holdFeet.applying(transform)
                 let start = AnimalCarry.ringPoint(center: origin, radius: model.rootRadius, toward: end)
-                AnimalCarry.drawPath(in: context, start, AnimalCarry.control(start, end), end, upTo: 1,
+                AnimalCarry.drawPath(in: carried, start, AnimalCarry.control(start, end), end, upTo: 1,
                                   color: Color(nsColor: model.trailColor), opacity: min(1, (shape.distance - 14) / 20))
             }
-            AnimalCarry.drawAnimal(in: context, animal.shape(pose, floor: .none, scale: scale), transform,
+            // 顔を出している間は、描く大きさに合わせて目の最小の大きさを決める(メニューバーの絵と同じ目にする)
+            let drawnScale = face > 0 ? hypot(transform.a, transform.b) : scale
+            AnimalCarry.drawAnimal(in: carried, animal.shape(pose, floor: .none, scale: drawnScale), transform,
                              fill: model.inkColor, edge: model.trailColor, amount: away)
         }
     }
@@ -242,10 +253,59 @@ enum AnimalCarry {
         return box(animal.parts(pose, floor: floor)).minY - box(animal.parts(pose, floor: .none)).minY
     }
 
-    /// 待機中の丸の中に座る所と大きさ。座る大きさ(調整パネル)を変えても足もとは丸の底に付けたまま
-    static func seat(_ animal: Animal, origin: CGPoint, base: CGFloat) -> (center: CGPoint, scale: CGFloat) {
-        let sit = animal.tuning.sitSize
-        return (CGPoint(x: origin.x, y: origin.y + base * animal.ringInner * (1 - sit)), base * sit)
+    /// 待機中の丸の中に座る所と大きさ(丸の底に座らせた形の単位の原点を置く所と、1 単位の大きさ)。
+    /// face が 0 なら全身で座る: 座る大きさ(調整パネル)を変えても足もとは丸の底に付けたまま。
+    /// face が 1 なら丸い穴から顔を出す: 頭の中心を調整パネルの位置へ動かし、顔の大きさの倍率で描く
+    /// (丸の内側で切り抜くので、体は丸の底で切れる)。間は 2 つの置き方の間
+    static func seat(_ animal: Animal, origin: CGPoint, base: CGFloat, face: CGFloat = 0) -> (center: CGPoint, scale: CGFloat) {
+        let tuning = animal.tuning
+        let r = animal.ringInner
+        let sit = tuning.sitSize
+        let plain = (center: CGPoint(x: origin.x, y: origin.y + base * r * (1 - sit)), scale: base * sit)
+        guard face > 0 else { return plain }
+        let head = animal.sitHead.center
+        let zoom = tuning.faceSize
+        let target = CGPoint(x: head.x + tuning.faceX * r, y: head.y + tuning.faceY * r)
+        let center = CGPoint(x: origin.x + base * (target.x - zoom * head.x), y: origin.y + base * (target.y - zoom * head.y))
+        return (CGPoint(x: plain.center.x + (center.x - plain.center.x) * face,
+                        y: plain.center.y + (center.y - plain.center.y) * face),
+                plain.scale + (base * zoom - plain.scale) * face)
+    }
+
+    /// 引っ張り始めに、顔を出した絵から全身へ引き終えるまでの距離(pt)
+    static let faceRelease: CGFloat = 8
+    /// 取り消して丸に飛び込んだあと、全身で座った絵から顔を出すまでの時間(秒)
+    static let faceReturn: CGFloat = 0.25
+
+    /// 引っ張った距離での、顔を出している度合い(1 は顔を出す、0 は全身)
+    static func faceAmount(distance: CGFloat) -> CGFloat {
+        1 - Easing.smooth(distance / faceRelease)
+    }
+
+    /// 丸に飛び込んでからの時間での、顔を出している度合い
+    static func faceAmount(afterLanding t: CGFloat) -> CGFloat {
+        Easing.smooth(t / faceReturn)
+    }
+
+    /// 引っ張り始めの置き方。face が 1 なら、床なしの形を、メニューバーの顔を出した絵とぴったり重ねる。
+    /// 0 なら運ぶ置き方(carry)のまま。間は 2 つの変換の間
+    static func emerge(
+        _ animal: Animal, pose: Animal.Pose, carry: CGAffineTransform, origin: CGPoint, base: CGFloat, face: CGFloat
+    ) -> CGAffineTransform {
+        guard face > 0 else { return carry }
+        let seat = seat(animal, origin: origin, base: base, face: 1)
+        let f = CGAffineTransform(translationX: seat.center.x, y: seat.center.y)
+            .scaledBy(x: seat.scale, y: seat.scale)
+            .translatedBy(x: 0, y: floorDrop(animal, pose: pose, floor: .ring))
+        func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * face }
+        return CGAffineTransform(a: mix(carry.a, f.a), b: mix(carry.b, f.b), c: mix(carry.c, f.c), d: mix(carry.d, f.d),
+                                 tx: mix(carry.tx, f.tx), ty: mix(carry.ty, f.ty))
+    }
+
+    /// 引っ張り始めに切り抜く丸の半径。顔を出している間は丸の内側(inner)で、引くにつれて広げ(体が穴から出てくる)、
+    /// 全身になったら切り抜かない(nil)
+    static func faceClip(inner: CGFloat, face: CGFloat) -> CGFloat? {
+        face > 0 ? inner / face : nil
     }
 
     /// 持ち上げると大きく見せる(丸から 70pt 離れるまでに 2.3 倍。つまんだときの大きさは調整パネルで変える)

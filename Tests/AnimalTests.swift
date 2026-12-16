@@ -7,7 +7,7 @@ final class AnimalTests: XCTestCase {
     func testSkinAnimal() {
         XCTAssertNil(Skin.none.animal)
         XCTAssertEqual(Skin.cat.animal?.skin, .cat)
-        XCTAssertEqual(Skin.animals, [.cat])
+        XCTAssertEqual(Skin.animals, [.cat, .hedgehog])
     }
 
     /// 形はどれも同じ部品の数で、走りは 1 周で元に戻る
@@ -634,5 +634,209 @@ final class AnimalCurlTests: XCTestCase {
         XCTAssertEqual(runner.pose(animal, at: now, speed: 8, reduceMotion: false), animal.curl)
         let crouched = runner.pose(animal, at: now.addingTimeInterval(AnimalRunner.crouch), speed: 8, reduceMotion: false)
         XCTAssertEqual(crouched[.ball], 0)
+    }
+}
+
+/// 待機中は、丸い穴から顔を出す(頭を大きくして、丸の内側で切り抜く)
+final class AnimalFaceTests: XCTestCase {
+    private let animal = Animal.cat
+    private let origin = CGPoint(x: 50, y: 60)
+    private let base: CGFloat = 0.9
+
+    private func points(_ path: CGPath) -> [CGPoint] {
+        var result: [CGPoint] = []
+        path.copy(dashingWithPhase: 0, lengths: [0.05, 0.0001]).applyWithBlock { element in
+            switch element.pointee.type {
+            case .moveToPoint, .addLineToPoint: result.append(element.pointee.points[0])
+            case .addQuadCurveToPoint: result.append(element.pointee.points[1])
+            case .addCurveToPoint: result.append(element.pointee.points[2])
+            default: break
+            }
+        }
+        return result
+    }
+
+    private func box(_ parts: [CGPath], _ transform: CGAffineTransform) -> CGRect {
+        parts.reduce(CGRect.null) { $0.union($1.boundingBoxOfPath.applying(transform)) }
+    }
+
+    private func seatTransform(_ seat: (center: CGPoint, scale: CGFloat)) -> CGAffineTransform {
+        CGAffineTransform(translationX: seat.center.x, y: seat.center.y).scaledBy(x: seat.scale, y: seat.scale)
+    }
+
+    private func withTuning(_ change: (inout SkinTuning) -> Void, _ body: () -> Void) {
+        let tuning = Tuning.shared
+        let saved = tuning.skins
+        defer { tuning.skins = saved }
+        change(&tuning.skins[.cat, default: SkinTuning()])
+        body()
+    }
+
+    /// 顔の大きさと位置は、調整パネルでスキンごとに変えられる
+    func testFaceComesFromTheTuning() {
+        let keys = SkinTuning.fields.map(\.key)
+        for key in ["faceSize", "faceX", "faceY"] { XCTAssertTrue(keys.contains(key), key) }
+        let cat = Tuning().skin(.cat)
+        XCTAssertGreaterThan(cat.faceSize, 1)
+        XCTAssertEqual(SkinTuning().faceSize, 1)
+        XCTAssertEqual(SkinTuning().faceX, 0)
+        XCTAssertEqual(SkinTuning().faceY, 0)
+    }
+
+    /// 座る形の頭は、目を含む
+    func testSitHeadHoldsTheEyes() {
+        let head = animal.sitHead
+        for eye in animal.shape(animal.sit, scale: 3).cuts.prefix(2) {
+            let c = CGPoint(x: eye.boundingBoxOfPath.midX, y: eye.boundingBoxOfPath.midY)
+            XCTAssertLessThan(hypot(c.x - head.center.x, c.y - head.center.y), head.radius)
+        }
+    }
+
+    /// 顔の大きさが 1 で位置のずれがなければ、今の座り方と同じ所に描く
+    func testNoZoomMatchesTheSeat() {
+        withTuning({ $0.faceSize = 1; $0.faceX = 0; $0.faceY = 0; $0.sitSize = 1 }) {
+            let plain = AnimalCarry.seat(animal, origin: origin, base: base)
+            let face = AnimalCarry.seat(animal, origin: origin, base: base, face: 1)
+            XCTAssertEqual(face.center.x, plain.center.x, accuracy: 0.0001)
+            XCTAssertEqual(face.center.y, plain.center.y, accuracy: 0.0001)
+            XCTAssertEqual(face.scale, plain.scale, accuracy: 0.0001)
+        }
+    }
+
+    /// 顔を出すときは、頭の中心を調整パネルの位置へ動かし、顔の大きさの倍率で描く
+    func testFacePlacesTheHead() {
+        withTuning({ $0.faceSize = 1.5; $0.faceX = -0.1; $0.faceY = 0.3 }) {
+            let head = animal.sitHead.center
+            let face = AnimalCarry.seat(animal, origin: origin, base: base, face: 1)
+            XCTAssertEqual(face.scale, base * 1.5, accuracy: 0.0001)
+            let drawn = head.applying(seatTransform(face))
+            XCTAssertEqual(drawn.x, origin.x + base * (head.x - 0.1 * animal.ringInner), accuracy: 0.0001)
+            XCTAssertEqual(drawn.y, origin.y + base * (head.y + 0.3 * animal.ringInner), accuracy: 0.0001)
+        }
+    }
+
+    /// 途中(引っ張り始め・飛び込んだあと)は、全身で座る置き方と顔を出す置き方の間
+    func testFaceBlends() {
+        let plain = AnimalCarry.seat(animal, origin: origin, base: base)
+        let face = AnimalCarry.seat(animal, origin: origin, base: base, face: 1)
+        let half = AnimalCarry.seat(animal, origin: origin, base: base, face: 0.5)
+        XCTAssertEqual(half.scale, (plain.scale + face.scale) / 2, accuracy: 0.0001)
+        XCTAssertEqual(half.center.x, (plain.center.x + face.center.x) / 2, accuracy: 0.0001)
+        XCTAssertEqual(half.center.y, (plain.center.y + face.center.y) / 2, accuracy: 0.0001)
+    }
+
+    /// 初期値では、頭の中心より上(耳)は丸の内側に収まり、体は丸の底で切れる
+    func testEarsStayInsideTheRing() {
+        let face = AnimalCarry.seat(animal, origin: .zero, base: 1, face: 1)
+        let t = seatTransform(face)
+        let head = animal.sitHead.center
+        for part in animal.parts(animal.sit) {
+            for p in points(part) where p.y < head.y {
+                let q = p.applying(t)
+                XCTAssertLessThanOrEqual(hypot(q.x, q.y), animal.ringInner, "\(p)")
+            }
+        }
+        XCTAssertGreaterThan(box(animal.parts(animal.sit), t).maxY, animal.ringInner)
+    }
+
+    /// 引っ張り始めは顔を出したところから始まり、少し引くと全身になる(途中で跳ばない)
+    func testFaceReleasesWhilePulling() {
+        XCTAssertEqual(AnimalCarry.faceAmount(distance: 0), 1)
+        XCTAssertEqual(AnimalCarry.faceAmount(distance: AnimalCarry.faceRelease), 0)
+        XCTAssertEqual(AnimalCarry.faceAmount(distance: AnimalCarry.faceRelease * 3), 0)
+        var last: CGFloat = 1
+        for i in 1...100 {
+            let amount = AnimalCarry.faceAmount(distance: AnimalCarry.faceRelease * CGFloat(i) / 100)
+            XCTAssertLessThanOrEqual(amount, last)
+            XCTAssertLessThan(last - amount, 0.05)
+            last = amount
+        }
+    }
+
+    /// 取り消して飛び込んだあとは、全身で座ってから顔を出す。メニューバーの絵に入れ替わる前に終わる
+    func testFaceReturnsAfterLanding() {
+        XCTAssertEqual(AnimalCarry.faceAmount(afterLanding: 0), 0)
+        XCTAssertEqual(AnimalCarry.faceAmount(afterLanding: AnimalCarry.faceReturn), 1)
+        XCTAssertEqual(AnimalCarry.faceAmount(afterLanding: 5), 1)
+        XCTAssertLessThan(AnimalCarry.faceReturn, Tuning().settleDelay)
+        var last: CGFloat = 0
+        for i in 1...100 {
+            let amount = AnimalCarry.faceAmount(afterLanding: AnimalCarry.faceReturn * CGFloat(i) / 100)
+            XCTAssertGreaterThanOrEqual(amount, last)
+            last = amount
+        }
+    }
+
+    /// 引っ張り始めの絵は、顔を出したメニューバーの絵と重なり、顔を引き終えたら運ぶ置き方になる
+    func testEmergeStartsFromTheFace() {
+        let carry = CGAffineTransform(translationX: origin.x, y: origin.y).scaledBy(x: base, y: base)
+        let pose = animal.sit
+        let start = box(animal.parts(pose, floor: .none),
+                        AnimalCarry.emerge(animal, pose: pose, carry: carry, origin: origin, base: base, face: 1))
+        let idle = box(animal.parts(pose), seatTransform(AnimalCarry.seat(animal, origin: origin, base: base, face: 1)))
+        XCTAssertEqual(start.minX, idle.minX, accuracy: 0.01)
+        XCTAssertEqual(start.maxX, idle.maxX, accuracy: 0.01)
+        XCTAssertEqual(start.minY, idle.minY, accuracy: 0.01)
+        XCTAssertEqual(start.maxY, idle.maxY, accuracy: 0.01)
+        XCTAssertEqual(AnimalCarry.emerge(animal, pose: pose, carry: carry, origin: origin, base: base, face: 0), carry)
+    }
+
+    /// 顔を出している間は丸の内側で切り抜き、引くにつれて切り抜く丸を広げて、全身になったら切り抜かない
+    func testClipOpensWhilePulling() {
+        XCTAssertEqual(AnimalCarry.faceClip(inner: 7, face: 1), 7)
+        XCTAssertNil(AnimalCarry.faceClip(inner: 7, face: 0))
+        XCTAssertGreaterThan(AnimalCarry.faceClip(inner: 7, face: 0.5)!, 7)
+        XCTAssertGreaterThan(AnimalCarry.faceClip(inner: 7, face: 0.1)!, AnimalCarry.faceClip(inner: 7, face: 0.5)!)
+    }
+}
+
+/// 顔を出している間は、しっぽを少し上げて、丸の内側に先が見えるようにする
+final class AnimalFaceTailTests: XCTestCase {
+    private let animal = Animal.cat
+
+    private func points(_ path: CGPath) -> [CGPoint] {
+        var result: [CGPoint] = []
+        path.copy(dashingWithPhase: 0, lengths: [0.05, 0.0001]).applyWithBlock { element in
+            switch element.pointee.type {
+            case .moveToPoint, .addLineToPoint: result.append(element.pointee.points[0])
+            case .addQuadCurveToPoint: result.append(element.pointee.points[1])
+            case .addCurveToPoint: result.append(element.pointee.points[2])
+            default: break
+            }
+        }
+        return result
+    }
+
+    /// 顔を出したときに丸の内側に入るしっぽの点の数
+    private func tailInside(_ pose: Animal.Pose) -> Int {
+        let seat = AnimalCarry.seat(animal, origin: .zero, base: 1, face: 1)
+        let t = CGAffineTransform(translationX: seat.center.x, y: seat.center.y).scaledBy(x: seat.scale, y: seat.scale)
+        return CatFigure.tailParts(CatFigure.solve(pose, floor: .ring)).flatMap(points).filter {
+            let q = $0.applying(t)
+            return hypot(q.x, q.y) < animal.ringInner
+        }.count
+    }
+
+    /// しっぽを上げる角度は、調整パネルでスキンごとに変えられる
+    func testTailRaiseComesFromTheTuning() {
+        XCTAssertTrue(SkinTuning.fields.map(\.key).contains("faceTail"))
+        XCTAssertEqual(SkinTuning().faceTail, 0)
+        XCTAssertGreaterThan(Tuning().skin(.cat).faceTail, 0)
+    }
+
+    /// 全身で座るときはそのまま。顔を出す度合いに合わせて、しっぽの付け根の向きを上げる
+    func testTailRisesWithTheFace() {
+        let raise = animal.tuning.faceTail
+        XCTAssertEqual(animal.sit(face: 0), animal.sit)
+        XCTAssertEqual(animal.sit(face: 1)[.tail0], animal.sit[.tail0] + raise, accuracy: 0.0001)
+        XCTAssertEqual(animal.sit(face: 0.5)[.tail0], animal.sit[.tail0] + raise / 2, accuracy: 0.0001)
+        var unchanged = animal.sit(face: 1)
+        unchanged[.tail0] = animal.sit[.tail0]
+        XCTAssertEqual(unchanged, animal.sit)
+    }
+
+    /// 上げたしっぽは、上げないときより多く丸の内側に見える
+    func testTailShowsInsideTheRing() {
+        XCTAssertGreaterThan(tailInside(animal.sit(face: 1)), tailInside(animal.sit))
     }
 }

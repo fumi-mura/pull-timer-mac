@@ -3,8 +3,9 @@ import Foundation
 
 /// 動物スキンの動物。メニューバー・引っ張る形・終わる動きは、ここにある形と寸法だけを使って描く。
 ///
-/// 今の骨組みは `CatFigure`(胸・腰・頭・足・しっぽの値で形を表す)の 1 つで、ポーズと部品の形を動物ごとに持つ。
-/// 2 匹目を足すときは、ここに動物を足して `Skin.animal` で返し、`Tuning.skins` に大きさの初期値を足す。
+/// 形の値(`Pose`)を補間して場面の間を動かし、描くときは動物ごとの描き方に渡す。ねこ(`CatFigure`)は部品の値から形を作り、
+/// ハリネズミ(`HedgehogFigure`)は手で決めた輪郭を、同じ値の一部(足の運び・ぶら下がり・丸まり・大きさ)から組み立てる。
+/// 動物を足すときは、ここに動物を足して `Skin.animal` で返し、`Tuning.skins` に大きさの初期値を足す。
 struct Animal {
     typealias Pose = CatFigure.Pose
     typealias Floor = CatFigure.Floor
@@ -24,6 +25,8 @@ struct Animal {
     let holdBounds: CGRect
     /// 待機中に座る丸の内側の半径(単位)。描く側はこれを丸の内側に合わせて拡大する
     let ringInner: CGFloat
+    /// 座る形(丸の底に座る)の頭の中心と見た目の半径(単位)。待機中は、ここを軸に頭を大きくして穴から顔を出す
+    let sitHead: (center: CGPoint, radius: CGFloat)
     /// つままれた形の後ろ足の先(単位)。道はここで終わる
     let holdFeet: CGPoint
     /// 走る形で、体の真ん中から足の先までの高さ(単位)。道を駆け上がるとき、足が道に乗るよう体を上げる
@@ -58,6 +61,15 @@ struct Animal {
     /// 調整パネルで変える大きさと位置
     var tuning: SkinTuning { Tuning.shared.skin(skin) }
 
+    /// 座る形。丸い穴から顔を出す度合い(face)に合わせて、しっぽの付け根の向きを調整パネルの角度だけ上げる
+    /// (体は丸の底で切れるので、しっぽの先が丸の内側に少し見えるように)
+    func sit(face: CGFloat) -> Pose {
+        guard face > 0 else { return sit }
+        var pose = sit
+        pose[.tail0] += tuning.faceTail * face
+        return pose
+    }
+
     static let cat = Animal(
         skin: .cat,
         sit: CatFigure.sit,
@@ -67,6 +79,7 @@ struct Animal {
         crouchIndex: CatFigure.crouchIndex,
         holdBounds: CatFigure.bounds(of: [CatFigure.hold]),
         ringInner: CatFigure.ringInner,
+        sitHead: CatFigure.sitHead,
         // つままれた形の後ろ足の先(道が足の下で終わるよう、少し右下)
         holdFeet: {
             let backs = CatFigure.solve(CatFigure.hold, floor: .none).backs
@@ -84,6 +97,27 @@ struct Animal {
         partsOf: { CatFigure.parts(CatFigure.solve($0, floor: $1)) },
         shapeOf: { CatFigure.shape(CatFigure.solve($0, floor: $1), scale: $2, eyeMinimum: $3) }
     )
+
+    static let hedgehog = Animal(
+        skin: .hedgehog,
+        sit: HedgehogFigure.sit,
+        hold: HedgehogFigure.hold,
+        curl: HedgehogFigure.curl,
+        run: HedgehogFigure.run,
+        crouchIndex: HedgehogFigure.crouchIndex,
+        holdBounds: HedgehogFigure.bounds(of: [HedgehogFigure.hold]),
+        ringInner: CatFigure.ringInner,
+        sitHead: HedgehogFigure.sitHead,
+        holdFeet: HedgehogFigure.holdFeet,
+        runFeet: HedgehogFigure.runFeet,
+        // 足の振れ幅は小さいが、そのまま進む道のりにすると道を駆け上がる間に足が回りすぎるので、大きめにする
+        stride: 1.6,
+        runBodyBounds: HedgehogFigure.runBodyBounds,
+        runPoseAt: HedgehogFigure.runPose(phase:),
+        boundsOf: HedgehogFigure.bounds(of:),
+        partsOf: { HedgehogFigure.parts($0, floor: $1) },
+        shapeOf: { HedgehogFigure.shape($0, floor: $1, scale: $2, eyeMinimum: $3) }
+    )
 }
 
 extension Skin {
@@ -92,6 +126,7 @@ extension Skin {
         switch self {
         case .none: return nil
         case .cat: return .cat
+        case .hedgehog: return .hedgehog
         }
     }
 }

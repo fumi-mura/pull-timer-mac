@@ -36,11 +36,11 @@ extension StatusIcon {
         ctx.scaleBy(x: k, y: -k)
         ctx.addEllipse(in: CGRect(x: -r, y: -r, width: r * 2, height: r * 2))
         ctx.clip()
-        // 座る大きさ(調整パネル)。足もとを丸の底に付けたまま変える
-        let sit = animal.tuning.sitSize
-        ctx.translateBy(x: 0, y: r * (1 - sit))
-        ctx.scaleBy(x: sit, y: sit)
-        drawAnimal(ctx, animal.shape(animal.sit, scale: k * sit), color: color)
+        // 丸い穴から顔を出す(頭の大きさと位置は調整パネル。体は丸の内側で切れる)
+        let seat = AnimalCarry.seat(animal, origin: .zero, base: 1, face: 1)
+        ctx.translateBy(x: seat.center.x, y: seat.center.y)
+        ctx.scaleBy(x: seat.scale, y: seat.scale)
+        drawAnimal(ctx, animal.shape(animal.sit(face: 1), scale: k * seat.scale), color: color)
         ctx.restoreGState()
     }
 

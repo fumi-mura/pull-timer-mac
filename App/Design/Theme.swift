@@ -191,7 +191,7 @@ extension NSColor {
 /// なし: 水。ねこ: 回し車の中のねこ(`CatFigure`)。待機中は座っていて、引っ張ると胴が伸び、
 /// 離すと回し車に飛び込んで走り出す。残り時間が減るほど速く走る
 enum Skin: String, CaseIterable, Identifiable {
-    case none, cat
+    case none, cat, hedgehog
 
     var id: String { rawValue }
 
@@ -202,6 +202,7 @@ enum Skin: String, CaseIterable, Identifiable {
         switch self {
         case .none: "None"
         case .cat: "Cat"
+        case .hedgehog: "Hedgehog"
         }
     }
 }

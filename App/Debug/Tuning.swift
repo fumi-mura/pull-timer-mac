@@ -62,7 +62,11 @@ final class Tuning {
     var hapticSpacing: CGFloat = 20
     /// スキンごとの大きさと位置。スキンを足したら、ここにそのスキンの初期値を足す
     var skins: [Skin: SkinTuning] = [
-        .cat: SkinTuning(zone: 1.2, runSize: 0.8, runX: -1, runY: 0, carrySize: 1.35),
+        .cat: SkinTuning(zone: 1.2, runSize: 0.8, runX: -1, runY: 0, faceSize: 1.24, faceX: -0.08, faceY: 0.4, faceTail: 12,
+                     carrySize: 1.35),
+        // ハリネズミは体全体の形でわかるので、待機中は横向きの全身を大きくして丸から出す(頭だけにすると鳥やモグラに見える)
+        .hedgehog: SkinTuning(zone: 1.2, runSize: 0.8, runX: -1, runY: 0, faceSize: 1.65, faceX: -0.42, faceY: -0.2,
+                              carrySize: 1.35),
     ]
 
     func skin(_ skin: Skin) -> SkinTuning { skins[skin] ?? SkinTuning() }
@@ -159,6 +163,13 @@ struct SkinTuning: Equatable {
     var runY: CGFloat = 0
     /// 待機中、丸の中に座る大きさ(足もとを丸の底に付けたまま変える)
     var sitSize: CGFloat = 1
+    /// 待機中、丸い穴から顔を出すときの頭の大きさ(座る形の何倍か)。1 なら全身で座る
+    var faceSize: CGFloat = 1
+    /// 顔を出すときの頭の中心のずれ(丸の内側の半径に対する比。右と下が正)
+    var faceX: CGFloat = 0
+    var faceY: CGFloat = 0
+    /// 顔を出すとき、しっぽの付け根の向きを上げる角度(度)。体は丸の底で切れるので、しっぽの先が丸の内側に少し見えるようにする
+    var faceTail: CGFloat = 0
     /// つまんで運ぶときの大きさ(丸から離れたときの大きさに掛ける)
     var carrySize: CGFloat = 1
     /// 運ぶとき、矢印の先と動物のすき間(pt)。動物は矢印に隠れないよう、矢印の先よりアイコン寄りに置く
@@ -187,6 +198,10 @@ struct SkinTuning: Equatable {
             Field(title: "走る位置(横)", key: "runX", path: \.runX, range: -4...4, format: "%.1f"),
             Field(title: "走る位置(縦)", key: "runY", path: \.runY, range: -4...4, format: "%.1f"),
             Field(title: "座る大きさ", key: "sitSize", path: \.sitSize, range: 0.5...1.3, format: "%.2f"),
+            Field(title: "顔の大きさ(待機中)", key: "faceSize", path: \.faceSize, range: 1...2.5, format: "%.2f"),
+            Field(title: "顔の位置(横)", key: "faceX", path: \.faceX, range: -0.5...0.5, format: "%.2f"),
+            Field(title: "顔の位置(縦)", key: "faceY", path: \.faceY, range: -0.5...1, format: "%.2f"),
+            Field(title: "顔を出すときのしっぽの上げ(度)", key: "faceTail", path: \.faceTail, range: 0...40, format: "%.0f"),
             Field(title: "つまんだときの大きさ", key: "carrySize", path: \.carrySize, range: 0.5...1.6, format: "%.2f"),
             Field(title: "矢印とのすき間(pt)", key: "carryGap", path: \.carryGap, range: 0...20, format: "%.1f"),
             Field(title: "座る目の最小の幅(pt)", key: "sitEyeWidth", path: \.sitEyeWidth, range: 0...3, format: "%.2f"),

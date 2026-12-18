@@ -12,30 +12,31 @@ extension StatusIcon {
     static func animalIdle(_ animal: Animal, style: Style) -> NSImage {
         let d = style.diameter
         let image = NSImage(size: NSSize(width: d, height: d), flipped: false) { rect in
-            drawAnimalGlyph(animal, center: CGPoint(x: rect.midX, y: rect.midY), radius: d / 2, color: .black)
+            drawAnimalGlyph(animal, center: CGPoint(x: rect.midX, y: rect.midY), radius: d / 2, color: .black, corner: style.corner)
             return true
         }
         image.isTemplate = true
         return image
     }
 
-    private static func drawAnimalGlyph(_ animal: Animal, center: CGPoint, radius: CGFloat, color: NSColor) {
+    private static func drawAnimalGlyph(_ animal: Animal, center: CGPoint, radius: CGFloat, color: NSColor, corner: CGFloat) {
         guard radius > 0.2, let ctx = NSGraphicsContext.current?.cgContext else { return }
         let m = ringMetrics(radius: radius)
         color.setStroke()
-        let ring = NSBezierPath(ovalIn: CGRect(x: center.x - m.ring + m.line / 2, y: center.y - m.ring + m.line / 2,
-                                               width: (m.ring - m.line / 2) * 2, height: (m.ring - m.line / 2) * 2))
+        let ring = containerPath(CGRect(x: center.x - m.ring + m.line / 2, y: center.y - m.ring + m.line / 2,
+                                        width: (m.ring - m.line / 2) * 2, height: (m.ring - m.line / 2) * 2),
+                                 diameter: radius * 2, corner: corner)
         ring.lineWidth = m.line
         ring.stroke()
         guard m.inner > 0 else { return }
         let r = animal.ringInner
         ctx.saveGState()
+        containerPath(CGRect(x: center.x - m.inner, y: center.y - m.inner, width: m.inner * 2, height: m.inner * 2),
+                      diameter: radius * 2, corner: corner).addClip()
         ctx.translateBy(x: center.x, y: center.y)
         let k = m.inner / r
         // 動物の形は y が下向きなので、上下を返す
         ctx.scaleBy(x: k, y: -k)
-        ctx.addEllipse(in: CGRect(x: -r, y: -r, width: r * 2, height: r * 2))
-        ctx.clip()
         // 丸い穴から顔を出す(頭の大きさと位置は調整パネル。体は丸の内側で切れる)
         let seat = AnimalCarry.seat(animal, origin: .zero, base: 1, face: 1)
         ctx.translateBy(x: seat.center.x, y: seat.center.y)
@@ -144,7 +145,7 @@ extension StatusIcon {
         let inner = rect.insetBy(dx: style.waterInset, dy: style.waterInset)
         guard inner.width > 0, inner.height > 0 else { return }
         NSGraphicsContext.saveGraphicsState()
-        capsulePath(inner).addClip()
+        capsulePath(inner, style: style).addClip()
         let water = drawWater(running, wave: wave, in: inner, style: style)
         // 動物は、しっぽを除いた体が場所に収まる大きさ(高さいっぱい)。頭を場所の右端に寄せ、
         // しっぽは後ろへはみ出してカプセルの端で切れてよい。座る形は背が高いので、その分だけ小さくする。
@@ -174,7 +175,7 @@ extension StatusIcon {
         ctx.restoreGState()
         NSGraphicsContext.restoreGraphicsState()
 
-        stroke(capsulePath(rect.insetBy(dx: style.rimWidth / 2, dy: style.rimWidth / 2)), style: style)
+        stroke(capsulePath(rect.insetBy(dx: style.rimWidth / 2, dy: style.rimWidth / 2), style: style), style: style)
         if textAlpha > 0.01, !running.text.isEmpty {
             let textRect = CGRect(x: zoneEnd, y: rect.minY, width: max(0, rect.maxX - style.waterInset - zoneEnd), height: rect.height)
             drawLabel(running.text, in: textRect, fontSize: style.fontSize, colors: style.water, style: style, alpha: textAlpha)

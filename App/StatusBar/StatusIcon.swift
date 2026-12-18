@@ -45,6 +45,8 @@ enum StatusIcon {
         var rimGap: CGFloat = 0.75
         /// 水の色。ふだんは選んだ色、休憩の間は休憩の色(切り替わるときは混ぜた色)
         var water: Water.Colors = Water.standardColors
+        /// 器の角の丸み。角の半径の、直径に対する割合(0.5 で丸とカプセル、0 で四角)
+        var corner: CGFloat = 0.5
         var waterInset: CGFloat { rimWidth > 0 ? rimWidth + rimGap : 0 }
 
         var rimColor: NSColor {
@@ -58,7 +60,7 @@ enum StatusIcon {
     static func idle(_ style: Style) -> NSImage {
         let d = style.diameter
         let image = NSImage(size: NSSize(width: d, height: d), flipped: false) { rect in
-            drawGlyph(center: CGPoint(x: rect.midX, y: rect.midY), radius: d / 2, color: .black)
+            drawGlyph(center: CGPoint(x: rect.midX, y: rect.midY), radius: d / 2, color: .black, corner: style.corner)
             return true
         }
         image.isTemplate = true
@@ -66,20 +68,21 @@ enum StatusIcon {
     }
 
     /// 待機中の白黒の形: 器の縁と、7 分目ほどの水。水面は少しだけ波打つ
-    static func drawGlyph(center: CGPoint, radius: CGFloat, color: NSColor) {
+    static func drawGlyph(center: CGPoint, radius: CGFloat, color: NSColor, corner: CGFloat = 0.5) {
         guard radius > 0.2 else { return }
         let r = radius * 0.9
         let line = max(0.6, r * 0.13)
         color.setStroke()
         color.setFill()
-        let ring = NSBezierPath(ovalIn: CGRect(x: center.x - r + line / 2, y: center.y - r + line / 2, width: (r - line / 2) * 2, height: (r - line / 2) * 2))
+        let ring = containerPath(CGRect(x: center.x - r + line / 2, y: center.y - r + line / 2, width: (r - line / 2) * 2, height: (r - line / 2) * 2),
+                                 diameter: radius * 2, corner: corner)
         ring.lineWidth = line
         ring.stroke()
         let inner = r - line - max(0.5, r * 0.13)
         guard inner > 0 else { return }
         let innerRect = CGRect(x: center.x - inner, y: center.y - inner, width: inner * 2, height: inner * 2)
         NSGraphicsContext.saveGraphicsState()
-        NSBezierPath(ovalIn: innerRect).addClip()
+        containerPath(innerRect, diameter: radius * 2, corner: corner).addClip()
         let surfaceY = center.y - inner + inner * 2 * 0.62
         let wave = NSBezierPath()
         wave.move(to: CGPoint(x: innerRect.minX, y: innerRect.minY))
@@ -116,11 +119,11 @@ enum StatusIcon {
         let colors = style.water
 
         NSGraphicsContext.saveGraphicsState()
-        NSBezierPath(roundedRect: inner, xRadius: inner.height / 2, yRadius: inner.height / 2).addClip()
+        capsulePath(inner, style: style).addClip()
         drawWater(running, wave: wave, in: inner, style: style)
         NSGraphicsContext.restoreGraphicsState()
 
-        stroke(capsulePath(rect.insetBy(dx: style.rimWidth / 2, dy: style.rimWidth / 2)), style: style)
+        stroke(capsulePath(rect.insetBy(dx: style.rimWidth / 2, dy: style.rimWidth / 2), style: style), style: style)
 
         guard textAlpha > 0.01 else { return }
         drawLabel(running.text, in: rect, fontSize: style.fontSize, colors: colors, style: style, alpha: textAlpha)
@@ -234,7 +237,7 @@ enum StatusIcon {
                 let u = phase / 0.7
                 let grow = 0.25 + 0.75 * (1 - pow(1 - u, 3))
                 let w = max(inner.height * grow, inner.width * grow), h = inner.height * grow
-                let ring = capsulePath(CGRect(x: rect.midX - w / 2, y: rect.midY - h / 2, width: w, height: h))
+                let ring = capsulePath(CGRect(x: rect.midX - w / 2, y: rect.midY - h / 2, width: w, height: h), style: style)
                 ring.lineWidth = 0.9 * (1 - u) + 0.2
                 NSColor.white.withAlphaComponent(0.75 * (1 - u)).setStroke()
                 ring.stroke()
@@ -284,20 +287,33 @@ enum StatusIcon {
         return NSImage(size: NSSize(width: w, height: full.height), flipped: false) { rect in
             let capsule = CGRect(x: 0, y: rect.midY - d / 2, width: w, height: d)
             NSGraphicsContext.saveGraphicsState()
-            capsulePath(capsule.insetBy(dx: style.waterInset, dy: style.waterInset)).addClip()
+            capsulePath(capsule.insetBy(dx: style.waterInset, dy: style.waterInset), style: style).addClip()
             // でき上がりの絵の真ん中を、開いている途中のカプセルの真ん中に合わせる
             let x = keep.map { min(0, w - $0) } ?? (w - full.width) / 2
             image.draw(in: CGRect(x: x, y: 0, width: full.width, height: full.height))
             NSGraphicsContext.restoreGraphicsState()
-            stroke(capsulePath(capsule.insetBy(dx: style.rimWidth / 2, dy: style.rimWidth / 2)), style: style)
+            stroke(capsulePath(capsule.insetBy(dx: style.rimWidth / 2, dy: style.rimWidth / 2), style: style), style: style)
             return true
         }
     }
 
     // MARK: - 部品
 
-    static func capsulePath(_ rect: CGRect) -> NSBezierPath {
-        NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2)
+    /// カプセル(と、その内側の水)の形。角の丸みは style.corner
+    static func capsulePath(_ rect: CGRect, style: Style) -> NSBezierPath {
+        containerPath(rect, diameter: style.diameter, corner: style.corner)
+    }
+
+    /// 器の形。角の半径は器の直径 diameter に対する割合 corner で決める。rect が器より内側(縁の内側の水など)なら、
+    /// その分だけ半径を小さくして、縁と同じ中心の角にする(0.5 なら丸とカプセルの端の半円)
+    static func containerPath(_ rect: CGRect, diameter: CGFloat, corner: CGFloat) -> NSBezierPath {
+        let r = containerRadius(rect, diameter: diameter, corner: corner)
+        return NSBezierPath(roundedRect: rect, xRadius: r, yRadius: r)
+    }
+
+    static func containerRadius(_ rect: CGRect, diameter: CGFloat, corner: CGFloat) -> CGFloat {
+        let r = corner * diameter - (diameter - rect.height) / 2
+        return min(max(r, 0), rect.height / 2, rect.width / 2)
     }
 
     static func stroke(_ path: NSBezierPath, style: Style, alpha: CGFloat = 1) {
@@ -387,7 +403,8 @@ extension StatusIcon.Style {
             whiteRim: tuning.whiteRim,
             rimWidth: tuning.rimWidth,
             rimGap: tuning.rimGap,
-            water: water
+            water: water,
+            corner: tuning.iconCorner
         )
     }
 }

@@ -131,7 +131,7 @@ final class LivePreviewTests: XCTestCase {
     }
 }
 
-/// タイマーが始まるとき、猫が丸に入ってからメニューバーに入れ替わるまで、丸の外に出ない(本物の描き方でコマごとに測る)
+/// タイマーが始まるとき、猫が器に入ってからメニューバーに入れ替わるまで、器の外に出ない(本物の描き方でコマごとに測る)
 @MainActor
 final class AnimalLandingTests: XCTestCase {
     func testStaysInsideTheRingUntilTheIconTakesOver() {
@@ -153,22 +153,25 @@ final class AnimalLandingTests: XCTestCase {
             }
             let release = base.addingTimeInterval(0.8)
             let settle = model.letGo(landing: landing, reduceMotion: false, at: release)
-            // 飛び込みの終わり 3 割から(丸の縁を越えたあと)。丸は着地で弾むので、その時の縁の外側と比べる
+            // 飛び込みの終わり 3 割から(器の縁を越えたあと)。器は着地で弾むので、その時の縁の外側と比べる。
+            // 器は角丸の四角なので、縁の外側の四角(角の丸みも同じ)からはみ出した長さを測る
             guard let back = model.animalReturn else { return XCTFail("does not run back") }
             var t = Double(model.impactTime - back.hop * 0.3)
             while t < settle {
                 let date = release.addingTimeInterval(t)
                 let wobble = 1 + (model.shape(at: date).stretch - 1) * 0.3
                 let edge = (metrics.ring - metrics.line / 2) * max(1, wobble) + metrics.line / 2
-                let outside = farthest(model: model, date: date, canvas: canvas, origin: origin)
-                XCTAssertLessThanOrEqual(outside, edge + 0.3, "pull (\(dx), \(dy)) t = \(t)")
+                let rim = CGRect(x: -edge, y: -edge, width: edge * 2, height: edge * 2)
+                let corner = StatusIcon.containerRadius(rim, diameter: style.diameter * max(1, wobble), corner: Tuning.shared.iconCorner)
+                let outside = overshoot(model: model, date: date, canvas: canvas, origin: origin, edge: edge, corner: corner)
+                XCTAssertLessThanOrEqual(outside, 0.3, "pull (\(dx), \(dy)) t = \(t)")
                 t += 1.0 / 30
             }
         }
     }
 
-    /// 描かれた点のうち、丸の中心から一番遠いものの距離(pt)
-    private func farthest(model: DragModel, date: Date, canvas: CGSize, origin: CGPoint) -> CGFloat {
+    /// 描かれた点が、器の中心に置いた角丸の四角(半分の幅 edge、角の半径 corner)からはみ出した一番長い長さ(pt)
+    private func overshoot(model: DragModel, date: Date, canvas: CGSize, origin: CGPoint, edge: CGFloat, corner: CGFloat) -> CGFloat {
         let scale: CGFloat = 4
         let renderer = ImageRenderer(content: DragOverlayFrame(model: model, date: date, label: nil)
             .frame(width: canvas.width, height: canvas.height))
@@ -180,11 +183,12 @@ final class AnimalLandingTests: XCTestCase {
                                       space: CGColorSpaceCreateDeviceRGB(),
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return .infinity }
         context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-        var far: CGFloat = 0
+        var far: CGFloat = -.infinity
         for y in 0..<h {
             for x in 0..<w where pixels[(y * w + x) * 4 + 3] > 60 {
-                let dx = (CGFloat(x) + 0.5) / scale - origin.x, dy = (CGFloat(y) + 0.5) / scale - origin.y
-                far = max(far, hypot(dx, dy))
+                let qx = abs((CGFloat(x) + 0.5) / scale - origin.x) - (edge - corner)
+                let qy = abs((CGFloat(y) + 0.5) / scale - origin.y) - (edge - corner)
+                far = max(far, hypot(max(qx, 0), max(qy, 0)) + min(max(qx, qy), 0) - corner)
             }
         }
         return far

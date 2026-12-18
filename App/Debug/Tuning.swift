@@ -14,6 +14,9 @@ final class Tuning {
 
     /// メニューバーの丸の直径。カプセルの高さもこれに合わせる
     var iconDiameter: CGFloat = 20
+    /// メニューバーの器(待機中の丸・カプセル)の角の丸み。角の半径の、丸の直径に対する割合(0.5 で丸、0 で四角)。
+    /// 少し角を立てると、待機中の丸の中で角の分だけ動物の体が多く見える
+    var iconCorner: CGFloat = 0.25
     /// メニューバーの残り時間の文字の大きさ
     var menuBarFontSize: CGFloat = 10
     /// 引っ張った先の丸の大きさ(根元の丸に対する比)
@@ -109,7 +112,8 @@ final class Tuning {
     }
 
     static let fields: [Field] = [
-        .number("丸の大きさ", "iconDiameter", \.iconDiameter, 10...20, "%.1f"),
+        .number("丸の大きさ", "iconDiameter", \.iconDiameter, 10...24, "%.1f"),
+        .number("角の丸み", "iconCorner", \.iconCorner, 0...0.5, "%.2f"),
         .number("数字の大きさ", "menuBarFontSize", \.menuBarFontSize, 8...14, "%.1f"),
         .number("先の丸の大きさ", "tipRatio", \.tipRatio, 0.4...2, "%.2f"),
         .number("首の太さ", "neckWidth", \.neckWidth, 1...10, "%.1f"),

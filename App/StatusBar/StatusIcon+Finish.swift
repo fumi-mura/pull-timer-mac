@@ -61,7 +61,7 @@ extension StatusIcon {
                     NSGraphicsContext.restoreGraphicsState()
                 } else {
                     // 待機中の白黒のアイコンに戻る。テンプレート画像と同じ色合いで描く
-                    drawGlyph(center: center, radius: d / 2 * scale, color: inkColor(style))
+                    drawGlyph(center: center, radius: d / 2 * scale, color: inkColor(style), corner: style.corner)
                 }
             }
             return true
@@ -137,10 +137,13 @@ extension StatusIcon {
         ring.stroke()
     }
 
+    /// 弾ける前にふくらむ玉。器が丸なら楕円、角を立てていれば同じ角の丸みの四角
     static func drawEllipseBall(_ rect: CGRect, style: Style) {
         let inner = rect.insetBy(dx: style.waterInset, dy: style.waterInset)
-        fill(NSBezierPath(ovalIn: inner), with: style.water, in: inner, alpha: 1)
-        stroke(NSBezierPath(ovalIn: rect.insetBy(dx: style.rimWidth / 2, dy: style.rimWidth / 2)), style: style)
+        let rim = rect.insetBy(dx: style.rimWidth / 2, dy: style.rimWidth / 2)
+        let round = style.corner >= 0.5
+        fill(round ? NSBezierPath(ovalIn: inner) : capsulePath(inner, style: style), with: style.water, in: inner, alpha: 1)
+        stroke(round ? NSBezierPath(ovalIn: rim) : capsulePath(rim, style: style), style: style)
     }
 
     /// 中心から外へ散るしずく。勢いよく飛び出して、進むほど小さく、薄くなり、重さで少し落ちる。

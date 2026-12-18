@@ -24,8 +24,13 @@ struct CarriedAnimal: View {
             // 縁。飛び込んだあとは引っ張った向きに沿って弾む
             let wobble = landed ? 1 + (shape.stretch - 1) * 0.3 : 1
             let ringRadius = (metrics.ring - metrics.line / 2) * wobble
-            let ring = Path(ellipseIn: CGRect(x: origin.x - ringRadius, y: origin.y - ringRadius,
-                                              width: ringRadius * 2, height: ringRadius * 2))
+            // 器の形はメニューバーのアイコンと同じ(角の丸みは調整パネル)
+            let corner = Tuning.shared.iconCorner, diameter = model.rootRadius * 2 * wobble
+            func container(_ half: CGFloat, radius: CGFloat? = nil) -> Path {
+                let rect = CGRect(x: origin.x - half, y: origin.y - half, width: half * 2, height: half * 2)
+                return Path(roundedRect: rect, cornerRadius: radius ?? StatusIcon.containerRadius(rect, diameter: diameter, corner: corner))
+            }
+            let ring = container(ringRadius)
             context.stroke(ring, with: .color(ink), lineWidth: metrics.line)
 
             let base = metrics.inner / animal.ringInner * wobble
@@ -33,9 +38,7 @@ struct CarriedAnimal: View {
                 // 縁の中に座る(メニューバーの待機中のアイコンと同じ形)。タイマーが始まるなら丸まった玉のまま、
                 // メニューバーに入れ替わってカプセルが開くのを待つ
                 var inside = context
-                inside.clip(to: Path(ellipseIn: CGRect(x: origin.x - metrics.inner * wobble,
-                                                       y: origin.y - metrics.inner * wobble,
-                                                       width: metrics.inner * 2 * wobble, height: metrics.inner * 2 * wobble)))
+                inside.clip(to: container(metrics.inner * wobble))
                 let curled = model.animalReturn?.landing != nil
                 // 取り消して飛び込んだときは、全身で座ってから、顔を出す(メニューバーの待機中の絵へつなぐ)
                 let sinceLanding = model.release.map { CGFloat(date.timeIntervalSince($0.date)) - model.impactTime } ?? 0
@@ -162,7 +165,10 @@ struct CarriedAnimal: View {
             let transform = AnimalCarry.emerge(animal, pose: pose, carry: carry.transform, origin: origin, base: base, face: face)
             var carried = context
             if let clip = AnimalCarry.faceClip(inner: metrics.inner, face: face) {
-                carried.clip(to: Path(ellipseIn: CGRect(x: origin.x - clip, y: origin.y - clip, width: clip * 2, height: clip * 2)))
+                // 穴を広げるときは、角の丸みも同じ割合で大きくする
+                let inner = container(metrics.inner).boundingRect
+                let radius = StatusIcon.containerRadius(inner, diameter: diameter, corner: corner) * clip / metrics.inner
+                carried.clip(to: container(clip, radius: radius))
             }
             if shape.distance > 14 {
                 let end = animal.holdFeet.applying(transform)

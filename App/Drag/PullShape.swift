@@ -19,23 +19,53 @@ struct PullShape: Shape {
     var rootStretch: CGFloat = 1
     /// 弾みで根元が引っ張った向きに沿ってずれる量(pt)。勢いで反対側へ行き過ぎるときはマイナス
     var rootShift: CGFloat = 0
+    /// 根元の角の半径(pt)。nil か根元の半径なら丸。メニューバーのアイコンと同じ角丸の四角から始め、引くと丸くする
+    /// (`rootCorner(distance:rootRadius:corner:)`)。角丸の根元は引く向きに関係なくアイコンと同じ向きに置く
+    var rootCorner: CGFloat?
+
+    /// 角丸のアイコンから丸の根元になるまでに引く長さ(pt)
+    static let roundingDistance: CGFloat = 8
+
+    /// 引いた長さ distance での根元の角の半径。0 ではアイコンと同じ角(角の丸み corner)、`roundingDistance` 引くと丸。
+    /// 戻るときも長さで決まるので、根元へ戻りきる手前でアイコンの形に戻る
+    static func rootCorner(distance: CGFloat, rootRadius: CGFloat, corner: CGFloat) -> CGFloat {
+        let size = CGRect(x: 0, y: 0, width: rootRadius * 2, height: rootRadius * 2)
+        let square = StatusIcon.containerRadius(size, diameter: rootRadius * 2, corner: corner)
+        return square + (rootRadius - square) * Easing.smooth(min(1, max(0, distance) / roundingDistance))
+    }
 
     func path(in rect: CGRect) -> Path {
+        let corner = rootCorner.map { min($0, rootRadius) } ?? rootRadius
+        let square = corner < rootRadius - 0.001
         if distance <= 0.5 {
-            // 根元だけのときは、引っ張った向きに沿った楕円で弾ませる
+            // 根元だけのときは、引っ張った向きに沿って伸び縮みさせて弾ませる(丸なら楕円)
             let transform = CGAffineTransform(translationX: origin.x, y: origin.y).rotated(by: angle)
             let rx = rootRadius * rootStretch, ry = rootRadius / max(rootStretch, 0.1)
             var path = Path()
-            path.addEllipse(in: CGRect(x: rootShift - rx, y: -ry, width: rx * 2, height: ry * 2), transform: transform)
+            guard square else {
+                path.addEllipse(in: CGRect(x: rootShift - rx, y: -ry, width: rx * 2, height: ry * 2), transform: transform)
+                return path
+            }
+            // 角丸の四角はアイコンと同じ向きのまま、引っ張った向きに沿って伸ばす
+            let stretch = transform.translatedBy(x: rootShift, y: 0)
+                .scaledBy(x: rootStretch, y: 1 / max(rootStretch, 0.1))
+                .rotated(by: -angle)
+            path.addRoundedRect(in: CGRect(x: -rootRadius, y: -rootRadius, width: rootRadius * 2, height: rootRadius * 2),
+                                cornerSize: CGSize(width: corner, height: corner), style: .circular, transform: stretch)
             return path
         }
-        return PullGeometry(
+        let geometry = PullGeometry(
             distance: distance,
             rootRadius: rootRadius,
             tipRadius: tipRadius,
             neckWidth: neckWidth,
             fillet: fillet
-        ).path(origin: origin, angle: angle)
+        )
+        guard square else { return geometry.path(origin: origin, angle: angle) }
+        var root = Path()
+        root.addRoundedRect(in: CGRect(x: origin.x - rootRadius, y: origin.y - rootRadius, width: rootRadius * 2, height: rootRadius * 2),
+                            cornerSize: CGSize(width: corner, height: corner), style: .circular)
+        return geometry.path(origin: origin, angle: angle).union(root)
     }
 }
 

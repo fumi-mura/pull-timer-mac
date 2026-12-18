@@ -6,8 +6,7 @@ import AppKit
 /// - 待機中: ほかのアプリと同じ白黒のアイコン(テンプレート画像。色はシステムが決める)。
 ///   使っていないときに色があるとメニューバーのノイズになるので、水の色は引っ張ったときに初めて付く
 /// - 動いている間: 丸が横に伸びたカプセルに水が入っていて、残りの分だけ水位が下がる。数字はいつも白
-/// - タイマーが複数あるとき: タイマー 1 つにつき 1 枚の波を重ね、後ろの波が手前の水の上に少しずつ顔を出す。
-///   手前の水と数字は、一番早く終わるタイマー
+/// - タイマーが複数あるとき: 水と数字は一番早く終わるタイマーだけ(ほかのタイマーの波は重ねない)
 /// - 終わったとき: カプセルが丸くなって弾け、しずくが散ってから、次の表示が戻る(`StatusIcon+Finish`)
 enum StatusIcon {
     struct Running: Equatable {
@@ -15,7 +14,7 @@ enum StatusIcon {
         var text: String
         /// 手前のタイマーの残りの割合(1 → 0)
         var level: CGFloat
-        /// 動いているタイマーの数(= 波の数)
+        /// 動いているタイマーの数(水は一番早く終わるタイマーの分だけ描く。1 つのときだけ注がれる途中を見せる)
         var layers: Int
     }
 
@@ -131,27 +130,16 @@ enum StatusIcon {
 
     /// 数字はいつも白。淡い水や透明な所でも読めるよう、水の色を深くした影を敷く(濃さは調整できる)。
     /// scale で中心から拡大する(カウントダウンの数字が弾むとき)
-    /// カプセルの中の水: 残りの割合の高さの水面に、タイマーの数だけ波を重ねる(後ろの波が少しずつ顔を出す)。
+    /// カプセルの中の水: 一番早く終わるタイマーの残りの割合の高さの水面。タイマーがいくつあっても、ほかのタイマーの波は
+    /// 重ねない。
     /// 水面には細いきらめき。呼ぶ側でカプセルの内側に切り抜いておく。
-    /// 一番高い水の形を返す(水に重なる動物の縁取りに使う)
+    /// 水の形を返す(水に重なる動物の縁取りに使う)
     @discardableResult
     static func drawWater(_ running: Running, wave: Wave, in inner: CGRect, style: Style) -> NSBezierPath {
         let colors = style.water
-        let layers = max(running.layers, 1)
-        // 一番早く終わるタイマーだけのときは、注がれる途中を手前の水に使う
-        let frontRise = layers == 1 ? wave.pour : 1
+        // 一番早く終わるタイマーだけのときは、注がれる途中を水に使う
+        let frontRise = running.layers <= 1 ? wave.pour : 1
         let frontTop = inner.height * min(max(running.level, 0), 1) * frontRise
-        // 後ろの波が手前の水から顔を出す高さ
-        let peek = inner.height * 0.17
-        var highest: NSBezierPath?
-        for k in stride(from: layers - 1, through: 1, by: -1) {
-            // 一番後ろの波が、新しく足したタイマー
-            let rise = k == layers - 1 ? wave.pour : 1
-            let top = frontTop + peek * CGFloat(k) * rise
-            let path = waterPath(top: top, in: inner, wave: wave, phaseOffset: CGFloat(k) * 2.1)
-            fill(path, with: colors, in: inner, alpha: 0.42)
-            if highest == nil { highest = path }
-        }
         let front = waterPath(top: frontTop, in: inner, wave: wave, phaseOffset: 0)
         fill(front, with: colors, in: inner, alpha: 1)
         // 水面のきらめき: 水面に沿った細い白い線
@@ -161,7 +149,7 @@ enum StatusIcon {
             NSColor.white.withAlphaComponent(Tuning.shared.surfaceShine).setStroke()
             line.stroke()
         }
-        return highest ?? front
+        return front
     }
 
     static func drawLabel(

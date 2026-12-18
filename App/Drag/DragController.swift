@@ -377,7 +377,8 @@ struct DragOverlayFrame: View {
             neckWidth: tuning.neckWidth,
             fillet: tuning.fillet,
             rootStretch: shape.stretch,
-            rootShift: shape.shift
+            rootShift: shape.shift,
+            rootCorner: PullShape.rootCorner(distance: shape.distance, rootRadius: model.rootRadius, corner: tuning.iconCorner)
         )
         ZStack(alignment: .topLeading) {
             if let animal = model.animal {

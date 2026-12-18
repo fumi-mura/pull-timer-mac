@@ -44,3 +44,42 @@ final class PullShapeTests: XCTestCase {
         XCTAssertEqual(neck.count, 2)
     }
 }
+
+/// 根元はメニューバーのアイコンと同じ角丸の四角から始まり、引くと丸くなる(戻ると角丸に戻る)
+final class PullRootCornerTests: XCTestCase {
+    private func shape(distance: CGFloat, angle: CGFloat, corner: CGFloat?) -> PullShape {
+        PullShape(origin: .zero, angle: angle, distance: distance, rootRadius: 10, tipRadius: 7, neckWidth: 3.5, fillet: 10,
+                  rootCorner: corner)
+    }
+
+    func testCornerRoundsAsThePullGrows() {
+        XCTAssertEqual(PullShape.rootCorner(distance: 0, rootRadius: 10, corner: 0.25), 5, accuracy: 0.001)
+        XCTAssertEqual(PullShape.rootCorner(distance: 8, rootRadius: 10, corner: 0.25), 10, accuracy: 0.001)
+        XCTAssertEqual(PullShape.rootCorner(distance: 100, rootRadius: 10, corner: 0.25), 10, accuracy: 0.001)
+        XCTAssertEqual(PullShape.rootCorner(distance: 0, rootRadius: 10, corner: 0.5), 10, accuracy: 0.001)
+        var last: CGFloat = 0
+        for d in stride(from: CGFloat(0), through: 10, by: 0.25) {
+            let r = PullShape.rootCorner(distance: d, rootRadius: 10, corner: 0.25)
+            XCTAssertGreaterThanOrEqual(r, last)
+            last = r
+        }
+    }
+
+    /// 角丸の根元は、引く向きに関係なく、アイコンと同じ向き(傾かない四角)
+    func testRestingRootIsTheIconShape() {
+        for angle in [0, 0.7, 2.4] as [CGFloat] {
+            let path = shape(distance: 0, angle: angle, corner: 5).path(in: .zero)
+            XCTAssertTrue(path.contains(CGPoint(x: 8.5, y: 8.5)), "angle \(angle)")
+            XCTAssertTrue(path.contains(CGPoint(x: -8.5, y: -8.5)), "angle \(angle)")
+            XCTAssertFalse(path.contains(CGPoint(x: 9.9, y: 9.9)), "angle \(angle)")
+            XCTAssertFalse(path.contains(CGPoint(x: 10.5, y: 0)), "angle \(angle)")
+        }
+    }
+
+    /// 引き始めも、根元は渡した角の丸みで描く。丸(角の半径が根元の半径)なら角は出ない
+    func testPulledRootFollowsTheCorner() {
+        XCTAssertTrue(shape(distance: 3, angle: .pi, corner: 5).path(in: .zero).contains(CGPoint(x: 8.5, y: 8.5)))
+        XCTAssertFalse(shape(distance: 3, angle: .pi, corner: 10).path(in: .zero).contains(CGPoint(x: 8.5, y: 8.5)))
+        XCTAssertFalse(shape(distance: 3, angle: .pi, corner: nil).path(in: .zero).contains(CGPoint(x: 8.5, y: 8.5)))
+    }
+}

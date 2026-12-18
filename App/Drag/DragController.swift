@@ -120,10 +120,10 @@ final class DragModel {
 
     /// 離した。根元へ戻る動き(動物は道を駆け上がる)を決め、戻って収まるまでの秒を返す。
     /// - Parameters:
-    ///   - landing: タイマーが始まるとき、動物が丸まって入ったあとに出るメニューバーの画像の、絵をずらす量
+    ///   - landing: タイマーが始まるとき、動物がかがんで入ったあとに出るメニューバーの画像の、絵をずらす量
     ///     (`StatusIcon.revealed` の keep で左へずれる分。動いているカプセルに入るなら 0)。
     ///     nil ならタイマーは始まらず、動物は丸の中に座る
-    ///   - reduceMotion: 視差効果を減らすなら、丸まって入るときに回らない
+    ///   - reduceMotion: 視差効果を減らすなら、動物は器へ飛び込むときに弧を描かない
     @discardableResult
     func letGo(landing: CGFloat?, reduceMotion: Bool = false, at now: Date) -> TimeInterval {
         // 動物は道を駆け上がって戻る。遠いほど少し長く走る
@@ -150,7 +150,7 @@ final class DragModel {
                 runsLeft: runsLeft,
                 endPhase: endPhase,
                 landing: landing,
-                turns: reduceMotion ? 0 : 1,
+                arc: reduceMotion ? 0 : 1,
                 at: carry.at,
                 anchor: carry.anchor,
                 scale: carry.scale,
@@ -167,7 +167,7 @@ final class DragModel {
     /// 根元に戻って弾みが収まるまでの時間。
     /// 離してから、本物のアイコンに入れ替えてタイマーが始まるまで。
     /// 水は根元に戻って弾んでから `settleDelay` だけ待つ。
-    /// 動物が丸まって入ったときは、丸の中で `animalSettleDelay` だけ玉のまま待ってから入れ替える
+    /// 動物がかがんで入ったときは、器の中で `animalSettleDelay` だけ待ってから入れ替える(初期値は 0 で、すぐ入れ替える)
     var settleTime: TimeInterval {
         if animalReturn?.landing != nil { return TimeInterval(impactTime + Tuning.shared.animalSettleDelay) }
         return TimeInterval(impactTime + Tuning.shared.settleDelay)
@@ -263,10 +263,10 @@ final class DragController {
     }
 
     /// - Parameters:
-    ///   - landing: タイマーが始まるとき、動物が丸まって入ったあとに出るメニューバーの画像の、絵をずらす量
+    ///   - landing: タイマーが始まるとき、動物がかがんで入ったあとに出るメニューバーの画像の、絵をずらす量
     ///     (`StatusIcon.revealed` の keep で左へずれる分。動いているカプセルに入るなら 0)。
     ///     nil ならタイマーは始まらず、動物は丸の中に座る
-    ///   - reduceMotion: 視差効果を減らすなら、丸まって入るときに回らない
+    ///   - reduceMotion: 視差効果を減らすなら、動物は器へ飛び込むときに弧を描かない
     func end(landing: CGFloat? = nil, reduceMotion: Bool = false) {
         let starts = !model.isInCancelZone
         let settle = model.letGo(landing: landing, reduceMotion: reduceMotion, at: Date())

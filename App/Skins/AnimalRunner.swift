@@ -4,21 +4,31 @@ import Foundation
 /// 動物スキンの、メニューバーで走る動きの進み具合。
 /// 描くたびに、経った時間と速さの分だけ走る形を進める。座っていたあと(待機中・終わったとき・休憩までのカウントダウン・
 /// 引っ張られている間)に走り出すときは、座った形からかがんで、少しずつ速くなる。
-/// 引っ張って離し、丸まって丸に入ったあとは、玉から伸びてかがむ。
+/// 引っ張って離し、かがんで器に入ったあとは、そのかがんだ形から走り出す。
 final class AnimalRunner {
     /// 座った形からかがむまでの時間と、そこから決まった速さになるまでの時間(秒)
     static let crouch: TimeInterval = 0.22
     static let ramp: TimeInterval = 0.5
 
     /// 1 秒に進む形の数。残りが減るほど速い:
-    /// 半分までは 8、そこから残り 1 割で 14 まで速くなり、最後の 10 秒は全力(22)
-    static func speed(remaining: Int, duration: Int) -> CGFloat {
-        if remaining <= 10 { return 22 }
-        let ratio = duration > 0 ? CGFloat(remaining) / CGFloat(duration) : 0
-        if ratio >= 0.5 { return 8 }
-        if ratio <= 0.1 { return 14 }
-        return 8 + (0.5 - ratio) / 0.4 * 6
+    /// 半分までは 8、そこから「残り 1 割か 1 分の短いほう」で 14 まで速くなり、最後の 10 秒は 1.5 秒かけて全力(22)へ上げる。
+    /// 長いタイマーでも急ぐのは最後の 1 分だけにし(1 割だと 100 分のタイマーで 10 分も急ぐ)、全力へは跳ばずに上げる
+    static func speed(remaining: TimeInterval, duration: Int) -> CGFloat {
+        let total = TimeInterval(max(duration, 0))
+        func cruise(_ r: TimeInterval) -> CGFloat {
+            let half = total / 2, fast = min(total * 0.1, 60)
+            if r >= half { return 8 }
+            if r <= fast { return 14 }
+            return 8 + CGFloat((half - r) / (half - fast)) * 6
+        }
+        guard remaining < sprint else { return cruise(remaining) }
+        let from = cruise(sprint)
+        return from + (22 - from) * Easing.smooth(CGFloat(min(1, (sprint - remaining) / sprintRamp)))
     }
+
+    /// 全力で走り出す残りの秒と、全力になるまでの秒
+    static let sprint: TimeInterval = 10
+    static let sprintRamp: TimeInterval = 1.5
 
     /// 走りの進み具合(形の番号。1 つ進むと次の形)と、最後に進めた時刻
     private var phase: CGFloat = 0
@@ -40,12 +50,22 @@ final class AnimalRunner {
         from = nil
     }
 
-    /// 引っ張った動物が丸まって丸に入り、メニューバーに戻ってきた: 今から、その形(玉)から伸びてかがみ、走り出す
+    /// 引っ張った動物が器に入り、メニューバーに戻ってきた: 今から、その形(タイマーが始まるならかがんだ形)から走り出す
     func unroll(from pose: Animal.Pose, at now: Date = Date()) {
         running = true
         start = now
         tick = nil
         from = pose
+        startsCrouched = true
+    }
+
+    /// 引っ張った動物がかがんで器に入り、メニューバーに戻ってきた: 道を駆け上がってきた勢いのまま、かがんだ形から
+    /// すぐに決まった速さで走る(かがむ間も、速さを上げる間も置かない。止まって見えるため)
+    func resume(at now: Date = Date()) {
+        running = true
+        start = now.addingTimeInterval(-(Self.crouch + Self.ramp))
+        tick = nil
+        from = nil
         startsCrouched = true
     }
 

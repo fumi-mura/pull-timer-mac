@@ -16,9 +16,9 @@ protocol SkinPainter: AnyObject {
     func didFinish(text: String?)
     /// 引っ張られて止まった。戻ったら動き始めからやり直す
     func pause()
-    /// 引っ張って離し、タイマーが始まって戻ってきた(動物)。丸の中に座った形(curled なら丸まった玉)から伸びて、
-    /// カプセルの走る所へ移る。offset はメニューバーの画像の絵のずれ(`DragModel.letGo` の landing)
-    func land(offset: CGFloat, curled: Bool, at now: Date)
+    /// 引っ張って離し、タイマーが始まって戻ってきた(動物)。器の中で待つ形(starting ならかがんだ形)から、
+    /// カプセルの走る所へ移って走り出す。offset はメニューバーの画像の絵のずれ(`DragModel.letGo` の landing)
+    func land(offset: CGFloat, starting: Bool, at now: Date)
     /// 待機中の丸から開くときの `StatusIcon.revealed` の keep(nil なら真ん中から開く)
     func revealKeep(style: StatusIcon.Style) -> CGFloat?
 }
@@ -28,7 +28,7 @@ extension SkinPainter {
     var hidesWhileCarried: Bool { false }
     func didFinish(text: String?) {}
     func pause() {}
-    func land(offset: CGFloat, curled: Bool, at now: Date) {}
+    func land(offset: CGFloat, starting: Bool, at now: Date) {}
     func revealKeep(style: StatusIcon.Style) -> CGFloat? { nil }
 }
 
@@ -42,7 +42,7 @@ struct IconFrame {
     /// 弾ける大きさ(1 が標準)
     var pop: CGFloat
     /// 一番早く終わるタイマーの残りと長さ(秒)
-    var front: (remaining: Int, duration: Int)?
+    var front: (remaining: TimeInterval, duration: Int)?
 }
 
 extension Skin {

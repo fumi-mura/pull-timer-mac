@@ -271,7 +271,7 @@ final class ProPreviewModel {
         let breakTimer = timer(Double(breakSeconds), of: Double(breakSeconds))
         var style = style
         let wave = StatusIcon.Wave(amplitude: reduceMotion ? 0 : 1, phase: reduceMotion ? 0 : CGFloat(t) * 7)
-        func draw(_ phase: IconPhase, front: (remaining: Int, duration: Int)? = nil) -> NSImage {
+        func draw(_ phase: IconPhase, front: (remaining: TimeInterval, duration: Int)? = nil) -> NSImage {
             let frame = IconFrame(now: now, style: style, wave: wave, reduceMotion: reduceMotion, pop: Tuning.shared.pop,
                                   front: front)
             return painter.image(for: phase, frame: frame)
@@ -283,7 +283,7 @@ final class ProPreviewModel {
             let remaining = total - elapsed
             let capsule = timer(remaining, of: total)
             lastText = capsule.text
-            let drawn = draw(.running(capsule), front: (Int(ceil(remaining)), Int(total)))
+            let drawn = draw(.running(capsule), front: (remaining, Int(total)))
             guard grow < 1 else { return drawn }
             let u = CGFloat(1 - pow(1 - grow, 3))
             return StatusIcon.revealed(drawn, width: d + (drawn.size.width - d) * u, style: style,
@@ -345,9 +345,9 @@ final class ProPreviewModel {
         case .running(let elapsed):
             if lastStep != .running {
                 drag.isVisible = false
-                // 動物は、丸の中に座った形(道を駆け上がってきたなら丸まった玉)から伸びて、カプセルの走る所へ移る
+                // 動物は、器の中で待つ形(道を駆け上がってきたならかがんだ形)から、カプセルの走る所へ移る
                 let landing = painter.revealKeep(style: style).map { min(0, d - $0) } ?? 0
-                painter.land(offset: landing, curled: drag.animalReturn?.landing != nil, at: now)
+                painter.land(offset: landing, starting: drag.animalReturn?.landing != nil, at: now)
             }
             enter(.running, painter: painter)
             let image = running(elapsed, grow: elapsed / StatusItemController.growDuration)
@@ -384,7 +384,7 @@ final class ProPreviewModel {
             let remaining = Double(breakSeconds) - elapsed
             let capsule = timer(remaining, of: Double(breakSeconds))
             lastText = capsule.text
-            let image = draw(.running(capsule), front: (Int(ceil(remaining)), breakSeconds))
+            let image = draw(.running(capsule), front: (remaining, breakSeconds))
             return Frame(image: image, anchorWidth: image.size.width, cursor: drag.cursor, cursorOpacity: 0, caption: .rest)
 
         case .breakFinishing(let tf):

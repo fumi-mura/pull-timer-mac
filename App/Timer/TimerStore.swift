@@ -97,6 +97,11 @@ final class TimerStore {
         min(timer.duration, max(0, Int(timer.endDate.timeIntervalSince(now).rounded(.up))))
     }
 
+    /// 残りの秒(切り上げない)。動物の走る速さをなめらかに変えるため
+    func remainingTime(_ timer: RunningTimer) -> TimeInterval {
+        min(TimeInterval(timer.duration), max(0, timer.endDate.timeIntervalSince(now)))
+    }
+
     /// - Parameter delay: 数え始めるまでの秒。引っ張って離したときは、水が根元に戻って
     ///   メニューバーに出るまで待ち、設定した長さ(10 秒なら 0:10)から見えるようにする
     func start(seconds: Int, name: String? = nil, after delay: TimeInterval = 0) {

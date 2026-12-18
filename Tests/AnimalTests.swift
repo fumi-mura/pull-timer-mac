@@ -64,18 +64,41 @@ final class AnimalRunnerTests: XCTestCase {
         XCTAssertEqual(runner.pose(animal, at: start.addingTimeInterval(3), speed: 10, reduceMotion: false), animal.sit)
     }
 
-    /// 半分までは一定、そこから残り 1 割まで少しずつ速く、最後の 10 秒は全力
+    /// 半分までは一定、そこから「残り 1 割か 1 分の短いほう」まで少しずつ速く、最後の 10 秒は 1.5 秒かけて全力へ上げる
     func testSpeedRisesAsTimeRunsOut() {
         XCTAssertEqual(AnimalRunner.speed(remaining: 600, duration: 600), 8)
         XCTAssertEqual(AnimalRunner.speed(remaining: 300, duration: 600), 8)
         XCTAssertEqual(AnimalRunner.speed(remaining: 180, duration: 600), 11, accuracy: 0.001)
         XCTAssertEqual(AnimalRunner.speed(remaining: 60, duration: 600), 14)
-        XCTAssertEqual(AnimalRunner.speed(remaining: 10, duration: 600), 22)
-        var last: CGFloat = 0
-        for remaining in stride(from: 600, through: 0, by: -5) {
-            let speed = AnimalRunner.speed(remaining: remaining, duration: 600)
-            XCTAssertGreaterThanOrEqual(speed, last)
-            last = speed
+        XCTAssertEqual(AnimalRunner.speed(remaining: 10, duration: 600), 14)
+        XCTAssertEqual(AnimalRunner.speed(remaining: 8.5, duration: 600), 22)
+        XCTAssertEqual(AnimalRunner.speed(remaining: 0, duration: 600), 22)
+    }
+
+    /// 長いタイマーでも、速い走り(14)になるのは最後の 1 分から
+    func testLongTimersRunFastOnlyInTheLastMinute() {
+        XCTAssertEqual(AnimalRunner.speed(remaining: 3000, duration: 6000), 8)
+        XCTAssertLessThan(AnimalRunner.speed(remaining: 600, duration: 6000), 13)
+        XCTAssertEqual(AnimalRunner.speed(remaining: 60, duration: 6000), 14)
+    }
+
+    /// 短いタイマーも、最初から全力にはならず、最後の 10 秒で全力へ上がる
+    func testShortTimersStillBuildUp() {
+        XCTAssertEqual(AnimalRunner.speed(remaining: 10, duration: 10), 8)
+        XCTAssertEqual(AnimalRunner.speed(remaining: 8.5, duration: 10), 22)
+    }
+
+    /// どの長さでも、速さは上がり続け、1 コマ(1/30 秒)で大きく跳ばない
+    func testSpeedRisesSmoothly() {
+        for duration in [10, 60, 600, 6000] {
+            var last = AnimalRunner.speed(remaining: TimeInterval(duration), duration: duration)
+            for step in 1...(duration * 30) {
+                let speed = AnimalRunner.speed(remaining: TimeInterval(duration) - TimeInterval(step) / 30, duration: duration)
+                if speed < last - 0.0001 || speed - last >= 0.5 {
+                    XCTFail("duration \(duration) step \(step): \(last) -> \(speed)")
+                }
+                last = speed
+            }
         }
     }
 
@@ -507,7 +530,7 @@ final class AnimalFigureTests: XCTestCase {
     }
 }
 
-/// タイマーが始まるとき: 1 回転しながら丸まって丸に入り、カプセルが開くのに合わせて伸びて走り出す
+/// 丸まった形(玉)
 final class AnimalCurlTests: XCTestCase {
     private let animal = Animal.cat
     private let origin = CGPoint(x: 50, y: 60)
@@ -532,12 +555,6 @@ final class AnimalCurlTests: XCTestCase {
         parts.reduce(CGRect.null) { $0.union($1.boundingBoxOfPath.applying(transform)) }
     }
 
-    /// 道の終わりから飛び込む(mirror なら左向きに走ってきた)
-    private func curl(_ e: CGFloat, mirror: Bool = false, turns: CGFloat = 1) -> AnimalCarry.Frame {
-        AnimalCarry.curlIn(animal, from: (CGPoint(x: origin.x - 14, y: origin.y + 10), -0.6, mirror, base * 1.5),
-                           seat: seat, endPhase: 3, turns: turns, e: e)
-    }
-
     /// 丸まった形だけが玉(円)を持つ
     func testOnlyTheCurlIsABall() {
         XCTAssertGreaterThan(animal.curl[.ball], 0)
@@ -554,17 +571,42 @@ final class AnimalCurlTests: XCTestCase {
             }
         }
     }
+}
 
-    /// 飛び込み終わりは、丸の中で丸まった形とぴったり重なり、右を向いて傾いていない
-    func testEndsCurledOnTheSeat() {
-        let rest = box(animal.parts(animal.curl), CGAffineTransform(translationX: seat.center.x, y: seat.center.y)
+/// タイマーが始まるとき: 器の手前からぴょんと飛び込み、かがんだ形で着地して、カプセルが開くのに合わせてそのまま走り出す
+final class AnimalCrouchInTests: XCTestCase {
+    private let animal = Animal.cat
+    private let origin = CGPoint(x: 50, y: 60)
+    private let rootRadius: CGFloat = 9
+    private var base: CGFloat { AnimalCarry.base(animal, rootRadius: rootRadius) }
+    private var seat: (center: CGPoint, scale: CGFloat) { AnimalCarry.seat(animal, origin: origin, base: base) }
+    private var crouch: Animal.Pose { animal.runPose(phase: animal.crouchIndex) }
+
+    private func box(_ parts: [CGPath], _ transform: CGAffineTransform) -> CGRect {
+        parts.reduce(CGRect.null) { $0.union($1.boundingBoxOfPath.applying(transform)) }
+    }
+
+    /// 道の終わりから飛び込む(mirror なら左向きに走ってきた)
+    private func hop(_ e: CGFloat, mirror: Bool = false) -> AnimalCarry.Frame {
+        AnimalCarry.crouchIn(animal, from: (CGPoint(x: origin.x - 14, y: origin.y + 10), -0.6, mirror, base * 1.5),
+                             seat: seat, endPhase: 3, e: e)
+    }
+
+    /// 器の中で待つ形: タイマーが始まるならかがんだ形、取り消しなら座る形
+    func testLandingPose() {
+        XCTAssertEqual(AnimalCarry.landingPose(animal, starting: true, face: 0), crouch)
+        XCTAssertEqual(AnimalCarry.landingPose(animal, starting: false, face: 0.4), animal.sit(face: 0.4))
+    }
+
+    /// 着地は、器の中でかがんだ形とぴったり重なり、右を向いて傾いていない
+    func testEndsCrouchedOnTheSeat() {
+        let rest = box(animal.parts(crouch), CGAffineTransform(translationX: seat.center.x, y: seat.center.y)
             .scaledBy(x: seat.scale, y: seat.scale))
         for mirror in [false, true] {
-            let end = curl(1, mirror: mirror)
-            XCTAssertEqual(end.pose, animal.curl)
+            let end = hop(1, mirror: mirror)
+            XCTAssertEqual(end.pose, crouch)
             XCTAssertEqual(end.flip, 1)
-            XCTAssertEqual(sin(end.angle), 0, accuracy: 0.0001)
-            XCTAssertEqual(cos(end.angle), 1, accuracy: 0.0001)
+            XCTAssertEqual(end.angle, 0, accuracy: 0.0001)
             let drawn = box(animal.parts(end.pose, floor: .none), end.transform)
             XCTAssertEqual(drawn.minX, rest.minX, accuracy: 0.01)
             XCTAssertEqual(drawn.maxX, rest.maxX, accuracy: 0.01)
@@ -573,67 +615,61 @@ final class AnimalCurlTests: XCTestCase {
         }
     }
 
-    /// 走ってきた向きへ前転するように 1 回転する。視差効果を減らすなら回らない
-    func testSpinsOnceUnlessReducingMotion() {
-        func turned(mirror: Bool, turns: CGFloat) -> CGFloat {
-            var total: CGFloat = 0
-            var last = curl(0, mirror: mirror, turns: turns).angle
-            for i in 1...60 {
-                let angle = curl(CGFloat(i) / 60, mirror: mirror, turns: turns).angle
-                total += angle - last
-                last = angle
+    /// 回らずに、着地する所より少し上へ弧を描いて飛び込む
+    func testHopsWithoutSpinning() {
+        for mirror in [false, true] {
+            var highest = CGFloat.infinity
+            for i in 0...60 {
+                let frame = hop(CGFloat(i) / 60, mirror: mirror)
+                XCTAssertLessThan(abs(frame.angle), 1)
+                highest = min(highest, frame.center.y)
             }
-            return total
+            XCTAssertLessThan(highest, hop(1, mirror: mirror).center.y - 0.5)
         }
-        XCTAssertEqual(turned(mirror: false, turns: 1), 2 * .pi + 0.6, accuracy: 0.01)
-        XCTAssertEqual(turned(mirror: true, turns: 1), -2 * .pi + 0.6, accuracy: 0.01)
-        XCTAssertEqual(turned(mirror: false, turns: 0), 0.6, accuracy: 0.01)
     }
 
-    /// メニューバーに入れ替わったら、丸まった玉は丸の所から始まり(引っ張る絵の最後と同じ所と大きさ)、
-    /// 伸びながらカプセルの左端の走る所へ移る
-    func testMenuBarStartsWhereTheBallRests() {
+    /// メニューバーに入れ替わったら、かがんだ形は器の所から始まり(引っ張る絵の最後と同じ所と大きさ)、
+    /// カプセルの左端の走る所へ移る
+    func testMenuBarStartsWhereTheAnimalCrouches() {
         let style = StatusIcon.Style(diameter: 18, fontSize: 10, dark: true, whiteRim: false)
         let d = style.diameter
         let running = StatusIcon.Running(text: "25:00", level: 1, layers: 1)
         let rect = CGRect(origin: .zero, size: StatusIcon.animalSize(animal, for: running, style: style))
         let ringX = d / 2 + 6
-        let start = StatusIcon.animalPlacement(animal, pose: animal.curl, in: rect, style: style,
+        let start = StatusIcon.animalPlacement(animal, pose: crouch, in: rect, style: style,
                                                seat: StatusIcon.AnimalSeat(ringX: ringX, progress: 0))
-        // 引っ張る絵(y は下向き)で丸の中心を原点にして丸まった形を置いたものを、上下を返してメニューバーの丸の所へ
         let overlaySeat = AnimalCarry.seat(animal, origin: .zero, base: AnimalCarry.base(animal, rootRadius: d / 2))
-        let expected = box(animal.parts(animal.curl), CGAffineTransform(translationX: ringX, y: rect.midY)
+        let expected = box(animal.parts(crouch), CGAffineTransform(translationX: ringX, y: rect.midY)
             .scaledBy(x: 1, y: -1)
             .translatedBy(x: overlaySeat.center.x, y: overlaySeat.center.y)
             .scaledBy(x: overlaySeat.scale, y: overlaySeat.scale))
-        let drawn = box(animal.parts(animal.curl, floor: .none), start)
+        let drawn = box(animal.parts(crouch, floor: .none), start)
         XCTAssertEqual(drawn.minX, expected.minX, accuracy: 0.01)
         XCTAssertEqual(drawn.maxX, expected.maxX, accuracy: 0.01)
         XCTAssertEqual(drawn.minY, expected.minY, accuracy: 0.01)
         XCTAssertEqual(drawn.maxY, expected.maxY, accuracy: 0.01)
-
-        // 移り終わりは、ふつうに走るときと同じ置き方
-        let pose = animal.runPose(phase: animal.crouchIndex)
-        let placement = StatusIcon.animalRunPlacement(animal, pose: pose, in: rect, style: style)
-        let run = box(animal.parts(pose, floor: placement.floor), CGAffineTransform(translationX: placement.origin.x,
-                                                                                    y: placement.origin.y)
-            .scaledBy(x: placement.scale, y: -placement.scale))
-        let end = box(animal.parts(pose, floor: .none), StatusIcon.animalPlacement(
-            animal, pose: pose, in: rect, style: style, seat: StatusIcon.AnimalSeat(ringX: ringX, progress: 1)))
-        XCTAssertEqual(end.minX, run.minX, accuracy: 0.01)
-        XCTAssertEqual(end.maxX, run.maxX, accuracy: 0.01)
-        XCTAssertEqual(end.minY, run.minY, accuracy: 0.01)
-        XCTAssertEqual(end.maxY, run.maxY, accuracy: 0.01)
     }
 
-    /// 丸まった玉から伸びて、かがむ形を通って走り出す
-    func testRunnerUnrollsFromTheBall() {
+    /// かがんだ形から、止まらずに走ってきた勢いのまま走り出す(かがむ間も、速さを上げる間もない)
+    func testRunnerKeepsRunningFromTheCrouch() {
         let runner = AnimalRunner()
         let now = Date()
-        runner.unroll(from: animal.curl, at: now)
-        XCTAssertEqual(runner.pose(animal, at: now, speed: 8, reduceMotion: false), animal.curl)
-        let crouched = runner.pose(animal, at: now.addingTimeInterval(AnimalRunner.crouch), speed: 8, reduceMotion: false)
-        XCTAssertEqual(crouched[.ball], 0)
+        runner.resume(at: now)
+        XCTAssertEqual(runner.pose(animal, at: now, speed: 8, reduceMotion: false), crouch)
+        // メニューバーと同じく 1/30 秒ごとに描く。0.5 秒で 4 つ進む
+        var pose = crouch
+        for i in 1...15 {
+            pose = runner.pose(animal, at: now.addingTimeInterval(Double(i) / 30), speed: 8, reduceMotion: false)
+        }
+        let expected = animal.runPose(phase: animal.crouchIndex + 4)
+        for (a, b) in zip(pose.values, expected.values) {
+            XCTAssertEqual(a, b, accuracy: 0.001)
+        }
+    }
+
+    /// 飛び込んだら、器の中で待たずにすぐメニューバーに入れ替える
+    func testSwapsAsSoonAsItLands() {
+        XCTAssertEqual(Tuning().animalSettleDelay, 0)
     }
 }
 

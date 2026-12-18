@@ -25,8 +25,12 @@ final class AnimalPainter: SkinPainter {
         landing = nil
     }
 
-    func land(offset: CGFloat, curled: Bool, at now: Date) {
-        runner.unroll(from: curled ? animal.curl : animal.sit, at: now)
+    func land(offset: CGFloat, starting: Bool, at now: Date) {
+        if starting {
+            runner.resume(at: now)
+        } else {
+            runner.unroll(from: animal.sit, at: now)
+        }
         landing = (now, offset)
     }
     func revealKeep(style: StatusIcon.Style) -> CGFloat? { StatusIcon.animalRevealKeep(animal, style: style) }

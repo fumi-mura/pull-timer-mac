@@ -249,7 +249,7 @@ final class StatusItemController: NSObject {
     }
 
     private func currentImage(style: StatusIcon.Style) -> NSImage {
-        let front = sortedTimers.first.map { (store.remaining($0), $0.duration) }
+        let front = sortedTimers.first.map { (store.remainingTime($0), $0.duration) }
         let frame = IconFrame(now: Date(), style: style, wave: currentWave(), reduceMotion: reduceMotion,
                               pop: tuning.pop, front: front)
         return painter.image(for: phase, frame: frame)
@@ -443,10 +443,10 @@ final class StatusItemController: NSObject {
     private func showButton() {
         guard isIconHidden else { return }
         isIconHidden = false
-        // 動物は、丸の中に座った形(道を駆け上がってきたなら丸まった玉)から伸びて、カプセルの走る所へ移る
+        // 動物は、器の中で待つ形(道を駆け上がってきたならかがんだ形)から、カプセルの走る所へ移る
         if let landing {
             self.landing = nil
-            painter.land(offset: landing, curled: drag.model.animalReturn?.landing != nil, at: Date())
+            painter.land(offset: landing, starting: drag.model.animalReturn?.landing != nil, at: Date())
         }
         if let from = growFrom {
             growFrom = nil
@@ -641,7 +641,7 @@ extension StatusItemController: MouseCatcherDelegate {
     /// 待機中の丸から始めるとき、引っ張った形が丸へ戻ったところで、丸からカプセルへ広げる。
     /// メニューバーの幅は、カプセルが膨らむのに合わせて広げる(それまでは丸の幅のまま)。
     /// メニューバーの項目は右端が動かないので、カプセルは丸から左へ伸びる。
-    /// 動物が丸まって入ったあとに出る画像の、絵のずれ(`DragController.end` の landing)を返す。タイマーが始まらないなら nil
+    /// 動物がかがんで入ったあとに出る画像の、絵のずれ(`DragController.end` の landing)を返す。タイマーが始まらないなら nil
     private func prepareGrow() -> CGFloat? {
         guard !drag.model.isInCancelZone else { return nil }
         guard running == nil, isIconHidden, let button = statusItem.button else { return 0 }

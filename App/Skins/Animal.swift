@@ -5,6 +5,7 @@ import Foundation
 ///
 /// 形の値(`Pose`)を補間して場面の間を動かし、描くときは動物ごとの描き方に渡す。ねこ(`CatFigure`)は部品の値から形を作り、
 /// ハリネズミ(`HedgehogFigure`)は手で決めた輪郭を、同じ値の一部(足の運び・ぶら下がり・丸まり・大きさ)から組み立てる。
+/// ペンギン(`PenguinFigure`)も手で決めた輪郭で、座る形だけが正面、ほかは横向き(間は顔の向きの値で振り向く)。
 /// 動物を足すときは、ここに動物を足して `Skin.animal` で返し、`Tuning.skins` に大きさの初期値を足す。
 struct Animal {
     typealias Pose = CatFigure.Pose
@@ -118,6 +119,27 @@ struct Animal {
         partsOf: { HedgehogFigure.parts($0, floor: $1) },
         shapeOf: { HedgehogFigure.shape($0, floor: $1, scale: $2, eyeMinimum: $3) }
     )
+
+    static let penguin = Animal(
+        skin: .penguin,
+        sit: PenguinFigure.sit,
+        hold: PenguinFigure.hold,
+        curl: PenguinFigure.curl,
+        run: PenguinFigure.run,
+        crouchIndex: PenguinFigure.crouchIndex,
+        holdBounds: PenguinFigure.bounds(of: [PenguinFigure.hold]),
+        ringInner: CatFigure.ringInner,
+        sitHead: PenguinFigure.sitHead,
+        holdFeet: PenguinFigure.holdFeet,
+        runFeet: PenguinFigure.runFeet,
+        // 足の振れ幅(前後 1.3)は短い歩幅なので、道を駆け上がる間に足が回りすぎないよう少し大きめにする
+        stride: 1.6,
+        runBodyBounds: PenguinFigure.runBodyBounds,
+        runPoseAt: PenguinFigure.runPose(phase:),
+        boundsOf: PenguinFigure.bounds(of:),
+        partsOf: { PenguinFigure.parts($0, floor: $1) },
+        shapeOf: { PenguinFigure.shape($0, floor: $1, scale: $2, eyeMinimum: $3) }
+    )
 }
 
 extension Skin {
@@ -127,6 +149,7 @@ extension Skin {
         case .none: return nil
         case .cat: return .cat
         case .hedgehog: return .hedgehog
+        case .penguin: return .penguin
         }
     }
 }

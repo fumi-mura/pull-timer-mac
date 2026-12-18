@@ -62,11 +62,14 @@ final class Tuning {
     var hapticSpacing: CGFloat = 20
     /// スキンごとの大きさと位置。スキンを足したら、ここにそのスキンの初期値を足す
     var skins: [Skin: SkinTuning] = [
-        .cat: SkinTuning(zone: 1.2, runSize: 0.8, runX: -1, runY: 0, faceSize: 1.24, faceX: -0.08, faceY: 0.4, faceTail: 12,
+        .cat: SkinTuning(zone: 1.2, runSize: 1, runX: 0, runY: 0, faceSize: 1.5, faceX: -0.05, faceY: 0.35, faceTail: 12,
                      carrySize: 1.35),
         // ハリネズミは体全体の形でわかるので、待機中は横向きの全身を大きくして丸から出す(頭だけにすると鳥やモグラに見える)
-        .hedgehog: SkinTuning(zone: 1.2, runSize: 0.8, runX: -1, runY: 0, faceSize: 1.65, faceX: -0.42, faceY: -0.2,
+        .hedgehog: SkinTuning(zone: 1.2, runSize: 1, runX: 1.5, runY: 0, faceSize: 1.7, faceX: -0.3, faceY: -0.1,
                               carrySize: 1.35),
+        // ペンギンは正面の白黒の模様でわかるので、待機中は正面の上半身を大きくして丸から出す(お腹の上半分まで見える)
+        .penguin: SkinTuning(zone: 1.2, runSize: 1, runX: -1, runY: -0.5, faceSize: 1.4, faceX: 0, faceY: 0.2,
+                             carrySize: 1.35),
     ]
 
     func skin(_ skin: Skin) -> SkinTuning { skins[skin] ?? SkinTuning() }
@@ -322,6 +325,7 @@ struct TuningPanelView: View {
         HStack {
             Text(verbatim: "マスコット")
             Spacer()
+            // 選んだマスコットをそのまま設定にもして、メニューバーで見ながら値を変えられるようにする
             Picker(selection: $skin) {
                 ForEach(Skin.animals) { item in
                     Text(verbatim: item.rawValue).tag(item)
@@ -331,12 +335,10 @@ struct TuningPanelView: View {
             }
             .labelsHidden()
             .fixedSize()
-            Button {
-                preferences.skin = skin
-            } label: {
-                Text(verbatim: preferences.skin == skin ? "表示中" : "このマスコットにする")
+            .onChange(of: skin) { preferences.skin = skin }
+            .onChange(of: preferences.skin) {
+                if Skin.animals.contains(preferences.skin) { skin = preferences.skin }
             }
-            .disabled(preferences.skin == skin)
         }
         ForEach(SkinTuning.fields) { field in
             row(

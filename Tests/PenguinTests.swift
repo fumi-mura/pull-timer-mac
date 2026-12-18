@@ -162,22 +162,20 @@ final class PenguinTests: XCTestCase {
         }
     }
 
-    /// 待機中は正面のアップ: 首が丸の真ん中に来て、頭は丸の内側にぎりぎり収まる。目は丸の内側に見える
+    /// 待機中は正面の上半身のアップ: 頭は縁に触れずに丸の内側に収まり、目は丸の上半分に見える
     func testIdleShowsTheHeadInTheRing() {
         XCTAssertGreaterThan(animal.tuning.faceSize, 1)
         let seat = AnimalCarry.seat(animal, origin: .zero, base: 1, face: 1)
         func placed(_ p: CGPoint) -> CGPoint {
             CGPoint(x: seat.center.x + p.x * seat.scale, y: seat.center.y + p.y * seat.scale)
         }
-        let neck = placed(animal.sitHead.center)
-        XCTAssertLessThan(hypot(neck.x, neck.y), 0.3)
         let shape = animal.shape(animal.sit(face: 1), scale: seat.scale)
         let top = placed(shape.fills.flatMap(points).min { $0.y < $1.y }!)
-        XCTAssertLessThanOrEqual(hypot(top.x, top.y), animal.ringInner)
-        XCTAssertGreaterThan(hypot(top.x, top.y), animal.ringInner - 0.6)
+        XCTAssertLessThan(hypot(top.x, top.y), animal.ringInner - 0.5)
         for eye in shape.fills.suffix(2).map(\.boundingBoxOfPath) {
             let at = placed(CGPoint(x: eye.midX, y: eye.midY))
             XCTAssertLessThan(hypot(at.x, at.y), animal.ringInner - 1)
+            XCTAssertLessThan(at.y, 0)
         }
     }
 }

@@ -7,7 +7,7 @@ final class AnimalTests: XCTestCase {
     func testSkinAnimal() {
         XCTAssertNil(Skin.none.animal)
         XCTAssertEqual(Skin.cat.animal?.skin, .cat)
-        XCTAssertEqual(Skin.animals, [.cat, .hedgehog, .penguin])
+        XCTAssertEqual(Skin.animals, [.cat, .hedgehog, .penguin, .seal])
     }
 
     /// 形はどれも同じ部品の数で、走りは 1 周で元に戻る

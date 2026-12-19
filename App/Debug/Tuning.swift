@@ -73,6 +73,9 @@ final class Tuning {
         // ペンギンは正面の白黒の模様でわかるので、待機中は正面の上半身を大きくして丸から出す(お腹の上半分まで見える)
         .penguin: SkinTuning(zone: 1.2, runSize: 1, runX: -1, runY: -0.5, faceSize: 1.4, faceX: 0, faceY: 0.2,
                              carrySize: 1.35),
+        // アザラシは体の形と尾びれでわかるので、待機中は正面の全身を少し大きくして、顔と右から出る尾びれの先を丸に映す
+        .seal: SkinTuning(zone: 1.3, runSize: 1, runX: 0, runY: 0, faceSize: 1.5, faceX: -0.1, faceY: -0.4,
+                          carrySize: 1.35),
     ]
 
     func skin(_ skin: Skin) -> SkinTuning { skins[skin] ?? SkinTuning() }

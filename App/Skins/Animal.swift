@@ -6,6 +6,7 @@ import Foundation
 /// 形の値(`Pose`)を補間して場面の間を動かし、描くときは動物ごとの描き方に渡す。ねこ(`CatFigure`)は部品の値から形を作り、
 /// ハリネズミ(`HedgehogFigure`)は手で決めた輪郭を、同じ値の一部(足の運び・ぶら下がり・丸まり・大きさ)から組み立てる。
 /// ペンギン(`PenguinFigure`)も手で決めた輪郭で、座る形だけが正面、ほかは横向き(間は顔の向きの値で振り向く)。
+/// アザラシ(`SealFigure`)も座る形だけが正面で、輪郭は背骨に沿って並べた丸をまとめてならして作る。
 /// 動物を足すときは、ここに動物を足して `Skin.animal` で返し、`Tuning.skins` に大きさの初期値を足す。
 struct Animal {
     typealias Pose = CatFigure.Pose
@@ -140,6 +141,27 @@ struct Animal {
         partsOf: { PenguinFigure.parts($0, floor: $1) },
         shapeOf: { PenguinFigure.shape($0, floor: $1, scale: $2, eyeMinimum: $3) }
     )
+
+    static let seal = Animal(
+        skin: .seal,
+        sit: SealFigure.sit,
+        hold: SealFigure.hold,
+        curl: SealFigure.curl,
+        run: SealFigure.run,
+        crouchIndex: SealFigure.crouchIndex,
+        holdBounds: SealFigure.bounds(of: [SealFigure.hold]),
+        ringInner: CatFigure.ringInner,
+        sitHead: SealFigure.sitHead,
+        holdFeet: SealFigure.holdFeet,
+        runFeet: SealFigure.runFeet,
+        // 走る形は 1 周 8 コマなので、1 周で進む道のりがペンギン(6 コマ × 1.6)と同じになるようにする
+        stride: 1.2,
+        runBodyBounds: SealFigure.runBodyBounds,
+        runPoseAt: SealFigure.runPose(phase:),
+        boundsOf: SealFigure.bounds(of:),
+        partsOf: { SealFigure.parts($0, floor: $1) },
+        shapeOf: { SealFigure.shape($0, floor: $1, scale: $2, eyeMinimum: $3) }
+    )
 }
 
 extension Skin {
@@ -150,6 +172,7 @@ extension Skin {
         case .cat: return .cat
         case .hedgehog: return .hedgehog
         case .penguin: return .penguin
+        case .seal: return .seal
         }
     }
 }
